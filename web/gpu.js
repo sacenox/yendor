@@ -36,6 +36,7 @@ uniform vec4 uTint;
 uniform vec4 uEmissiveMat;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec4 vColor;
 out vec3 vEmissive;
@@ -45,6 +46,7 @@ void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
   gl_Position = uViewProj * wp;
   vWorldPos = wp.xyz;
+  vLocalPos = aPos;
   mat3 m3 = mat3(uModel);
   float det = determinant(m3);
   vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
@@ -69,6 +71,7 @@ layout(location = 6) in vec4 iColorEmissive;
 uniform mat4 uViewProj;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec4 vColor;
 out vec3 vEmissive;
@@ -83,6 +86,7 @@ void main() {
   vec3 wp = rotPos + iPosYaw.xyz;
   gl_Position = uViewProj * vec4(wp, 1.0);
   vWorldPos = wp;
+  vLocalPos = aPos;
   vec3 safeSc = vec3(
     abs(sc.x) > 1e-4 ? sc.x : 1.0,
     abs(sc.y) > 1e-4 ? sc.y : 1.0,
@@ -102,6 +106,7 @@ const LIT3D_FS = `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 in vec3 vNormal;
 in vec4 vColor;
 in vec3 vEmissive;
@@ -116,13 +121,126 @@ uniform vec4 uLightColInt[16];
 
 out vec4 fragColor;
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  v += 0.55 * vnoise(p);
+  v += 0.30 * vnoise(p * 2.13 + vec2(13.7, 7.3));
+  v += 0.15 * vnoise(p * 4.47 + vec2(3.1, 19.4));
+  return v;
+}
+
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
+void stoneDetail(vec3 wp, vec3 nBase, out vec3 nOut, out float shadeMul, out float mortarMask) {
+  nOut = nBase;
+  shadeMul = 1.0;
+  mortarMask = 0.0;
+
+  if (nBase.y > 0.65) {
+    bool isWallCap = wp.y > 0.22;
+    vec2 p = (wp.xz + vec2(0.5)) * (isWallCap ? vec2(2.0, 2.0) : vec2(2.0, 2.0));
+    if (isWallCap) {
+      float row = floor(p.y);
+      p.x += mod(row, 2.0) * 0.5;
+    }
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    float jx = (hash21(cell) - 0.5) * 0.04;
+    float jy = (hash21(cell + vec2(17.3, 9.1)) - 0.5) * 0.04;
+    vec2 fp = clamp(f + vec2(jx, jy), 0.0, 1.0);
+
+    float dL = fp.x;
+    float dR = 1.0 - fp.x;
+    float dB = fp.y;
+    float dT = 1.0 - fp.y;
+    float dEdge = min(min(dL, dR), min(dB, dT));
+
+    float groove = 1.0 - smoothstep(0.022, 0.068, dEdge);
+    float bevel = 1.0 - smoothstep(0.045, 0.17, dEdge);
+
+    vec2 grad = vec2(0.0);
+    if (dL < 0.16) grad.x -= (0.16 - dL) * 3.0;
+    if (dR < 0.16) grad.x += (0.16 - dR) * 3.0;
+    if (dB < 0.16) grad.y -= (0.16 - dB) * 3.0;
+    if (dT < 0.16) grad.y += (0.16 - dT) * 3.0;
+
+    float grain = fbm2(wp.xz * 7.5 + cell * 1.7);
+    float fine = vnoise(wp.xz * 22.0);
+    float gX = vnoise(wp.xz * 12.0 + vec2(0.08, 0.0)) - vnoise(wp.xz * 12.0 - vec2(0.08, 0.0));
+    float gZ = vnoise(wp.xz * 12.0 + vec2(0.0, 0.08)) - vnoise(wp.xz * 12.0 - vec2(0.0, 0.08));
+
+    nOut = normalize(nBase + vec3(grad.x * 0.34 + gX * 0.14, 0.0, grad.y * 0.34 + gZ * 0.14));
+    float tone = 0.90 + 0.18 * hash21(cell + vec2(5.2, 11.8));
+    float micro = 0.91 + 0.15 * grain + 0.04 * (fine - 0.5);
+    float edgeHighlight = bevel * (1.0 - groove) * 0.06;
+    shadeMul = tone * micro * mix(1.0, 0.44, groove) + edgeHighlight;
+    mortarMask = groove;
+  } else {
+    float horiz = abs(nBase.z) > 0.5 ? wp.x : wp.z;
+    float courseH = 0.335;
+    float row = floor(max(wp.y + 0.04, 0.0) / courseH);
+    float u = (horiz + 0.5) * 2.0 + mod(row, 2.0) * 0.5;
+    float v = fract(max(wp.y + 0.04, 0.0) / courseH);
+    vec2 cell = vec2(floor(u), row);
+    float fu = fract(u);
+
+    float dU = min(fu, 1.0 - fu);
+    float dV = min(v, 1.0 - v);
+    float dEdge = min(dU * 1.15, dV * 0.88);
+    float groove = 1.0 - smoothstep(0.025, 0.080, dEdge);
+    float bevel = 1.0 - smoothstep(0.06, 0.20, dEdge);
+
+    float gU = 0.0;
+    if (fu < 0.16) gU -= (0.16 - fu) * 2.8;
+    if (1.0 - fu < 0.16) gU += (0.16 - (1.0 - fu)) * 2.8;
+    float gV = 0.0;
+    if (v < 0.18) gV -= (0.18 - v) * 2.8;
+    if (1.0 - v < 0.18) gV += (0.18 - (1.0 - v)) * 2.8;
+
+    vec3 tangU = abs(nBase.z) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+    float grain = fbm2(vec2(horiz * 6.5, wp.y * 6.5) + cell * 2.3);
+    float bumpU = vnoise(vec2(horiz * 14.0 + 0.08, wp.y * 14.0)) - vnoise(vec2(horiz * 14.0 - 0.08, wp.y * 14.0));
+    float bumpV = vnoise(vec2(horiz * 14.0, wp.y * 14.0 + 0.08)) - vnoise(vec2(horiz * 14.0, wp.y * 14.0 - 0.08));
+
+    nOut = normalize(nBase + tangU * (gU * 0.30 + bumpU * 0.14) + vec3(0.0, gV * 0.30 + bumpV * 0.14, 0.0));
+    float tone = 0.86 + 0.26 * hash21(cell + vec2(3.7, 19.1));
+    float micro = 0.90 + 0.18 * grain;
+    float topCourseBoost = smoothstep(0.85, 1.32, wp.y) * 0.06;
+    shadeMul = (tone * micro + topCourseBoost) * mix(1.0, 0.36, groove) + bevel * (1.0 - groove) * 0.04;
+    mortarMask = groove;
+  }
+}
+
 void main() {
-  vec3 albedo = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2));
   int matId = int(floor(vMat + 0.5));
+  if (matId == 5) {
+    float r = length(vLocalPos.xz) * 2.0;
+    float a = clamp((1.0 - smoothstep(0.18, 1.0, r)) * vColor.a, 0.0, 1.0);
+    if (a < 0.004) discard;
+    fragColor = vec4(0.015, 0.012, 0.018, a);
+    return;
+  }
+
+  vec3 albedo = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2));
   float exposure = uHudFogExposure.z > 0.01 ? uHudFogExposure.z : 1.0;
 
   if (matId == 2) {
@@ -132,36 +250,44 @@ void main() {
     return;
   }
 
-  vec3 N = normalize(vNormal);
+  vec3 nBase = normalize(vNormal);
+  vec3 N;
+  float stoneShade;
+  float mortar;
+  stoneDetail(vWorldPos, nBase, N, stoneShade, mortar);
+
   vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
     ? normalize(uKeyDirAmbient.xyz)
-    : normalize(vec3(0.32, 0.88, 0.35));
-  float seamAo = mix(0.74, 1.0, smoothstep(0.0, 0.38, max(vWorldPos.y, 0.0)));
+    : normalize(vec3(-0.35, 0.85, 0.38));
+  float seamAo = mix(0.62, 1.0, smoothstep(0.0, 0.36, max(vWorldPos.y, 0.0)));
+  vec3 detAlbedo = albedo * stoneShade;
 
   if (matId == 1) {
-    float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
-    vec3 slateAlbedo = mix(albedo, vec3(max(luma, 0.14)) * vec3(0.46, 0.66, 0.96), 0.68);
+    float luma = dot(detAlbedo, vec3(0.299, 0.587, 0.114));
+    vec3 slateAlbedo = mix(detAlbedo, vec3(max(luma, 0.06)) * vec3(0.56, 0.72, 0.92), 0.74);
     float upFactor = N.y * 0.5 + 0.5;
     float keyNdotL = max(dot(N, keyDir), 0.0);
-    vec3 fogLight = vec3(0.30, 0.40, 0.56) * (0.38 + 0.62 * upFactor)
-      + vec3(0.44, 0.56, 0.76) * keyNdotL * 0.44;
-    vec3 lit = slateAlbedo * fogLight * seamAo + vEmissive * 0.35;
+    vec3 fogLight = vec3(0.18, 0.25, 0.36) * (0.34 + 0.66 * upFactor)
+      + vec3(0.36, 0.48, 0.66) * keyNdotL * 0.58;
+    vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+    vec3 Hk = normalize(keyDir + V);
+    float spec = pow(max(dot(N, Hk), 0.0), 18.0) * (1.0 - mortar) * 0.055;
+    vec3 lit = slateAlbedo * fogLight * seamAo + vec3(0.42, 0.56, 0.74) * spec + vEmissive * 0.35;
     vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
     fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), vColor.a);
     return;
   }
 
-  bool isMetal = (matId == 3);
   vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
-  float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.24;
+  float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.22;
 
   float hemi = N.y * 0.5 + 0.5;
-  vec3 hemiCol = mix(vec3(0.14, 0.19, 0.30), vec3(0.36, 0.44, 0.60), hemi);
-  vec3 ambient = albedo * hemiCol * ambStrength;
+  vec3 hemiCol = mix(vec3(0.12, 0.15, 0.22), vec3(0.34, 0.42, 0.56), hemi);
+  vec3 ambient = detAlbedo * hemiCol * ambStrength;
 
   float keyNdotL = max(dot(N, keyDir), 0.0);
-  vec3 keyCol = vec3(1.04, 0.94, 0.78);
-  vec3 diffuse = albedo * keyCol * keyNdotL * 0.72;
+  vec3 keyCol = vec3(1.05, 0.93, 0.76);
+  vec3 diffuse = detAlbedo * keyCol * keyNdotL * 0.62;
 
   vec3 pointDiff = vec3(0.0);
   vec3 pointSpec = vec3(0.0);
@@ -178,31 +304,24 @@ void main() {
       vec3 L = toL / max(dist, 0.0001);
       float ratio = dist / rad;
       float window = max(1.0 - ratio * ratio, 0.0);
-      float atten = (window * window) / (1.0 + 0.42 * dist2);
+      float atten = (window * window) / (1.0 + 0.36 * dist2);
       float ndl = max(dot(N, L), 0.0);
       vec3 radiance = colInt.rgb * (colInt.w * atten);
-      pointDiff += albedo * radiance * ndl;
-      if (isMetal) {
-        vec3 H = normalize(L + V);
-        float ndh = max(dot(N, H), 0.0);
-        pointSpec += radiance * pow(ndh, 48.0) * 0.72;
-      }
+      pointDiff += detAlbedo * radiance * ndl;
+      vec3 H = normalize(L + V);
+      float ndh = max(dot(N, H), 0.0);
+      pointSpec += radiance * pow(ndh, 22.0) * ndl * (1.0 - mortar) * 0.08;
     }
   }
 
-  vec3 spec = vec3(0.0);
-  if (isMetal) {
-    vec3 Hk = normalize(keyDir + V);
-    float keySpec = pow(max(dot(N, Hk), 0.0), 40.0);
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-    vec3 specTint = mix(vec3(1.0), albedo * 1.4, 0.45);
-    spec = specTint * (keyCol * keySpec * 0.58 + pointSpec + hemiCol * fresnel * 0.22);
-  }
+  vec3 Hk = normalize(keyDir + V);
+  float keySpec = pow(max(dot(N, Hk), 0.0), 20.0) * keyNdotL * (1.0 - mortar);
+  vec3 spec = keyCol * keySpec * 0.065 + pointSpec;
 
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.25 + 0.75 * max(N.y, 0.0));
-  vec3 rimCol = vec3(1.0, 0.80, 0.52) * rim * 0.14;
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.4) * (0.20 + 0.80 * max(N.y, 0.0)) * (1.0 - mortar);
+  vec3 rimCol = vec3(0.95, 0.78, 0.52) * rim * 0.07;
 
-  vec3 lit = ambient * seamAo + (diffuse + pointDiff) * mix(0.86, 1.0, seamAo) + spec + rimCol + vEmissive;
+  vec3 lit = ambient * seamAo + (diffuse + pointDiff) * mix(0.76, 1.0, seamAo) + spec + rimCol + vEmissive;
   vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
   fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), vColor.a);
 }
@@ -223,6 +342,7 @@ uniform vec4 uTint;
 uniform vec4 uEmissiveMat;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vColor;
@@ -234,6 +354,7 @@ void main() {
   vec4 wp = worldMat * vec4(aPos, 1.0);
   gl_Position = uViewProj * wp;
   vWorldPos = wp.xyz;
+  vLocalPos = (uPartModel * vec4(aPos, 1.0)).xyz;
   mat3 m3 = mat3(worldMat);
   float det = determinant(m3);
   vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
@@ -261,6 +382,7 @@ uniform mat4 uViewProj;
 uniform mat4 uPartModel;
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vColor;
@@ -281,6 +403,7 @@ void main() {
   vec3 wp = rotPos + iPosYaw.xyz;
   gl_Position = uViewProj * vec4(wp, 1.0);
   vWorldPos = wp;
+  vLocalPos = lp.xyz;
 
   vec3 safeSc = vec3(
     abs(sc.x) > 1e-4 ? sc.x : 1.0,
@@ -318,6 +441,7 @@ uniform vec4 uEmissiveMat;
 uniform mat4 uBones[16];
 
 out vec3 vWorldPos;
+out vec3 vLocalPos;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vColor;
@@ -339,6 +463,7 @@ void main() {
   vec4 wp = fullMat * vec4(aPos, 1.0);
   gl_Position = uViewProj * wp;
   vWorldPos = wp.xyz;
+  vLocalPos = (uPartModel * skinMat * vec4(aPos, 1.0)).xyz;
   mat3 m3 = mat3(fullMat);
   float det = determinant(m3);
   vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
@@ -355,6 +480,7 @@ const GLB3D_FS = `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
+in vec3 vLocalPos;
 in vec3 vNormal;
 in vec2 vUv;
 in vec4 vColor;
@@ -371,17 +497,133 @@ uniform vec4 uLightColInt[16];
 uniform vec4 uBaseColor;
 uniform vec3 uEmissiveFactor;
 uniform vec4 uMatPbr;
+uniform vec2 uNormalInfo;
 uniform sampler2D uBaseMap;
 uniform sampler2D uMrMap;
 uniform sampler2D uEmissiveMap;
+uniform sampler2D uNormalMap;
 
 out vec4 fragColor;
+
+const float INV_PI = 0.31830988618;
+
+float pow5(float x) {
+  float x2 = x * x;
+  return x2 * x2 * x;
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+  return f0 + (1.0 - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 fresnelRough(float cosTheta, vec3 f0, float rough) {
+  return f0 + (max(vec3(1.0 - rough), f0) - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, float a2, float k, float gvDenom) {
+  float ndl = max(dot(n, l), 0.0);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(v + l);
+  float ndh = max(dot(n, h), 0.0);
+  float vdh = max(dot(v, h), 0.0);
+  vec3 f = fresnelSchlick(vdh, f0);
+  float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  float omk = 1.0 - k;
+  float dVis = (a2 * 0.25) / (max(3.14159265 * dd * dd, 1e-6) * max(gvDenom * (ndl * omk + k), 1e-5));
+  return ((1.0 - f) * diffBase + dVis * f) * (radiance * ndl);
+}
+
+vec3 envRadiance(vec3 d, float rough, vec3 keyDir) {
+  vec3 floorBounce = vec3(0.14, 0.10, 0.07);
+  vec3 horizon = vec3(0.16, 0.22, 0.30);
+  vec3 zenith = vec3(0.28, 0.35, 0.48);
+  vec3 col = mix(floorBounce, horizon, smoothstep(-0.35, 0.12, d.y));
+  col = mix(col, zenith, smoothstep(0.18, 0.85, d.y));
+  float r2 = rough * rough;
+  float keyFocus = mix(42.0, 3.0, r2);
+  float dk = max(dot(d, keyDir), 0.0);
+  col += vec3(1.15, 0.96, 0.72) * 0.65 * pow(dk, keyFocus);
+  vec3 rimDir = normalize(vec3(0.52, 0.58, -0.62));
+  float dr = max(dot(d, rimDir), 0.0);
+  col += vec3(0.42, 0.58, 0.84) * 0.36 * pow(dr, mix(20.0, 2.5, rough));
+  return col;
+}
+
+vec3 perturbNormal(vec3 N, vec3 wp, vec2 uv, float scale) {
+  vec3 mapN = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+  mapN.xy *= scale;
+  vec3 dp1 = dFdx(wp);
+  vec3 dp2 = dFdy(wp);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+  mat3 TBN = mat3(T * invmax, B * invmax, N);
+  return normalize(TBN * mapN);
+}
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
 void main() {
+  int matId = int(floor(vMat + 0.5));
+  float exposure = uHudFogExposure.z > 0.01 ? uHudFogExposure.z : 1.0;
+  float time = uCamPosTime.w;
+
+  if (matId == 4) {
+    float fillRatio = clamp(vColor.a, 0.05, 0.98);
+    float fillY = mix(-0.78, 0.66, fillRatio);
+    float wave = sin(vLocalPos.x * 5.2 + time * 2.8) * 0.010 + cos(vLocalPos.z * 4.8 - time * 2.2) * 0.008;
+    if (vLocalPos.y > fillY + wave) discard;
+
+    vec3 N = normalize(vNormal);
+    if (!gl_FrontFacing) N = -N;
+    vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+    float ndv = max(dot(N, V), 0.0);
+    float heightFrac = clamp((vLocalPos.y + 0.86) / max(fillY + 0.86, 0.05), 0.0, 1.0);
+    vec3 deepCol = vColor.rgb * 0.16;
+    vec3 midCol = vColor.rgb * 0.88;
+    vec3 brightCol = vColor.rgb * 1.55;
+
+    float coreGlow = pow(ndv, 1.8);
+    vec3 body = mix(deepCol, midCol, smoothstep(0.0, 0.78, heightFrac));
+    body = mix(body, brightCol, coreGlow * 0.34 + smoothstep(0.84, 1.0, heightFrac) * 0.42);
+
+    float bubA = sin(vLocalPos.x * 26.0 + sin(vLocalPos.y * 8.0 - time * 2.4)) * cos(vLocalPos.y * 22.0 - time * 3.1 + vLocalPos.z * 18.0);
+    float bub = smoothstep(0.94, 0.99, bubA) * 0.16;
+
+    float fres = pow(1.0 - ndv, 3.0);
+    vec3 lit = body + vEmissive * (0.45 + 0.55 * heightFrac) + brightCol * (bub + fres * 0.18);
+    vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 0.96);
+    return;
+  }
+
+  if (matId == 6) {
+    vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+    vec3 N = normalize(vNormal);
+    float r = length(vLocalPos.xz);
+    float rim = smoothstep(0.74, 0.98, r);
+    float innerGrad = smoothstep(0.0, 0.85, r);
+    float ripple = sin(r * 18.0 - time * 3.0) * 0.04 + sin(vLocalPos.x * 9.0 + time * 2.0) * 0.03;
+    vec3 baseCol = vColor.rgb;
+    vec3 centerCol = baseCol * 0.42;
+    vec3 midRing = baseCol * 0.82;
+    vec3 rimCol = baseCol * 1.65 + vec3(0.18, 0.08, 0.03) * rim;
+    vec3 surf = mix(mix(centerCol, midRing, innerGrad), rimCol, rim) * (1.0 + ripple);
+    vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001 ? normalize(uKeyDirAmbient.xyz) : normalize(vec3(-0.45, 0.82, 0.35));
+    vec3 H = normalize(keyDir + V);
+    float spec = pow(max(dot(N, H), 0.0), 72.0) * 0.34;
+    vec3 lit = surf + vEmissive * (0.35 + 0.55 * rim) + vec3(1.0, 0.90, 0.78) * spec;
+    vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 0.95);
+    return;
+  }
+
   vec4 baseTex = texture(uBaseMap, vUv);
   float alpha = baseTex.a * uBaseColor.a * vColor.a;
   if (uMatPbr.w > 0.0 && alpha < uMatPbr.w) discard;
@@ -389,8 +631,6 @@ void main() {
   vec3 albedo = baseTex.rgb * uBaseColor.rgb * vColor.rgb;
   vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor * vColor.rgb;
   vec3 totalEmissive = matEmissive + vEmissive;
-  int matId = int(floor(vMat + 0.5));
-  float exposure = uHudFogExposure.z > 0.01 ? uHudFogExposure.z : 1.0;
 
   if (matId == 2) {
     vec3 em = albedo * 1.45 + totalEmissive;
@@ -401,57 +641,80 @@ void main() {
 
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
+  if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
+    N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
+  }
 
   vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
     ? normalize(uKeyDirAmbient.xyz)
-    : normalize(vec3(0.32, 0.88, 0.35));
-  float seamAo = mix(0.74, 1.0, smoothstep(0.0, 0.38, max(vWorldPos.y, 0.0)));
+    : normalize(vec3(-0.35, 0.85, 0.38));
+  float seamAo = mix(0.76, 1.0, smoothstep(0.0, 0.32, max(vWorldPos.y, 0.0)));
 
   if (matId == 1) {
     float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
-    vec3 slateAlbedo = mix(albedo, vec3(max(luma, 0.14)) * vec3(0.46, 0.66, 0.96), 0.68);
+    vec3 slateAlbedo = mix(albedo, vec3(max(luma, 0.08)) * vec3(0.56, 0.72, 0.92), 0.74);
     float upFactor = N.y * 0.5 + 0.5;
     float keyNdotL = max(dot(N, keyDir), 0.0);
-    vec3 fogLight = vec3(0.30, 0.40, 0.56) * (0.38 + 0.62 * upFactor)
-      + vec3(0.44, 0.56, 0.76) * keyNdotL * 0.44;
+    vec3 fogLight = vec3(0.18, 0.25, 0.36) * (0.34 + 0.66 * upFactor)
+      + vec3(0.36, 0.48, 0.66) * keyNdotL * 0.58;
     vec3 lit = slateAlbedo * fogLight * seamAo + totalEmissive * 0.35;
     vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
     fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), alpha);
     return;
   }
 
-  vec2 mrTex = texture(uMrMap, vUv).bg;
-  float metallic = clamp(uMatPbr.x * mrTex.x, 0.0, 1.0);
-  float roughness = clamp(uMatPbr.y * mrTex.y, 0.06, 1.0);
-  bool isGlass = uMatPbr.z > 0.5;
-  if (matId == 3) {
-    metallic = max(metallic, 0.65);
-    roughness = min(roughness, 0.25);
-  }
-
   vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
   float ndv = max(dot(N, V), 0.0);
+  bool isGlass = uMatPbr.z > 0.5;
+
+  if (isGlass) {
+    vec3 refl = reflect(-V, N);
+    float fres = pow(1.0 - ndv, 3.2);
+    vec3 hiDir1 = normalize(vec3(-0.48, 0.72, 0.50));
+    vec3 hiDir2 = normalize(vec3(0.55, 0.48, -0.58));
+    vec3 H1 = normalize(hiDir1 + V);
+    vec3 H2 = normalize(hiDir2 + V);
+    float specSharp = pow(max(dot(N, H1), 0.0), 160.0);
+    float specBroad = pow(max(dot(N, H1), 0.0), 42.0) * 0.24;
+    float specRim = pow(max(dot(N, H2), 0.0), 36.0) * 0.28;
+    float lowerGlow = smoothstep(0.10, -0.85, N.y) * fres;
+
+    vec3 envC = envRadiance(refl, 0.06, keyDir);
+    vec3 glassCol = envC * (0.28 + 1.15 * fres)
+      + vec3(1.0, 0.98, 0.94) * (specSharp * 2.6 + specBroad)
+      + vec3(0.86, 0.93, 1.0) * specRim
+      + totalEmissive * (0.25 + lowerGlow * 1.4);
+
+    float outA = clamp(0.02 + fres * 0.52 + specSharp * 0.88 + specBroad * 0.26 + specRim * 0.20, 0.0, 0.92);
+    vec3 mapped = aces(max(glassCol, vec3(0.0)) * exposure);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), outA);
+    return;
+  }
+
+  vec2 mrTex = texture(uMrMap, vUv).bg;
+  float metallic = clamp(uMatPbr.x * mrTex.x, 0.0, 1.0);
+  float roughness = clamp(uMatPbr.y * mrTex.y, 0.08, 1.0);
+  if (matId == 3) {
+    metallic = max(metallic, 0.72);
+    roughness = min(roughness, 0.24);
+  }
+
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float rough1 = roughness + 1.0;
+  float k = rough1 * rough1 * 0.125;
+  float gvDenom = ndv * (1.0 - k) + k;
+  vec3 f0 = mix(vec3(0.04), albedo, metallic);
+  vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
+
   float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.24;
+  vec3 keyCol = vec3(1.18, 1.04, 0.84) * 1.55;
+  vec3 total = shadeGgx(keyDir, keyCol, N, V, diffBase, f0, a2, k, gvDenom);
 
-  vec3 diffAlbedo = albedo * (1.0 - metallic * 0.72);
-  float hemi = N.y * 0.5 + 0.5;
-  vec3 hemiCol = mix(vec3(0.14, 0.19, 0.30), vec3(0.36, 0.44, 0.60), hemi);
-  vec3 ambient = diffAlbedo * hemiCol * ambStrength;
+  vec3 fillDir = normalize(vec3(0.55, 0.42, 0.65));
+  vec3 fillCol = vec3(0.46, 0.56, 0.74) * 0.42;
+  total += shadeGgx(fillDir, fillCol, N, V, diffBase, f0, a2, k, gvDenom);
 
-  float keyNdotL = max(dot(N, keyDir), 0.0);
-  vec3 keyCol = vec3(1.04, 0.94, 0.78);
-  vec3 diffuse = diffAlbedo * keyCol * keyNdotL * 0.72;
-
-  float shininess = mix(96.0, 8.0, roughness * roughness);
-  float specScale = mix(0.06, 0.85, metallic) + (1.0 - roughness) * (isGlass ? 0.85 : 0.32);
-  vec3 specTint = mix(vec3(1.0), albedo * 1.35, metallic);
-
-  vec3 Hk = normalize(keyDir + V);
-  float keySpec = pow(max(dot(N, Hk), 0.0), shininess) * keyNdotL;
-  vec3 spec = specTint * keyCol * keySpec * specScale * 0.68;
-
-  vec3 pointDiff = vec3(0.0);
-  vec3 pointSpec = vec3(0.0);
   for (int i = 0; i < 16; i++) {
     if (i >= uLightCount) break;
     vec4 posRad = uLightPosRad[i];
@@ -465,29 +728,19 @@ void main() {
       vec3 L = toL / max(dist, 0.0001);
       float ratio = dist / rad;
       float window = max(1.0 - ratio * ratio, 0.0);
-      float atten = (window * window) / (1.0 + 0.42 * dist2);
-      float ndl = max(dot(N, L), 0.0);
-      vec3 radiance = colInt.rgb * (colInt.w * atten);
-      pointDiff += diffAlbedo * radiance * ndl;
-      vec3 H = normalize(L + V);
-      float ndh = max(dot(N, H), 0.0);
-      pointSpec += radiance * pow(ndh, shininess) * ndl;
+      float atten = (window * window) / (1.0 + 0.36 * dist2);
+      vec3 radiance = colInt.rgb * (colInt.w * atten * 2.15);
+      total += shadeGgx(L, radiance, N, V, diffBase, f0, a2, k, gvDenom);
     }
   }
-  spec += specTint * pointSpec * specScale * 0.72;
 
-  float fresnel = pow(1.0 - ndv, 4.0);
-  if (isGlass) {
-    spec += vec3(0.84, 0.92, 1.0) * fresnel * 0.58;
-    alpha = clamp(alpha + fresnel * 0.32, 0.0, 1.0);
-  } else if (metallic > 0.15 || roughness < 0.35 || matId == 3) {
-    spec += specTint * hemiCol * fresnel * (0.18 + 0.32 * (1.0 - roughness));
-  }
+  vec3 refl = reflect(-V, N);
+  vec3 fEnv = fresnelRough(ndv, f0, roughness);
+  vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
+  vec3 irr = mix(vec3(0.16, 0.14, 0.15), vec3(0.42, 0.48, 0.60), N.y * 0.5 + 0.5) * ambStrength * 1.35;
+  vec3 specEnv = envRadiance(refl, roughness, keyDir) * fEnv * (1.0 - roughness * 0.45);
 
-  float rim = pow(1.0 - ndv, 3.2) * (0.25 + 0.75 * max(N.y, 0.0));
-  vec3 rimCol = mix(vec3(0.54, 0.70, 0.96), vec3(1.0, 0.82, 0.54), 0.38) * rim * 0.16;
-
-  vec3 lit = ambient * seamAo + (diffuse + pointDiff) * mix(0.86, 1.0, seamAo) + spec + rimCol + totalEmissive;
+  vec3 lit = (kdEnv * albedo * irr + total) * mix(0.84, 1.0, seamAo) + specEnv + totalEmissive;
   vec3 mapped = aces(max(lit, vec3(0.0)) * exposure);
   fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), alpha);
 }
@@ -528,21 +781,27 @@ void main() {
 `;
 
 const UI2D_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 
 in vec2 vUv;
 in vec4 vUvRect;
 in vec4 vColor;
 
 uniform sampler2D uTex;
-uniform float uTexIsRgba;
+uniform float uTexMode;
 
 out vec4 fragColor;
 
 void main() {
   if (vUvRect.x < 0.0) {
     fragColor = vColor;
-  } else if (uTexIsRgba > 0.5) {
+  } else if (uTexMode > 1.5) {
+    float dist = texture(uTex, vUv).r;
+    float w = clamp(fwidth(dist) * 0.85, 0.035, 0.14);
+    float a = smoothstep(0.5 - w, 0.5 + w, dist);
+    if (a < 0.01) discard;
+    fragColor = vec4(vColor.rgb, vColor.a * a);
+  } else if (uTexMode > 0.5) {
     vec4 s = texture(uTex, vUv);
     fragColor = vec4(vColor.rgb * s.rgb, vColor.a * s.a);
   } else {
@@ -606,11 +865,13 @@ function queryGlbUniforms(gl, prog) {
   base.uBaseColor = gl.getUniformLocation(prog, 'uBaseColor');
   base.uEmissiveFactor = gl.getUniformLocation(prog, 'uEmissiveFactor');
   base.uMatPbr = gl.getUniformLocation(prog, 'uMatPbr');
+  base.uNormalInfo = gl.getUniformLocation(prog, 'uNormalInfo');
   base.uBones = gl.getUniformLocation(prog, 'uBones');
   gl.useProgram(prog);
   gl.uniform1i(gl.getUniformLocation(prog, 'uBaseMap'), 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uMrMap'), 1);
   gl.uniform1i(gl.getUniformLocation(prog, 'uEmissiveMap'), 2);
+  gl.uniform1i(gl.getUniformLocation(prog, 'uNormalMap'), 3);
   gl.useProgram(null);
   return base;
 }
@@ -627,7 +888,7 @@ export function createGpuShell(gl, canvas) {
     prog: uiProg,
     uViewport: gl.getUniformLocation(uiProg, 'uViewport'),
     uTex: gl.getUniformLocation(uiProg, 'uTex'),
-    uTexIsRgba: gl.getUniformLocation(uiProg, 'uTexIsRgba'),
+    uTexMode: gl.getUniformLocation(uiProg, 'uTexMode'),
   };
   gl.useProgram(ui2d.prog);
   gl.uniform1i(ui2d.uTex, 0);
@@ -721,6 +982,7 @@ export function createGpuShell(gl, canvas) {
   let stTex0 = fallbackTex;
   let stTex1 = null;
   let stTex2 = null;
+  let stTex3 = null;
 
   function setDepthTest(enabled) {
     if (stDepthTest !== enabled) {
@@ -791,6 +1053,13 @@ export function createGpuShell(gl, canvas) {
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.activeTexture(gl.TEXTURE0);
       }
+    } else if (unit === 3) {
+      if (stTex3 !== tex) {
+        stTex3 = tex;
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.activeTexture(gl.TEXTURE0);
+      }
     }
   }
 
@@ -836,6 +1105,7 @@ export function createGpuShell(gl, canvas) {
     setTexUnit(0, mat.baseMap);
     setTexUnit(1, mat.mrMap);
     setTexUnit(2, mat.emissiveMap);
+    setTexUnit(3, mat.normalMap);
     gl.uniformMatrix4fv(pass.uPartModel, false, part.nodeMatrix);
     gl.uniform4f(pass.uBaseColor, mat.baseColor[0], mat.baseColor[1], mat.baseColor[2], mat.baseColor[3]);
     gl.uniform3f(pass.uEmissiveFactor, mat.emissive[0], mat.emissive[1], mat.emissive[2]);
@@ -846,6 +1116,7 @@ export function createGpuShell(gl, canvas) {
       mat.alphaMode === 'BLEND' ? 1.0 : 0.0,
       mat.alphaMode === 'MASK' ? mat.alphaCutoff : 0.0,
     );
+    gl.uniform2f(pass.uNormalInfo, mat.hasNormalMap ? 1.0 : 0.0, mat.normalScale);
   }
 
   function drawGlbParts(pass, asset, partMask, flags, instCount) {
@@ -922,9 +1193,35 @@ export function createGpuShell(gl, canvas) {
     return { vbo, ibo, vao, instVao, vboCapFloats: 0, iboCapIndices: 0, idxCount: 0 };
   }
 
+  function setTextureImage(texId, bitmap, format) {
+    if (texId < 0 || texId >= MAX_TEXTURES || !bitmap) return;
+    let slot = textures[texId];
+    if (!slot) {
+      const glTex = gl.createTexture();
+      slot = { glTex, format };
+      textures[texId] = slot;
+    } else {
+      slot.format = format;
+    }
+    setTex0(slot.glTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (format === 3) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, bitmap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
   function uploadTexture(texId, width, height, format, data, off) {
     if (texId >= MAX_TEXTURES || width === 0 || height === 0) return;
-    const channels = format === 2 ? 4 : format === 1 ? 1 : 0;
+    const channels = format === 2 ? 4 : (format === 1 || format === 3) ? 1 : 0;
     if (channels === 0) return;
     const count = width * height * channels;
     if (off + count > data.length) return;
@@ -943,22 +1240,22 @@ export function createGpuShell(gl, canvas) {
       const glTex = gl.createTexture();
       slot = { glTex, format };
       textures[texId] = slot;
-      setTex0(glTex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     } else {
       slot.format = format;
-      setTex0(slot.glTex);
     }
+    setTex0(slot.glTex);
+    const filt = format === 3 ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     const bytes = texScratch.subarray(0, count);
-    if (format === 1) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
-    } else {
+    if (format === 2) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, bytes);
     }
   }
 
@@ -1002,6 +1299,7 @@ export function createGpuShell(gl, canvas) {
     stTex0 = null;
     stTex1 = null;
     stTex2 = null;
+    stTex3 = null;
     stVao = null;
   }
 
@@ -1124,7 +1422,8 @@ export function createGpuShell(gl, canvas) {
           gl.uniform2f(ui2d.uViewport, canvas.width, canvas.height);
           const slot = texId < MAX_TEXTURES ? textures[texId] : null;
           setTex0(slot ? slot.glTex : fallbackTex);
-          gl.uniform1f(ui2d.uTexIsRgba, slot && slot.format === 2 ? 1.0 : 0.0);
+          const mode = !slot ? 0.0 : slot.format === 3 ? 2.0 : slot.format === 2 ? 1.0 : 0.0;
+          gl.uniform1f(ui2d.uTexMode, mode);
           setVao(uiVao);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
         }
@@ -1187,6 +1486,7 @@ export function createGpuShell(gl, canvas) {
   return {
     execute,
     setAsset,
+    setTextureImage,
     getAssetCount,
     fallbacks,
     instanceVbo,

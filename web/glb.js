@@ -237,6 +237,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
     const pbr = mat.pbrMetallicRoughness ?? {};
     const emissiveStrength = mat.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1.0;
     const emissiveFactor = mat.emissiveFactor ?? [0, 0, 0];
+    const normalTex = texAt(mat.normalTexture);
     return {
       name: mat.name ?? '',
       baseColor: pbr.baseColorFactor ?? [1, 1, 1, 1],
@@ -247,9 +248,10 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
       alphaCutoff: mat.alphaCutoff ?? 0.5,
       doubleSided: Boolean(mat.doubleSided),
       normalScale: mat.normalTexture?.scale ?? 1.0,
+      hasNormalMap: normalTex !== null,
       baseMap: texAt(pbr.baseColorTexture) ?? fallbacks.whiteSrgb,
       mrMap: texAt(pbr.metallicRoughnessTexture) ?? fallbacks.whiteLinear,
-      normalMap: texAt(mat.normalTexture) ?? fallbacks.flatNormal,
+      normalMap: normalTex ?? fallbacks.flatNormal,
       emissiveMap: texAt(mat.emissiveTexture) ?? (emissiveFactor.some(v => v > 0) ? fallbacks.whiteSrgb : fallbacks.blackSrgb),
     };
   });
@@ -264,6 +266,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
     alphaCutoff: 0.5,
     doubleSided: false,
     normalScale: 1.0,
+    hasNormalMap: false,
     baseMap: fallbacks.whiteSrgb,
     mrMap: fallbacks.whiteLinear,
     normalMap: fallbacks.flatNormal,

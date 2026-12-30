@@ -73,7 +73,18 @@ async function boot() {
   const gpu = createGpuShell(gl, canvas);
 
   try {
-    const manifestResp = await fetch('models/manifest.json');
+    const [manifestResp, fontResp] = await Promise.all([
+      fetch('models/manifest.json'),
+      fetch('textures/font-sdf.png'),
+    ]);
+    if (fontResp.ok) {
+      const fontBitmap = await createImageBitmap(await fontResp.blob(), {
+        imageOrientation: 'none',
+        colorSpaceConversion: 'none',
+      });
+      gpu.setTextureImage(0, fontBitmap, 3);
+      fontBitmap.close();
+    }
     if (manifestResp.ok) {
       const manifest = await manifestResp.json();
       await Promise.all(manifest.map(async entry => {
