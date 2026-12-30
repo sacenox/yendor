@@ -1,0 +1,132 @@
+use baku;
+
+fn read_u32_le(buf: [u8], off: u64) -> u32 {
+    let b0 = buf[off].to_u32()
+    let b1 = buf[off + 1u64].to_u32()
+    let b2 = buf[off + 2u64].to_u32()
+    let b3 = buf[off + 3u64].to_u32()
+    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
+}
+
+fn has_substr(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0u64 || nb.len() > hay.len() {
+        return false
+    }
+    let lim = hay.len() - nb.len() + 1u64
+    for i in 0u64..lim {
+        let ok = true
+        for j in 0u64..nb.len() {
+            if hay[i + j] != nb[j] {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return true
+        }
+    }
+    false
+}
+
+pub fn check_rip_glb(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let path = "web/models/rip-monolith.glb"
+    let raw = try { std.sys.Fs.read(path)? } catch { _ => [] }
+    let byte_sz = raw.len()
+    let fails: Vec<str> = []
+
+    if byte_sz < 28u64 || byte_sz > 768000u64 {
+        fails.push("bytes_${byte_sz}")
+    }
+
+    if byte_sz >= 28u64 {
+        let jlen = read_u32_le(raw, 12u64).to_u64()
+        let jbytes: Vec<u8> = []
+        for i in 0u64..jlen {
+            jbytes.push(raw[20u64 + i])
+        }
+        if !has_substr(jbytes, "\"baseColorTexture\"") { fails.push("missing_baseColor") }
+        if !has_substr(jbytes, "\"metallicRoughnessTexture\"") { fails.push("missing_orm") }
+        if !has_substr(jbytes, "\"normalTexture\"") { fails.push("missing_normal") }
+        if !has_substr(jbytes, "\"emissiveTexture\"") { fails.push("missing_emissive") }
+    }
+
+    let _ = s.import_glb(path)?
+    let objs = s.scene_objects()?
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_yb = 1e9f32
+    let max_yb = -1e9f32
+    let min_zb = 1e9f32
+    let max_zb = -1e9f32
+    let meshes = 0u64
+    let tris = 0u64
+    let verts = 0u64
+    let slots = 0u64
+
+    for o in objs {
+        if o.kind()? == .Mesh {
+            meshes = meshes + 1u64
+            let b = o.bounds()?
+            if b.min[0] < min_x { min_x = b.min[0] }
+            if b.max[0] > max_x { max_x = b.max[0] }
+            if b.min[1] < min_yb { min_yb = b.min[1] }
+            if b.max[1] > max_yb { max_yb = b.max[1] }
+            if b.min[2] < min_zb { min_zb = b.min[2] }
+            if b.max[2] > max_zb { max_zb = b.max[2] }
+            let mc = o.mesh_counts()?
+            tris = tris + mc.tris
+            verts = verts + mc.verts
+            slots = slots + o.material_slots()?.len()
+        }
+    }
+
+    let mats = s.materials()?.len()
+    let min_y = min_zb
+    let max_y = max_zb
+    let min_z = -max_yb
+    let max_z = -min_yb
+    let width = max_x - min_x
+    let height = max_y - min_y
+    let depth = max_z - min_z
+    let cx = 0.5f32 * (min_x + max_x)
+
+    if meshes != 1u64 || mats == 0u64 || slots == 0u64 {
+        fails.push("mesh_or_mat")
+    }
+    if tris == 0u64 || tris > 12000u64 {
+        fails.push("tris_${tris}")
+    }
+    if abs_f(min_y) > 0.002f32 {
+        fails.push("base_y_${min_y}")
+    }
+    if abs_f(cx) > 0.04f32 {
+        fails.push("center_x_${cx}")
+    }
+    if width < 2.90f32 || width > 3.20f32 {
+        fails.push("width_${width}")
+    }
+    if height < 3.35f32 || height > 3.55f32 {
+        fails.push("height_${height}")
+    }
+
+    let layout_raw = try { std.sys.Fs.read("art/rip/layout.json")? } catch { _ => [] }
+    if layout_raw.len() < 40u64
+        || !has_substr(layout_raw, "\"epitaph_face\"")
+        || !has_substr(layout_raw, "\"eclipse_center\"")
+        || !has_substr(layout_raw, "\"relic_anchors\"")
+    {
+        fails.push("layout_json")
+    }
+    if eclipse_z() >= min_z {
+        fails.push("eclipse_not_behind")
+    }
+    if relic_z() <= 0.38f32 || relic_z() >= max_z - 0.10f32 {
+        fails.push("relic_z_bounds")
+    }
+
+    let status = if fails.len() == 0u64 { "PASS" } else { "FAIL(${std.text.join(fails, ",")})" }
+    let report = "rip-monolith: status=${status} tris=${tris} verts=${verts} meshes=${meshes} mats=${mats} bytes=${byte_sz} width_x=${width} height_y=${height} depth_z=${depth} base_y=${min_y} cx=${cx} x=[${min_x},${max_x}] y=[${min_y},${max_y}] z=[${min_z},${max_z}]\n"
+    let _ = try { std.sys.write_text("build/qa_rip.txt", report)? } catch { _ => () }
+    let _ = try { std.sys.Stdio.write_out(report)? } catch { _ => () }
+}

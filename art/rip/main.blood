@@ -1,0 +1,20 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    if task == "bake" || task == "model" {
+        build_monolith(s)?
+    } else if task == "export" {
+        pack_and_export_rip(s)?
+    } else if task == "qa" {
+        check_rip_glb(s)?
+    } else if task == "hero" {
+        render_cycles_hero(s)?
+    } else if task == "game" {
+        render_game_glb(s)?
+    } else if task == "warm" {
+        let _ = task.len()
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}

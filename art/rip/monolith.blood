@@ -1,0 +1,594 @@
+use baku;
+
+fn project_to_rect(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32) -> [f32; 2] {
+    let dx = px - cx
+    let dy = py - cy
+    let tx = if abs_f(dx) > 1e-6f32 { hx / abs_f(dx) } else { 1e6f32 }
+    let ty = if abs_f(dy) > 1e-6f32 { hy / abs_f(dy) } else { 1e6f32 }
+    let t = if tx < ty { tx } else { ty }
+    [cx + dx * t, cy + dy * t]
+}
+
+fn headstone_body(s: baku.Scene, mat_stone: baku.Mat, mat_face: baku.Mat, mat_crevice: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let poly: [f32] = [
+        -0.88, 0.74,
+         0.88, 0.74,
+         0.87, 1.32,
+         0.82, 1.44,
+         0.86, 1.56,
+         0.84, 2.26,
+         0.79, 2.38,
+         0.82, 2.88,
+         0.64, 3.07,
+         0.52, 3.01,
+         0.36, 3.26,
+         0.01, 3.46,
+        -0.29, 3.29,
+        -0.41, 3.19,
+        -0.55, 3.08,
+        -0.81, 2.91,
+        -0.84, 2.18,
+        -0.78, 2.06,
+        -0.86, 1.94,
+        -0.87, 1.18,
+    ]
+    let n = poly.len() / 2u64
+    let cx = 0.0f32
+    let cy = 2.02f32
+
+    let r0x: Vec<f32> = []
+    let r0y: Vec<f32> = []
+    let r1x: Vec<f32> = []
+    let r1y: Vec<f32> = []
+    let r2x: Vec<f32> = []
+    let r2y: Vec<f32> = []
+    let r3x: Vec<f32> = []
+    let r3y: Vec<f32> = []
+    let r4x: Vec<f32> = []
+    let r4y: Vec<f32> = []
+    let r5x: Vec<f32> = []
+    let r5y: Vec<f32> = []
+    let epx: Vec<f32> = []
+    let epy: Vec<f32> = []
+
+    for i in 0u64..n {
+        let px = poly[i * 2u64]
+        let py = poly[i * 2u64 + 1u64]
+        let is_bot = py < 0.76f32
+
+        let bx0 = cx + (px - cx) * 0.92f32
+        let by0 = if is_bot { 0.74f32 } else { cy + (py - cy) * 0.93f32 }
+        r0x.push(bx0)
+        r0y.push(by0)
+
+        r1x.push(px)
+        r1y.push(py)
+
+        r2x.push(px)
+        r2y.push(py)
+
+        let fx3 = cx + (px - cx) * 0.955f32
+        let fy3 = if is_bot { 0.74f32 } else { cy + (py - cy) * 0.962f32 }
+        r3x.push(fx3)
+        r3y.push(fy3)
+
+        let w_out = project_to_rect(fx3, fy3, 0.0f32, 2.02f32, 0.695f32, 0.875f32)
+        r4x.push(w_out[0])
+        r4y.push(w_out[1])
+
+        let w_in = project_to_rect(fx3, fy3, 0.0f32, 2.02f32, 0.672f32, 0.852f32)
+        r5x.push(w_in[0])
+        r5y.push(w_in[1])
+
+        epx.push(w_in[0] + (w_out[0] - w_in[0]) * 0.42f32)
+        epy.push(w_in[1] + (w_out[1] - w_in[1]) * 0.42f32)
+    }
+
+    let z0 = -0.340f32
+    let z1 = -0.265f32
+    let z2 = 0.045f32
+    let z3 = 0.100f32
+    let z4 = 0.100f32
+    let z5 = epitaph_recess_z() - 0.010f32
+
+    let verts: Vec<f32> = []
+    let idx: Vec<u32> = []
+    let nn = n.to_u32()
+
+    for i in 0u64..n {
+        let p = g2b(r0x[i], r0y[i], z0)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(r1x[i], r1y[i], z1)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(r2x[i], r2y[i], z2)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(r3x[i], r3y[i], z3)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(r4x[i], r4y[i], z4)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(r5x[i], r5y[i], z5)
+        verts.push(p[0]); verts.push(p[1]); verts.push(p[2])
+    }
+
+    let c_back = (6u64 * n).to_u32()
+    let pb = g2b(0.0f32, 2.02f32, z0)
+    verts.push(pb[0]); verts.push(pb[1]); verts.push(pb[2])
+
+    let c_front = c_back + 1u32
+    let pf = g2b(0.0f32, 2.02f32, z5)
+    verts.push(pf[0]); verts.push(pf[1]); verts.push(pf[2])
+
+    for i in 0u32..nn {
+        let j = (i + 1u32) % nn
+        idx.push(c_back); idx.push(j); idx.push(i)
+    }
+
+    for ring in 0u32..5u32 {
+        let a0 = ring * nn
+        let b0 = (ring + 1u32) * nn
+        for i in 0u32..nn {
+            let j = (i + 1u32) % nn
+            idx.push(a0 + i); idx.push(a0 + j); idx.push(b0 + j)
+            idx.push(a0 + i); idx.push(b0 + j); idx.push(b0 + i)
+        }
+    }
+
+    let r5_base = 5u32 * nn
+    for i in 0u32..nn {
+        let j = (i + 1u32) % nn
+        idx.push(c_front); idx.push(r5_base + i); idx.push(r5_base + j)
+    }
+
+    let body = s.mesh("RipMonolith", verts, idx)?.merge_by_distance(0.0001)?
+    let _ = body.recalc_normals(false)?
+    let _ = body.flat()?.mat(mat_stone)?
+
+    let cutters: Vec<baku.Obj> = [
+        crack_wedge_g(s, "CrackTopL", -0.52, 3.16, -0.22, 2.94, 0.036, 0.015, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackTopR", 0.56, 3.08, 0.34, 2.88, 0.032, 0.020, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackPeak", -0.10, 3.44, -0.18, 3.14, 0.024, 0.030, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackMidL", -0.89, 2.07, -0.71, 1.98, 0.032, 0.010, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackMidR", 0.88, 2.38, 0.71, 2.28, 0.028, 0.015, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackLowL", -0.90, 1.12, -0.58, 0.94, 0.030, 0.018, 0.14, mat_crevice)?,
+        crack_wedge_g(s, "CrackLowR", 0.90, 1.16, 0.56, 0.96, 0.030, 0.018, 0.14, mat_crevice)?,
+    ]
+    cut_all(body, cutters)?
+    out.push(body)
+
+    let ez0 = epitaph_recess_z() - 0.006f32
+    let ez1 = epitaph_recess_z()
+    let epv: Vec<f32> = []
+    let epi: Vec<u32> = []
+    for i in 0u64..n {
+        let p = g2b(epx[i], epy[i], ez0)
+        epv.push(p[0]); epv.push(p[1]); epv.push(p[2])
+    }
+    for i in 0u64..n {
+        let p = g2b(epx[i], epy[i], ez1)
+        epv.push(p[0]); epv.push(p[1]); epv.push(p[2])
+    }
+    let ec0 = (2u64 * n).to_u32()
+    let epc0 = g2b(0.0f32, 2.02f32, ez0)
+    epv.push(epc0[0]); epv.push(epc0[1]); epv.push(epc0[2])
+    let ec1 = ec0 + 1u32
+    let epc1 = g2b(0.0f32, 2.02f32, ez1)
+    epv.push(epc1[0]); epv.push(epc1[1]); epv.push(epc1[2])
+    for i in 0u32..nn {
+        let j = (i + 1u32) % nn
+        epi.push(ec0); epi.push(j); epi.push(i)
+        epi.push(ec1); epi.push(nn + i); epi.push(nn + j)
+        epi.push(i); epi.push(j); epi.push(nn + j)
+        epi.push(i); epi.push(nn + j); epi.push(nn + i)
+    }
+    let ep_slab = s.mesh("EpitaphPlate", epv, epi)?.merge_by_distance(0.0001)?
+    let _ = ep_slab.recalc_normals(false)?
+    out.push(ep_slab.flat()?.mat(mat_face)?)
+
+    let spine = block_g(s, "BackSpine", -0.44, 0.44, 0.78, 3.06, -0.40, -0.30, 0.042, mat_stone)?
+    out.push(spine)
+
+    let collar_l = block_g(s, "BaseCollarL", -0.92, -0.46, 0.76, 0.90, -0.24, 0.128, 0.018, mat_stone)?
+    let collar_r = block_g(s, "BaseCollarR", 0.46, 0.92, 0.76, 0.89, -0.24, 0.128, 0.018, mat_stone)?
+    let collar_c = block_g(s, "BaseCollarC", -0.48, 0.48, 0.76, 0.87, -0.28, 0.118, 0.016, mat_stone)?
+    out.push(collar_l)
+    out.push(collar_r)
+    out.push(collar_c)
+
+    out
+}
+
+fn plinth_tier1(s: baku.Scene, mat_stone: baku.Mat, mat_crevice: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let sy = shelf_y()
+
+    let core = block_g(s, "T1Core", -1.45, 1.45, 0.00, sy - 0.012, -0.53, 0.69, 0.0, mat_crevice)?
+    out.push(core)
+
+    let fx: [f32] = [-1.52, -0.76, 0.02, 0.78, 1.52]
+    for i in 0u64..4u64 {
+        let a = fx[i] + 0.007f32
+        let b = fx[i + 1u64] - 0.007f32
+        let dz = if i % 2u64 == 0u64 { 0.008f32 } else { 0.0f32 }
+        out.push(block_g(s, "T1FootF_${i}", a, b, 0.00, 0.105, 0.60, 0.755 + dz, 0.016, mat_stone)?)
+    }
+    out.push(block_g(s, "T1FootL", -1.525, -1.36, 0.00, 0.105, -0.59, 0.745, 0.016, mat_stone)?)
+    out.push(block_g(s, "T1FootR", 1.36, 1.525, 0.00, 0.105, -0.59, 0.745, 0.016, mat_stone)?)
+    out.push(block_g(s, "T1FootB0", -1.51, -0.01, 0.00, 0.105, -0.595, -0.44, 0.016, mat_stone)?)
+    out.push(block_g(s, "T1FootB1", 0.01, 1.51, 0.00, 0.105, -0.595, -0.44, 0.016, mat_stone)?)
+
+    let ax: [f32] = [-1.49, -0.84, -0.22, 0.42, 1.02, 1.49]
+    for i in 0u64..5u64 {
+        let a = ax[i] + 0.007f32
+        let b = ax[i + 1u64] - 0.007f32
+        let dz = if i == 1u64 || i == 3u64 { 0.010f32 } else { 0.0f32 }
+        out.push(block_g(s, "T1WallF_${i}", a, b, 0.108, 0.365, 0.56, 0.720 + dz, 0.018, mat_stone)?)
+    }
+    out.push(block_g(s, "T1WallL0", -1.495, -1.32, 0.108, 0.365, -0.555, 0.07, 0.018, mat_stone)?)
+    out.push(block_g(s, "T1WallL1", -1.495, -1.32, 0.108, 0.365, 0.085, 0.705, 0.018, mat_stone)?)
+    out.push(block_g(s, "T1WallR0", 1.32, 1.495, 0.108, 0.365, -0.555, 0.05, 0.018, mat_stone)?)
+    out.push(block_g(s, "T1WallR1", 1.32, 1.495, 0.108, 0.365, 0.065, 0.705, 0.018, mat_stone)?)
+    out.push(block_g(s, "T1WallB0", -1.50, -0.02, 0.108, 0.365, -0.565, -0.40, 0.018, mat_stone)?)
+    out.push(block_g(s, "T1WallB1", 0.00, 1.50, 0.108, 0.365, -0.565, -0.40, 0.018, mat_stone)?)
+
+    let c_l = block_g(s, "T1CapL", -1.505, -0.604, 0.368, sy, -0.575, 0.742, 0.020, mat_stone)?
+    let c_m = block_g(s, "T1CapM", -0.596, 0.596, 0.368, sy, -0.575, 0.745, 0.020, mat_stone)?
+    let c_r = block_g(s, "T1CapR", 0.604, 1.505, 0.368, sy, -0.575, 0.742, 0.020, mat_stone)?
+
+    let chip1 = block_g(s, "T1Chip1", 0.05, 0.13, 0.39, 0.48, 0.718, 0.79, 0.0, mat_crevice)?
+    let _ = chip1.rot(0.0, 0.0, 32.0)?
+    cut_all(c_m, [chip1])?
+
+    let chip2 = block_g(s, "T1Chip2", -1.54, -1.45, 0.38, 0.48, 0.705, 0.79, 0.0, mat_crevice)?
+    let _ = chip2.rot(0.0, 0.0, -35.0)?
+    cut_all(c_l, [chip2])?
+
+    let chip3 = block_g(s, "T1Chip3", 1.45, 1.54, 0.38, 0.48, 0.705, 0.79, 0.0, mat_crevice)?
+    let _ = chip3.rot(0.0, 0.0, 38.0)?
+    cut_all(c_r, [chip3])?
+
+    out.push(c_l)
+    out.push(c_m)
+    out.push(c_r)
+    out
+}
+
+fn plinth_tier2(s: baku.Scene, mat_stone: baku.Mat, mat_crevice: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let y0 = shelf_y()
+    let y1 = upper_y()
+
+    let core = block_g(s, "T2Core", -1.17, 1.17, y0 - 0.01, y1 - 0.012, -0.39, 0.23, 0.0, mat_crevice)?
+    out.push(core)
+
+    let fx: [f32] = [-1.205, -0.58, 0.04, 0.64, 1.205]
+    for i in 0u64..4u64 {
+        let dz = if i == 1u64 || i == 2u64 { 0.006f32 } else { 0.0f32 }
+        out.push(block_g(s, "T2WallF_${i}", fx[i] + 0.007f32, fx[i + 1u64] - 0.007f32, y0 + 0.004, y1 - 0.072, 0.10, 0.262 + dz, 0.016, mat_stone)?)
+    }
+    out.push(block_g(s, "T2WallL", -1.21, -1.04, y0 + 0.004, y1 - 0.072, -0.42, 0.26, 0.016, mat_stone)?)
+    out.push(block_g(s, "T2WallR", 1.04, 1.21, y0 + 0.004, y1 - 0.072, -0.42, 0.26, 0.016, mat_stone)?)
+    out.push(block_g(s, "T2WallB0", -1.20, -0.01, y0 + 0.004, y1 - 0.072, -0.425, -0.28, 0.016, mat_stone)?)
+    out.push(block_g(s, "T2WallB1", 0.01, 1.20, y0 + 0.004, y1 - 0.072, -0.425, -0.28, 0.016, mat_stone)?)
+
+    let cap_l = block_g(s, "T2CapL", -1.225, -0.424, y1 - 0.070, y1, -0.44, 0.282, 0.016, mat_stone)?
+    let cap_m = block_g(s, "T2CapM", -0.416, 0.436, y1 - 0.070, y1, -0.44, 0.284, 0.016, mat_stone)?
+    let cap_r = block_g(s, "T2CapR", 0.444, 1.225, y1 - 0.070, y1, -0.44, 0.282, 0.016, mat_stone)?
+
+    let notch = block_g(s, "T2Notch", -0.18, -0.10, y1 - 0.05, y1 + 0.03, 0.258, 0.32, 0.0, mat_crevice)?
+    let _ = notch.rot(0.0, 0.0, -34.0)?
+    cut_all(cap_m, [notch])?
+
+    out.push(cap_l)
+    out.push(cap_m)
+    out.push(cap_r)
+    out
+}
+
+fn make_candle(s: baku.Scene, tag: str, gx: f32, gz: f32, y0: f32, h: f32, rad: f32, mat_wax: baku.Mat, mat_wick: baku.Mat, mat_flame: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let sec = circle_sec(7u32, 0.2f32)
+    let st: [f32] = [
+        y0 - 0.005f32, rad * 1.16f32, rad * 1.16f32, gx, gz,
+        y0 + h * 0.42f32, rad * 0.96f32, rad * 0.99f32, gx + 0.003f32, gz,
+        y0 + h * 0.85f32, rad * 1.05f32, rad * 0.95f32, gx - 0.002f32, gz + 0.002f32,
+        y0 + h, rad * 0.84f32, rad * 0.82f32, gx, gz,
+        y0 + h - 0.014f32, rad * 0.30f32, rad * 0.30f32, gx, gz,
+    ]
+    out.push(loft_g(s, "Candle_${tag}", sec, st, 45.0, mat_wax)?)
+
+    let w_pts: [f32] = [
+        gx, y0 + h - 0.016f32, gz,
+        gx + 0.004f32, y0 + h + 0.032f32, gz + 0.002f32,
+    ]
+    out.push(tube_g(s, "Wick_${tag}", w_pts, [0.0055, 0.0035], 4u64, 0.0, mat_wick)?)
+
+    let fy0 = y0 + h + 0.022f32
+    let fh = 0.095f32 + h * 0.18f32
+    let fr = 0.020f32 + rad * 0.18f32
+    let fsec = circle_sec(6u32, 0.0f32)
+    let fst: [f32] = [
+        fy0, fr * 0.25f32, fr * 0.25f32, gx + 0.002f32, gz + 0.001f32,
+        fy0 + fh * 0.28f32, fr, fr * 0.95f32, gx + 0.003f32, gz + 0.002f32,
+        fy0 + fh * 0.65f32, fr * 0.64f32, fr * 0.62f32, gx + 0.006f32, gz + 0.002f32,
+        fy0 + fh, 0.0015f32, 0.0015f32, gx + 0.011f32, gz,
+    ]
+    out.push(loft_g(s, "Flame_${tag}", fsec, fst, 60.0, mat_flame)?)
+    out
+}
+
+fn wax_pool(s: baku.Scene, name: str, gx: f32, gy: f32, gz: f32, rx: f32, rz: f32, h: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let sec = circle_sec(8u32, 0.35f32)
+    let st: [f32] = [
+        gy - 0.003f32, rx, rz, gx, gz,
+        gy + h * 0.60f32, rx * 0.88f32, rz * 0.86f32, gx, gz,
+        gy + h, rx * 0.48f32, rz * 0.46f32, gx, gz,
+    ]
+    loft_g(s, name, sec, st, 55.0, mat)?
+}
+
+fn candles_and_wax(s: baku.Scene, mat_red: baku.Mat, mat_tallow: baku.Mat, mat_wick: baku.Mat, mat_flame: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let uy = upper_y()
+    let sy = shelf_y()
+
+    for o in make_candle(s, "L1", -0.96, 0.14, uy, 0.24, 0.056, mat_tallow, mat_wick, mat_flame)? { out.push(o) }
+    for o in make_candle(s, "L2", -1.09, 0.08, uy, 0.14, 0.045, mat_tallow, mat_wick, mat_flame)? { out.push(o) }
+    for o in make_candle(s, "L3", -0.84, 0.19, uy, 0.095, 0.038, mat_red, mat_wick, mat_flame)? { out.push(o) }
+
+    out.push(wax_pool(s, "PoolLTallow", -1.01, uy, 0.12, 0.15, 0.11, 0.022, mat_tallow)?)
+    out.push(wax_pool(s, "PoolLRedA", -0.96, uy, 0.19, 0.21, 0.105, 0.020, mat_red)?)
+
+    out.push(tube_g(s, "DripLA", [
+        -0.94, uy + 0.008, 0.22,
+        -0.94, uy + 0.002, 0.280,
+        -0.945, uy - 0.085, 0.278,
+        -0.935, uy - 0.210, 0.268,
+        -0.935, sy + 0.008, 0.272,
+        -0.935, sy + 0.004, 0.312,
+    ], [0.030, 0.024, 0.018, 0.016, 0.022, 0.026], 5u64, 55.0, mat_red)?)
+
+    out.push(tube_g(s, "DripLB", [
+        -1.06, uy + 0.007, 0.23,
+        -1.06, uy + 0.001, 0.280,
+        -1.068, uy - 0.090, 0.276,
+        -1.065, uy - 0.180, 0.274,
+        -1.065, uy - 0.210, 0.274,
+    ], [0.025, 0.020, 0.014, 0.021, 0.007], 5u64, 55.0, mat_red)?)
+
+    out.push(tube_g(s, "DripLC", [
+        -0.83, uy + 0.007, 0.23,
+        -0.83, uy + 0.001, 0.280,
+        -0.822, uy - 0.075, 0.276,
+        -0.825, uy - 0.132, 0.274,
+    ], [0.022, 0.018, 0.016, 0.006], 5u64, 55.0, mat_red)?)
+
+    out.push(wax_pool(s, "PuddleL", -0.95, sy, 0.305, 0.115, 0.068, 0.015, mat_red)?)
+
+    for o in make_candle(s, "R1", 0.96, 0.14, uy, 0.35, 0.058, mat_red, mat_wick, mat_flame)? { out.push(o) }
+    for o in make_candle(s, "R2", 1.09, 0.08, uy, 0.18, 0.045, mat_tallow, mat_wick, mat_flame)? { out.push(o) }
+    for o in make_candle(s, "R3", 0.84, 0.19, uy, 0.11, 0.040, mat_red, mat_wick, mat_flame)? { out.push(o) }
+
+    out.push(tube_g(s, "CandleR1Run", [
+        0.97, uy + 0.33, 0.192,
+        0.976, uy + 0.17, 0.196,
+        0.978, uy + 0.01, 0.206,
+    ], [0.011, 0.014, 0.019], 5u64, 55.0, mat_red)?)
+
+    out.push(wax_pool(s, "PoolRRedA", 0.98, uy, 0.17, 0.24, 0.125, 0.024, mat_red)?)
+
+    out.push(tube_g(s, "DripRA", [
+        0.96, uy + 0.010, 0.21,
+        0.96, uy + 0.003, 0.281,
+        0.955, uy - 0.095, 0.280,
+        0.966, uy - 0.220, 0.270,
+        0.964, sy + 0.008, 0.272,
+        0.964, sy + 0.004, 0.315,
+    ], [0.034, 0.027, 0.020, 0.018, 0.024, 0.028], 5u64, 55.0, mat_red)?)
+
+    out.push(tube_g(s, "DripRB", [
+        1.08, uy + 0.009, 0.22,
+        1.08, uy + 0.002, 0.280,
+        1.088, uy - 0.110, 0.276,
+        1.084, uy - 0.245, 0.274,
+        1.084, uy - 0.280, 0.274,
+    ], [0.027, 0.022, 0.016, 0.022, 0.007], 5u64, 55.0, mat_red)?)
+
+    out.push(tube_g(s, "DripRC", [
+        0.84, uy + 0.009, 0.23,
+        0.84, uy + 0.002, 0.280,
+        0.832, uy - 0.090, 0.276,
+        0.835, uy - 0.170, 0.274,
+    ], [0.023, 0.018, 0.017, 0.006], 5u64, 55.0, mat_red)?)
+
+    out.push(tube_g(s, "DripRSide", [
+        1.16, uy + 0.009, 0.16,
+        1.224, uy + 0.002, 0.16,
+        1.222, uy - 0.115, 0.16,
+        1.220, uy - 0.248, 0.165,
+    ], [0.025, 0.020, 0.017, 0.007], 5u64, 55.0, mat_red)?)
+
+    out.push(wax_pool(s, "PuddleR", 0.98, sy, 0.308, 0.130, 0.072, 0.016, mat_red)?)
+    out
+}
+
+fn make_blossom(s: baku.Scene, tag: str, cx: f32, cy: f32, cz: f32, size: f32, yaw_x: f32, mat_petal: baku.Mat, mat_core: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let fdir = v3_norm([yaw_x, 0.28f32, 0.94f32])
+    let up_ref = [0.0f32, 1.0f32, 0.0f32]
+    let right = v3_norm(v3_cross(up_ref, fdir))
+    let up = v3_cross(fdir, right)
+
+    let pverts: Vec<f32> = []
+    let pidx: Vec<u32> = []
+    let np = 5u32
+    let tau = 6.2831853f32
+    for i in 0u32..np {
+        let a = 0.32f32 + tau * i.to_f32() / np.to_f32()
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let dir = [right[0] * ca + up[0] * sa, right[1] * ca + up[1] * sa, right[2] * ca + up[2] * sa]
+        let perp = [-right[0] * sa + up[0] * ca, -right[1] * sa + up[1] * ca, -right[2] * sa + up[2] * ca]
+
+        let v0 = [cx + dir[0] * size * 0.14f32, cy + dir[1] * size * 0.14f32, cz + dir[2] * size * 0.14f32]
+        let v1 = [cx + dir[0] * size * 0.58f32 + perp[0] * size * 0.34f32 + fdir[0] * size * 0.10f32,
+                  cy + dir[1] * size * 0.58f32 + perp[1] * size * 0.34f32 + fdir[1] * size * 0.10f32,
+                  cz + dir[2] * size * 0.58f32 + perp[2] * size * 0.34f32 + fdir[2] * size * 0.10f32]
+        let v2 = [cx + dir[0] * size + fdir[0] * size * 0.04f32,
+                  cy + dir[1] * size + fdir[1] * size * 0.04f32,
+                  cz + dir[2] * size + fdir[2] * size * 0.04f32]
+        let v3 = [cx + dir[0] * size * 0.58f32 - perp[0] * size * 0.34f32 + fdir[0] * size * 0.10f32,
+                  cy + dir[1] * size * 0.58f32 - perp[1] * size * 0.34f32 + fdir[1] * size * 0.10f32,
+                  cz + dir[2] * size * 0.58f32 - perp[2] * size * 0.34f32 + fdir[2] * size * 0.10f32]
+        let vc = [cx + dir[0] * size * 0.54f32 - fdir[0] * size * 0.05f32,
+                  cy + dir[1] * size * 0.54f32 - fdir[1] * size * 0.05f32,
+                  cz + dir[2] * size * 0.54f32 - fdir[2] * size * 0.05f32]
+
+        let base = i * 5u32
+        let pts: [[f32; 3]] = [v0, v1, v2, v3, vc]
+        for k in 0u64..5u64 {
+            let bp = g2b(pts[k][0], pts[k][1], pts[k][2])
+            pverts.push(bp[0]); pverts.push(bp[1]); pverts.push(bp[2])
+        }
+        pidx.push(base); pidx.push(base + 1u32); pidx.push(base + 2u32)
+        pidx.push(base); pidx.push(base + 2u32); pidx.push(base + 3u32)
+        pidx.push(base); pidx.push(base + 4u32); pidx.push(base + 1u32)
+        pidx.push(base + 1u32); pidx.push(base + 4u32); pidx.push(base + 2u32)
+        pidx.push(base + 2u32); pidx.push(base + 4u32); pidx.push(base + 3u32)
+        pidx.push(base + 3u32); pidx.push(base + 4u32); pidx.push(base)
+    }
+    let pet = s.mesh("Petals_${tag}", pverts, pidx)?.merge_by_distance(0.00005)?
+    let _ = pet.recalc_normals(false)?
+    out.push(pet.flat()?.mat(mat_petal)?)
+
+    let cr = size * 0.23f32
+    let cverts: Vec<f32> = []
+    let cidx: Vec<u32> = []
+    let c_back = g2b(cx - fdir[0] * cr * 0.35f32, cy - fdir[1] * cr * 0.35f32, cz - fdir[2] * cr * 0.35f32)
+    let c_tip = g2b(cx + fdir[0] * cr * 0.95f32, cy + fdir[1] * cr * 0.95f32, cz + fdir[2] * cr * 0.95f32)
+    for i in 0u32..5u32 {
+        let a = tau * i.to_f32() / 5.0f32
+        let ca = std.f32.cos(a) * cr
+        let sa = std.f32.sin(a) * cr
+        let bp = g2b(
+            cx + right[0] * ca + up[0] * sa + fdir[0] * cr * 0.25f32,
+            cy + right[1] * ca + up[1] * sa + fdir[1] * cr * 0.25f32,
+            cz + right[2] * ca + up[2] * sa + fdir[2] * cr * 0.25f32,
+        )
+        cverts.push(bp[0]); cverts.push(bp[1]); cverts.push(bp[2])
+    }
+    cverts.push(c_back[0]); cverts.push(c_back[1]); cverts.push(c_back[2])
+    cverts.push(c_tip[0]); cverts.push(c_tip[1]); cverts.push(c_tip[2])
+    for i in 0u32..5u32 {
+        let j = (i + 1u32) % 5u32
+        cidx.push(5u32); cidx.push(j); cidx.push(i)
+        cidx.push(6u32); cidx.push(i); cidx.push(j)
+    }
+    let core = s.mesh("Core_${tag}", cverts, cidx)?
+    let _ = core.recalc_normals(false)?
+    out.push(core.flat()?.mat(mat_core)?)
+    out
+}
+
+fn make_flower_stem(s: baku.Scene, tag: str, x0: f32, z0: f32, x1: f32, y1: f32, z1: f32, bend_x: f32, size: f32, yaw_x: f32, mat_stem: baku.Mat, mat_petal: baku.Mat, mat_core: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+    let xm1 = x0 + (x1 - x0) * 0.45f32 + bend_x * 0.75f32
+    let zm1 = z0 + (z1 - z0) * 0.48f32 + 0.025f32
+    out.push(tube_g(s, "Stem_${tag}", [
+        x0, 0.005f32, z0,
+        xm1, y1 * 0.50f32, zm1,
+        x1, y1, z1,
+    ], [0.011, 0.0085, 0.0055], 4u64, 30.0, mat_stem)?)
+
+    let side = if x0 < 0.0f32 { -1.0f32 } else { 1.0f32 }
+    let lx = xm1 + side * 0.068f32
+    out.push(tube_g(s, "Leaf_${tag}", [
+        xm1, y1 * 0.34f32, zm1,
+        0.5f32 * (xm1 + lx), y1 * 0.41f32, zm1 + 0.025f32,
+        lx, y1 * 0.44f32, zm1 + 0.048f32,
+    ], [0.007, 0.015, 0.002], 3u64, 0.0, mat_stem)?)
+
+    for o in make_blossom(s, tag, x1, y1, z1, size, yaw_x, mat_petal, mat_core)? {
+        out.push(o)
+    }
+    out
+}
+
+fn wildflowers(s: baku.Scene, mat_stone: baku.Mat, mat_stem: baku.Mat, mat_petal: baku.Mat, mat_core: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let out: Vec<baku.Obj> = []
+
+    out.push(block_g(s, "RubbleL", -1.55, -1.42, 0.00, 0.085, 0.06, 0.52, 0.018, mat_stone)?)
+    out.push(block_g(s, "RubbleR", 1.42, 1.55, 0.00, 0.090, 0.05, 0.51, 0.018, mat_stone)?)
+
+    for o in make_flower_stem(s, "FL1", -1.36, 0.14, -1.42, 1.12, 0.20, -0.08, 0.074, -0.20, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FL2", -1.40, 0.22, -1.49, 0.94, 0.30, -0.07, 0.068, -0.32, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FL3", -1.34, 0.26, -1.30, 0.86, 0.34, -0.04, 0.062, -0.10, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FL4", -1.44, 0.36, -1.50, 0.68, 0.44, -0.06, 0.064, -0.35, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FL5", -1.42, 0.46, -1.46, 0.52, 0.54, -0.05, 0.058, -0.26, mat_stem, mat_petal, mat_core)? { out.push(o) }
+
+    for o in make_flower_stem(s, "FR1", 1.36, 0.12, 1.44, 1.18, 0.18, 0.08, 0.076, 0.20, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FR2", 1.40, 0.20, 1.50, 0.98, 0.28, 0.07, 0.068, 0.32, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FR3", 1.34, 0.25, 1.31, 0.88, 0.33, 0.04, 0.062, 0.10, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FR4", 1.44, 0.35, 1.50, 0.70, 0.44, 0.06, 0.064, 0.35, mat_stem, mat_petal, mat_core)? { out.push(o) }
+    for o in make_flower_stem(s, "FR5", 1.42, 0.45, 1.46, 0.54, 0.53, 0.05, 0.058, 0.24, mat_stem, mat_petal, mat_core)? { out.push(o) }
+
+    out
+}
+
+pub fn build_monolith(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let m_monolith = basalt_monolith_mat(s, "RipBasaltMonolith")?
+    let m_epitaph = basalt_epitaph_mat(s, "RipBasaltEpitaph")?
+    let m_plinth = basalt_plinth_mat(s, "RipBasaltPlinth")?
+    let m_crevice = basalt_crevice_mat(s, "RipBasaltCrevice")?
+    let m_red = wax_crimson_mat(s, "RipWaxCrimson")?
+    let m_tallow = wax_tallow_mat(s, "RipWaxTallow")?
+    let m_wick = wick_mat(s, "RipWick")?
+    let m_flame = flame_mat(s, "RipFlame")?
+    let m_stem = stem_mat(s, "RipStem")?
+    let m_petal = petal_bone_mat(s, "RipPetalBone")?
+    let m_core = blossom_core_mat(s, "RipBlossomCore")?
+
+    let parts: Vec<baku.Obj> = []
+    let p_head = headstone_body(s, m_monolith.mat, m_epitaph.mat, m_crevice.mat)?
+    for o in p_head { parts.push(o) }
+
+    let p_t1 = plinth_tier1(s, m_plinth.mat, m_crevice.mat)?
+    for o in p_t1 { parts.push(o) }
+
+    let p_t2 = plinth_tier2(s, m_plinth.mat, m_crevice.mat)?
+    for o in p_t2 { parts.push(o) }
+
+    let p_wax = candles_and_wax(s, m_red.mat, m_tallow.mat, m_wick.mat, m_flame.mat)?
+    for o in p_wax { parts.push(o) }
+
+    let p_flw = wildflowers(s, m_plinth.mat, m_stem.mat, m_petal.mat, m_core.mat)?
+    for o in p_flw { parts.push(o) }
+
+    let root = parts[0]
+    let rest: Vec<baku.Obj> = []
+    for i in 1u64..parts.len() {
+        rest.push(parts[i])
+    }
+    let _ = root.join(rest)?
+
+    write_layout_json()
+
+    let mats: Vec<RichMat> = [
+        m_monolith, m_epitaph, m_plinth, m_crevice,
+        m_red, m_tallow, m_wick, m_flame,
+        m_stem, m_petal, m_core,
+    ]
+    if baku.arg_str("task", "bake") == "bake" {
+        bake_rip(s, root, mats)?
+    }
+}
