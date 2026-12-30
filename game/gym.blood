@@ -6,7 +6,7 @@ pub const MAP_SIZE: u64 = 1760
 
 pub const ROOM_COUNT: u64 = 9
 pub const MAX_MONSTERS: u64 = 8
-pub const MAX_ITEMS: u64 = 16
+pub const MAX_ITEMS: u64 = 24
 pub const MAX_TORCHES: u64 = 24
 pub const QUEUE_CAP: u64 = 4
 pub const LOG_LINES: u64 = 3
@@ -25,15 +25,7 @@ pub const VIS_EXPLORED: u8 = 1
 pub const VIS_VISIBLE: u8 = 2
 
 pub const MESH_DUNGEON: u32 = 0
-pub const MESH_RODNEY: u32 = 1
-pub const MESH_BAT: u32 = 2
-pub const MESH_HOBGOBLIN: u32 = 3
-pub const MESH_DRAGON: u32 = 4
-pub const MESH_GOLD: u32 = 5
-pub const MESH_POTION: u32 = 6
-pub const MESH_SCROLL: u32 = 7
-pub const MESH_TRAP: u32 = 8
-pub const MESH_RETICLE: u32 = 9
+pub const MESH_RETICLE: u32 = 1
 
 pub const MON_BAT: u8 = 0
 pub const MON_HOBGOBLIN: u8 = 1
@@ -42,7 +34,14 @@ pub const MON_DRAGON: u8 = 2
 pub const ITEM_GOLD: u8 = 0
 pub const ITEM_POTION: u8 = 1
 pub const ITEM_SCROLL: u8 = 2
-pub const ITEM_TRAP: u8 = 3
+pub const ITEM_TRAP_BEAR: u8 = 3
+pub const ITEM_TRAP_TELEPORT: u8 = 4
+pub const ITEM_MACE: u8 = 5
+pub const ITEM_ARMOR: u8 = 6
+pub const ITEM_RING: u8 = 7
+pub const ITEM_WAND: u8 = 8
+pub const ITEM_FOOD: u8 = 9
+pub const ITEM_AMULET: u8 = 10
 
 pub const AUDIO_STEP: f32 = 1.0
 pub const AUDIO_BUMP: f32 = 2.0
@@ -80,6 +79,7 @@ pub const STEP_AUTOWALK: u8 = 2
 
 pub const MAX_PATH_LEN: u64 = 256
 pub const DOUBLE_CLICK_SEC: f32 = 0.38
+pub const ATTACK_DUR: f32 = 0.28
 
 pub const BTN_COUNT: u64 = 5
 pub const BTN_PACK: i32 = 0
@@ -87,6 +87,22 @@ pub const BTN_KNOWN: i32 = 1
 pub const BTN_HELP: i32 = 2
 pub const BTN_ZOOM: i32 = 3
 pub const BTN_WALL: i32 = 4
+
+pub const HUD_GLOBE_L_X: f32 = -6.35
+pub const HUD_GLOBE_R_X: f32 = 6.35
+pub const HUD_GLOBE_Y: f32 = 1.05
+pub const HUD_GLOBE_Z: f32 = -0.05
+pub const HUD_SOCKET_Z: f32 = -0.35
+pub const HUD_AMULET_X: f32 = 1.15
+pub const HUD_KEY_Y: f32 = 0.36
+pub const HUD_KEY_Z: f32 = -0.35
+pub const HUD_PLATE_Y: f32 = 0.50
+pub const HUD_PLATE_Z: f32 = 0.88
+pub const HUD_LAMP0_X: f32 = 3.41
+pub const HUD_LAMP1_X: f32 = 4.59
+pub const HUD_COIN_DISH_X: f32 = -1.75
+pub const HUD_COIN_DISH_Y: f32 = 0.42
+pub const HUD_COIN_DISH_Z: f32 = 0.88
 
 @repr(C)
 @derive(Copy)
@@ -132,6 +148,8 @@ pub struct Torch {
     pub y: f32,
     pub z: f32,
     pub room: i32,
+    pub wall_x: i32,
+    pub wall_y: i32,
     pub wall_dir: u8,
     pub pad0: u8,
     pub pad1: u8,
@@ -155,25 +173,6 @@ pub struct AudioEvent {
 }
 
 @repr(C)
-@derive(Copy)
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-pub struct HudLayout {
-    pub split_y: f32,
-    pub scale: f32,
-    pub hp_globe: Rect,
-    pub food_globe: Rect,
-    pub eq_slots: [Rect; 4],
-    pub amulet_slot: Rect,
-    pub btns: [Rect; 5],
-}
-
-@repr(C)
 pub struct State {
     pub elapsed: f32,
     pub width: u32,
@@ -183,6 +182,10 @@ pub struct State {
     pub dungeon_dirty: u8,
     pub wall_preset: u8,
     pub speed_preset: u8,
+    pub has_amulet: u8,
+    pub hp_stage: u8,
+    pub food_stage: u8,
+    pub state_pad0: u8,
     pub turn_count: u32,
     pub px: i32,
     pub py: i32,
@@ -196,6 +199,7 @@ pub struct State {
     pub anim_to_z: f32,
     pub anim_t: f32,
     pub anim_dur: f32,
+    pub attack_t: f32,
     pub rodney_x: f32,
     pub rodney_y: f32,
     pub rodney_z: f32,
@@ -207,6 +211,8 @@ pub struct State {
     pub zoom_target: f32,
     pub view_proj: Mat4,
     pub inv_view_proj: Mat4,
+    pub hud_vp: Mat4,
+    pub inv_hud_vp: Mat4,
     pub mouse_x: f32,
     pub mouse_y: f32,
     pub hover_tile_x: i32,
@@ -238,7 +244,7 @@ pub struct State {
     pub rooms: [Room; 9],
     pub monsters: [Monster; 8],
     pub monster_count: u32,
-    pub items: [FloorItem; 16],
+    pub items: [FloorItem; 24],
     pub item_count: u32,
     pub torches: [Torch; 24],
     pub torch_count: u32,
@@ -275,61 +281,50 @@ pub fn is_walkable_tile(t: u8) -> bool {
     t == TILE_FLOOR || t == TILE_CORRIDOR || t == TILE_DOOR || t == TILE_STAIRS
 }
 
-pub fn rect_contains(r: Rect, px: f32, py: f32) -> bool {
-    px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h
+pub fn compute_hud_camera(width: u32, height: u32) -> (Mat4, Vec3) {
+    let wf = maxf(width.to_f32(), 1.0)
+    let hf = maxf(height.to_f32(), 1.0)
+    let aspect = wf / hf
+    let base_tan = tanf(30.5 * 0.5 * DEG_TO_RAD)
+    let tan_y = if aspect < 1.7777 {
+        base_tan * (1.7777 / maxf(aspect, 0.5))
+    } else {
+        base_tan
+    }
+    let fovy = 2.0 * atan2f(tan_y, 1.0)
+    let eye = vec3(0.0, 10.6, 14.8)
+    let target = vec3(0.0, 4.02, -0.2)
+    let proj = mat4_perspective(fovy, aspect, 1.0, 60.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    (mat4_mul(proj, view), eye)
 }
 
-pub fn compute_hud_layout(width: u32, height: u32) -> HudLayout {
-    let wf = maxf(width.to_f32(), 320.0)
-    let hf = maxf(height.to_f32(), 240.0)
-    let split_y = floorf(hf * 0.79)
-    let bar_h = hf - split_y
-    let sc = clampf(hf / 720.0, 0.75, 2.0)
+priv fn hud_socket_x(i: u64) -> f32 {
+    if i == 0 { -4.15 }
+    else if i == 1 { -2.85 }
+    else if i == 2 { -1.55 }
+    else { -0.25 }
+}
 
-    let globe_d = clampf(bar_h * 0.74, 66.0 * sc, 120.0 * sc)
-    let globe_margin = 18.0 * sc
-    let globe_y = split_y - globe_d * 0.18
+priv fn hud_key_x(i: u64) -> f32 {
+    if i == 0 { 2.65 }
+    else if i == 1 { 3.65 }
+    else { 4.65 }
+}
 
-    let hp_globe = Rect { x: globe_margin, y: globe_y, w: globe_d, h: globe_d }
-    let food_globe = Rect { x: wf - globe_margin - globe_d, y: globe_y, w: globe_d, h: globe_d }
+priv fn hp_fill_for_stage(stage: u8) -> f32 {
+    match stage {
+        1 => 0.65,
+        2 => 0.28,
+        _ => 1.00,
+    }
+}
 
-    let deck_x0 = hp_globe.x + hp_globe.w + 18.0 * sc
-    let deck_x1 = food_globe.x - 18.0 * sc
-    let deck_w = maxf(deck_x1 - deck_x0, 200.0)
-    let top_y = split_y + 10.0 * sc
-    let row1_h = clampf(bar_h * 0.44, 42.0 * sc, 66.0 * sc)
-    let gap = 7.0 * sc
-
-    let unit_w = clampf((deck_w - gap * 8.0) / 9.2, 42.0 * sc, 96.0 * sc)
-    let amulet_w = unit_w * 1.15
-    let key_w = unit_w * 0.96
-    let total_top = unit_w * 4.0 + amulet_w + key_w * 3.0 + gap * 7.0
-    let start_x = deck_x0 + maxf(0.0, (deck_w - total_top) * 0.5)
-
-    let eq0 = Rect { x: start_x, y: top_y, w: unit_w, h: row1_h }
-    let eq1 = Rect { x: eq0.x + unit_w + gap, y: top_y, w: unit_w, h: row1_h }
-    let eq2 = Rect { x: eq1.x + unit_w + gap, y: top_y, w: unit_w, h: row1_h }
-    let eq3 = Rect { x: eq2.x + unit_w + gap, y: top_y, w: unit_w, h: row1_h }
-    let amulet = Rect { x: eq3.x + unit_w + gap, y: top_y - 3.0 * sc, w: amulet_w, h: row1_h + 6.0 * sc }
-
-    let b_pack = Rect { x: amulet.x + amulet_w + gap, y: top_y, w: key_w, h: row1_h }
-    let b_known = Rect { x: b_pack.x + key_w + gap, y: top_y, w: key_w, h: row1_h }
-    let b_help = Rect { x: b_known.x + key_w + gap, y: top_y, w: key_w, h: row1_h }
-
-    let row2_y = top_y + row1_h + 9.0 * sc
-    let row2_h = clampf(bar_h - (row2_y - split_y) - 10.0 * sc, 24.0 * sc, 38.0 * sc)
-    let toggle_w = (key_w * 3.0 + gap * 2.0 - gap) * 0.5
-    let b_zoom = Rect { x: b_pack.x, y: row2_y, w: toggle_w, h: row2_h }
-    let b_wall = Rect { x: b_zoom.x + toggle_w + gap, y: row2_y, w: toggle_w, h: row2_h }
-
-    HudLayout {
-        split_y: split_y,
-        scale: sc,
-        hp_globe: hp_globe,
-        food_globe: food_globe,
-        eq_slots: [eq0, eq1, eq2, eq3],
-        amulet_slot: amulet,
-        btns: [b_pack, b_known, b_help, b_zoom, b_wall],
+priv fn food_fill_for_stage(stage: u8) -> f32 {
+    match stage {
+        1 => 0.55,
+        2 => 0.20,
+        _ => 1.00,
     }
 }
 
@@ -437,19 +432,25 @@ priv fn State.carve_room(mut s: State, idx: u64, x: i32, y: i32, w: i32, h: i32,
     if dark == 0 {
         if s.torch_count.to_u64() + 2 <= MAX_TORCHES {
             let t0 = s.torch_count.to_u64()
+            let tx0 = x + 2
+            let tx1 = x + w - 3
             s.torches[t0] = Torch {
-                x: (x + 2).to_f32(),
-                y: 0.62,
-                z: (y + 1).to_f32() - 0.36,
+                x: tx0.to_f32(),
+                y: 0.90,
+                z: y.to_f32() + 0.502,
                 room: idx.to_i32(),
+                wall_x: tx0,
+                wall_y: y,
                 wall_dir: 0,
                 pad0: 0, pad1: 0, pad2: 0,
             }
             s.torches[t0 + 1] = Torch {
-                x: (x + w - 3).to_f32(),
-                y: 0.62,
-                z: (y + 1).to_f32() - 0.36,
+                x: tx1.to_f32(),
+                y: 0.90,
+                z: y.to_f32() + 0.502,
                 room: idx.to_i32(),
+                wall_x: tx1,
+                wall_y: y,
                 wall_dir: 0,
                 pad0: 0, pad1: 0, pad2: 0,
             }
@@ -516,6 +517,13 @@ priv fn State.wrap_corridor_walls(mut s: State) {
     }
 }
 
+priv fn State.add_item(mut s: State, x: i32, y: i32, kind: u8) {
+    if s.item_count.to_u64() >= MAX_ITEMS { return }
+    let i = s.item_count.to_u64()
+    s.items[i] = FloorItem { x: x, y: y, kind: kind, active: 1, pad0: 0, pad1: 0 }
+    s.item_count += 1
+}
+
 priv fn State.build_gym_dungeon(mut s: State) {
     for i in 0u64..MAP_SIZE {
         s.tiles[i] = TILE_VOID
@@ -527,7 +535,7 @@ priv fn State.build_gym_dungeon(mut s: State) {
     s.carve_room(1, 28, 0, 16, 6, 0, 1)
     s.carve_room(2, 54, 0, 20, 6, 0, 0)
     s.carve_room(3, 4, 8, 16, 7, 0, 1)
-    s.carve_room(4, 28, 8, 15, 6, 1, 0)
+    s.carve_room(4, 28, 8, 15, 6, 0, 1)
     s.carve_room(5, 51, 8, 17, 7, 0, 1)
     s.carve_room(6, 4, 16, 16, 6, 0, 0)
     s.carve_room(7, 27, 16, 18, 6, 0, 1)
@@ -540,6 +548,7 @@ priv fn State.build_gym_dungeon(mut s: State) {
     s.carve_line(47, 7, 47, 11, 1)
     s.carve_line(47, 11, 51, 11, 1)
     s.carve_line(19, 11, 24, 11, 1)
+    s.carve_line(24, 11, 28, 11, 1)
     s.carve_line(24, 11, 24, 15, 1)
     s.carve_line(24, 15, 35, 15, 1)
     s.carve_line(35, 15, 35, 16, 1)
@@ -550,8 +559,7 @@ priv fn State.build_gym_dungeon(mut s: State) {
 
     s.carve_line(43, 3, 54, 3, 0)
     s.carve_line(63, 5, 63, 8, 0)
-    s.carve_line(28, 11, 24, 11, 0)
-    s.carve_line(42, 11, 47, 11, 0)
+    s.carve_line(42, 11, 47, 11, 1)
     s.carve_line(11, 14, 11, 16, 0)
     s.carve_line(19, 18, 27, 18, 0)
     s.carve_line(63, 14, 63, 16, 0)
@@ -560,33 +568,43 @@ priv fn State.build_gym_dungeon(mut s: State) {
     s.tiles[tile_idx(58, 11)] = TILE_STAIRS
     s.wrap_corridor_walls()
 
-    s.monsters[0] = Monster { x: 9, y: 10, kind: MON_HOBGOBLIN, alive: 1, pad0: 0, pad1: 0, yaw: 0.7, phase: 0.2 }
-    s.monsters[1] = Monster { x: 15, y: 10, kind: MON_BAT, alive: 1, pad0: 0, pad1: 0, yaw: -0.6, phase: 1.4 }
-    s.monsters[2] = Monster { x: 62, y: 11, kind: MON_DRAGON, alive: 1, pad0: 0, pad1: 0, yaw: -1.4, phase: 0.5 }
-    s.monsters[3] = Monster { x: 14, y: 2, kind: MON_BAT, alive: 1, pad0: 0, pad1: 0, yaw: 0.2, phase: 2.3 }
-    s.monsters[4] = Monster { x: 35, y: 10, kind: MON_HOBGOBLIN, alive: 1, pad0: 0, pad1: 0, yaw: 0.1, phase: 1.1 }
+    s.monsters[0] = Monster { x: 9, y: 10, kind: MON_HOBGOBLIN, alive: 1, pad0: 0, pad1: 0, yaw: 0.72, phase: 0.2 }
+    s.monsters[1] = Monster { x: 15, y: 10, kind: MON_BAT, alive: 1, pad0: 0, pad1: 0, yaw: -0.65, phase: 1.4 }
+    s.monsters[2] = Monster { x: 36, y: 11, kind: MON_DRAGON, alive: 1, pad0: 0, pad1: 0, yaw: -1.35, phase: 0.5 }
+    s.monsters[3] = Monster { x: 15, y: 2, kind: MON_BAT, alive: 1, pad0: 0, pad1: 0, yaw: 0.2, phase: 2.3 }
+    s.monsters[4] = Monster { x: 62, y: 11, kind: MON_DRAGON, alive: 1, pad0: 0, pad1: 0, yaw: -1.4, phase: 1.1 }
     s.monsters[5] = Monster { x: 64, y: 2, kind: MON_BAT, alive: 1, pad0: 0, pad1: 0, yaw: -0.3, phase: 3.1 }
     s.monsters[6] = Monster { x: 64, y: 18, kind: MON_DRAGON, alive: 1, pad0: 0, pad1: 0, yaw: -1.5, phase: 0.8 }
     s.monsters[7] = Monster { x: 36, y: 18, kind: MON_HOBGOBLIN, alive: 1, pad0: 0, pad1: 0, yaw: 0.4, phase: 2.0 }
     s.monster_count = 8
 
-    s.items[0] = FloorItem { x: 9, y: 12, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.items[1] = FloorItem { x: 15, y: 12, kind: ITEM_POTION, active: 1, pad0: 0, pad1: 0 }
-    s.items[2] = FloorItem { x: 7, y: 11, kind: ITEM_SCROLL, active: 1, pad0: 0, pad1: 0 }
-    s.items[3] = FloorItem { x: 17, y: 11, kind: ITEM_TRAP, active: 1, pad0: 0, pad1: 0 }
-    s.items[4] = FloorItem { x: 11, y: 3, kind: ITEM_SCROLL, active: 1, pad0: 0, pad1: 0 }
-    s.items[5] = FloorItem { x: 17, y: 2, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.items[6] = FloorItem { x: 34, y: 3, kind: ITEM_POTION, active: 1, pad0: 0, pad1: 0 }
-    s.items[7] = FloorItem { x: 39, y: 2, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.items[8] = FloorItem { x: 55, y: 12, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.items[9] = FloorItem { x: 55, y: 10, kind: ITEM_POTION, active: 1, pad0: 0, pad1: 0 }
-    s.items[10] = FloorItem { x: 33, y: 18, kind: ITEM_TRAP, active: 1, pad0: 0, pad1: 0 }
-    s.items[11] = FloorItem { x: 40, y: 18, kind: ITEM_SCROLL, active: 1, pad0: 0, pad1: 0 }
-    s.items[12] = FloorItem { x: 60, y: 3, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.items[13] = FloorItem { x: 32, y: 11, kind: ITEM_POTION, active: 1, pad0: 0, pad1: 0 }
-    s.items[14] = FloorItem { x: 11, y: 18, kind: ITEM_TRAP, active: 1, pad0: 0, pad1: 0 }
-    s.items[15] = FloorItem { x: 60, y: 19, kind: ITEM_GOLD, active: 1, pad0: 0, pad1: 0 }
-    s.item_count = 16
+    s.item_count = 0
+    s.add_item(10, 12, ITEM_GOLD)
+    s.add_item(14, 12, ITEM_POTION)
+    s.add_item(6, 10, ITEM_SCROLL)
+    s.add_item(6, 12, ITEM_RING)
+    s.add_item(17, 10, ITEM_WAND)
+    s.add_item(14, 9, ITEM_FOOD)
+    s.add_item(8, 12, ITEM_MACE)
+    s.add_item(16, 12, ITEM_ARMOR)
+    s.add_item(17, 11, ITEM_TRAP_BEAR)
+    s.add_item(7, 11, ITEM_TRAP_TELEPORT)
+
+    s.add_item(32, 10, ITEM_AMULET)
+    s.add_item(31, 12, ITEM_TRAP_BEAR)
+    s.add_item(39, 10, ITEM_TRAP_TELEPORT)
+    s.add_item(39, 12, ITEM_GOLD)
+
+    s.add_item(11, 3, ITEM_SCROLL)
+    s.add_item(17, 2, ITEM_GOLD)
+    s.add_item(34, 3, ITEM_POTION)
+    s.add_item(39, 2, ITEM_GOLD)
+    s.add_item(55, 12, ITEM_GOLD)
+    s.add_item(55, 10, ITEM_POTION)
+    s.add_item(33, 18, ITEM_TRAP_BEAR)
+    s.add_item(40, 18, ITEM_SCROLL)
+    s.add_item(60, 3, ITEM_GOLD)
+    s.add_item(60, 19, ITEM_GOLD)
 }
 
 priv fn State.mark_room_visible(mut s: State, room_idx: i32) -> bool {
@@ -918,6 +936,40 @@ priv fn State.step_auto_walk(mut s: State) {
     }
 }
 
+priv fn item_step_log(kind: u8) -> str {
+    match kind {
+        ITEM_GOLD => "Gleaming pile of gold coins underfoot.",
+        ITEM_POTION => "Swirling ruby glass potion flask.",
+        ITEM_SCROLL => "Rolled parchment scroll with wax seal.",
+        ITEM_TRAP_BEAR => "Careful! Iron bear trap jaws here.",
+        ITEM_TRAP_TELEPORT => "Glowing rune circle: teleport trap!",
+        ITEM_MACE => "Spiked iron mace resting on stone.",
+        ITEM_ARMOR => "Polished chain mail tunic underfoot.",
+        ITEM_RING => "Faceted amethyst gold ring glints here.",
+        ITEM_WAND => "Carved amber-crystal wand lies here.",
+        ITEM_FOOD => "Wrapped linen food ration parcel.",
+        ITEM_AMULET => "The golden Amulet of Yendor gleams!",
+        _ => "Floor item underfoot.",
+    }
+}
+
+priv fn item_hover_label(kind: u8) -> str {
+    match kind {
+        ITEM_GOLD => "GOLD COINS",
+        ITEM_POTION => "RUBY POTION",
+        ITEM_SCROLL => "SCROLL",
+        ITEM_TRAP_BEAR => "BEAR TRAP",
+        ITEM_TRAP_TELEPORT => "TELEPORT TRAP",
+        ITEM_MACE => "SPIKED MACE",
+        ITEM_ARMOR => "CHAIN MAIL",
+        ITEM_RING => "AMETHYST RING",
+        ITEM_WAND => "AMBER WAND",
+        ITEM_FOOD => "FOOD RATION",
+        ITEM_AMULET => "AMULET OF YENDOR",
+        _ => "ITEM",
+    }
+}
+
 priv fn State.try_step(mut s: State, dx: i32, dy: i32, mode: u8) -> bool {
     let is_run = mode == STEP_RUN
     let is_fast = mode != STEP_NORMAL
@@ -949,13 +1001,14 @@ priv fn State.try_step(mut s: State, dx: i32, dy: i32, mode: u8) -> bool {
         s.anim_to_z = ny.to_f32()
         s.anim_t = 0.0
         s.anim_dur = 0.090
+        s.attack_t = ATTACK_DUR
         let mk = s.monsters[m_idx.to_u64()].kind
         if mk == MON_BAT {
-            s.push_log("Bump: Bat flutters in your way.")
+            s.push_log("Rodney swings at the fluttering Bat!")
         } else if mk == MON_DRAGON {
-            s.push_log("Bump: Dragon blocks the chamber!")
+            s.push_log("Rodney swings at the crimson Dragon!")
         } else {
-            s.push_log("Bump: Hobgoblin blocks the way.")
+            s.push_log("Rodney swings at the Hobgoblin!")
         }
         s.emit_audio(AUDIO_BUMP, 0.85, 0.85, 0.0)
         return false
@@ -990,7 +1043,7 @@ priv fn State.try_step(mut s: State, dx: i32, dy: i32, mode: u8) -> bool {
     let new_room = s.room_of[tile_idx(nx, ny)]
     let item_idx = s.item_at(nx, ny)
     if nt == TILE_DOOR {
-        s.push_log("Stepped into arched wooden doorway.")
+        s.push_log("Stepped through arched oak doorway.")
         s.emit_audio(AUDIO_DOOR, 0.65, 1.0, 0.0)
         if is_run { s.running = 0 }
     } else if nt == TILE_STAIRS {
@@ -999,15 +1052,7 @@ priv fn State.try_step(mut s: State, dx: i32, dy: i32, mode: u8) -> bool {
         if is_run { s.running = 0 }
     } else if item_idx >= 0 {
         let ik = s.items[item_idx.to_u64()].kind
-        if ik == ITEM_GOLD {
-            s.push_log("Gleaming pile of gold coins underfoot.")
-        } else if ik == ITEM_POTION {
-            s.push_log("Swirling ruby glass potion flask.")
-        } else if ik == ITEM_SCROLL {
-            s.push_log("Rolled parchment scroll with wax seal.")
-        } else {
-            s.push_log("Careful! Mechanical trap plate here.")
-        }
+        s.push_log(item_step_log(ik))
         s.emit_audio(AUDIO_STEP, 0.5, 1.1, 0.0)
         if is_run { s.running = 0 }
     } else {
@@ -1079,6 +1124,23 @@ pub fn State.toggle_zoom(mut s: State) {
     s.emit_audio(AUDIO_CLICK, 0.6, 1.1, 0.0)
 }
 
+pub fn State.toggle_amulet(mut s: State) {
+    if s.has_amulet == 0 {
+        s.has_amulet = 1
+        s.push_log("Amulet of Yendor equipped on Rodney & HUD!")
+    } else {
+        s.has_amulet = 0
+        s.push_log("Amulet of Yendor stowed (Ankh relief visible).")
+    }
+    s.emit_audio(AUDIO_CLICK, 0.65, 1.2, 0.0)
+}
+
+pub fn State.trigger_attack(mut s: State) {
+    s.attack_t = ATTACK_DUR
+    s.push_log("Rodney swings the spiked mace!")
+    s.emit_audio(AUDIO_BUMP, 0.7, 1.05, 0.0)
+}
+
 pub fn State.trigger_console_btn(mut s: State, btn_id: i32) {
     if btn_id < 0 || btn_id.to_u64() >= BTN_COUNT { return }
     s.btn_press[btn_id.to_u64()] = 0.18
@@ -1088,7 +1150,7 @@ pub fn State.trigger_console_btn(mut s: State, btn_id: i32) {
     } else if btn_id == BTN_KNOWN {
         s.push_log("[D] KNOWN: Discoveries tablet in Phase 5.")
     } else if btn_id == BTN_HELP {
-        s.push_log("Keys: hjklyubn/WASD/Arrows, z zoom, 1-4 tune.")
+        s.push_log("Keys: hjklyubn/Arrows, f:swing a:amulet z:zoom.")
     } else if btn_id == BTN_ZOOM {
         s.toggle_zoom()
     } else if btn_id == BTN_WALL {
@@ -1112,7 +1174,7 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repea
             s.running = 0
             s.push_log("Stopped running.")
         } else {
-            s.push_log("Metrics Gym ready. Move with hjklyubn or click.")
+            s.push_log("Golden-Set Gym ready. Move with hjklyubn or click.")
         }
         s.emit_audio(AUDIO_CLICK, 0.4, 0.9, 0.0)
         return
@@ -1123,6 +1185,14 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repea
     }
     if key_code == 122 || key_code == 90 {
         s.toggle_zoom()
+        return
+    }
+    if key_code == 97 || key_code == 65 {
+        s.toggle_amulet()
+        return
+    }
+    if key_code == 102 || key_code == 70 {
+        s.trigger_attack()
         return
     }
     if key_code == 49 {
@@ -1159,9 +1229,9 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repea
     let run = shift
     let valid_dir = true
 
-    if key_code == 104 || key_code == 97 || key_code == KEY_LEFT {
+    if key_code == 104 || key_code == KEY_LEFT {
         dx = -1
-    } else if key_code == 72 || key_code == 65 {
+    } else if key_code == 72 {
         dx = -1
         run = true
     } else if key_code == 108 || key_code == 100 || key_code == KEY_RIGHT {
@@ -1216,44 +1286,74 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repea
         s.enqueue_action(if run { ACT_RUN } else { ACT_STEP }, dx, dy)
         return
     }
-    s.push_log("Key unbound in gym. Try hjklyubn, z, 1-4, ?.")
+    s.push_log("Key unbound. Try hjklyubn, f, a, z, 1-4, ?.")
     s.emit_audio(AUDIO_CLICK, 0.25, 0.75, 0.0)
 }
 
 pub fn State.update_hover(mut s: State) {
-    let hud = compute_hud_layout(s.width, s.height)
     s.hover_btn = -1
     s.hover_socket = -1
     s.hover_tile_x = -1
     s.hover_tile_y = -1
 
-    for i in 0u64..BTN_COUNT {
-        if rect_contains(hud.btns[i], s.mouse_x, s.mouse_y) {
-            s.hover_btn = i.to_i32()
-            return
-        }
+    let wf = maxf(s.width.to_f32(), 1.0)
+    let hf = maxf(s.height.to_f32(), 1.0)
+    if s.mouse_x < 0.0 || s.mouse_y < 0.0 || s.mouse_x > wf || s.mouse_y > hf {
+        return
     }
-    if rect_contains(hud.hp_globe, s.mouse_x, s.mouse_y) {
+
+    let hud_ray = screen_ray(s.inv_hud_vp, s.mouse_x, s.mouse_y, wf, hf)
+    if ray_hit_sphere(hud_ray, vec3(HUD_GLOBE_L_X, HUD_GLOBE_Y, HUD_GLOBE_Z), 1.02) {
         s.hover_socket = 10
         return
     }
-    if rect_contains(hud.food_globe, s.mouse_x, s.mouse_y) {
+    if ray_hit_sphere(hud_ray, vec3(HUD_GLOBE_R_X, HUD_GLOBE_Y, HUD_GLOBE_Z), 1.02) {
         s.hover_socket = 11
         return
     }
-    if rect_contains(hud.amulet_slot, s.mouse_x, s.mouse_y) {
-        s.hover_socket = 4
-        return
-    }
-    for i in 0u64..4u64 {
-        if rect_contains(hud.eq_slots[i], s.mouse_x, s.mouse_y) {
-            s.hover_socket = i.to_i32()
+    if ray_hit_plane_y(hud_ray, 0.45) is .Some(hh) {
+        if hh.x >= -7.40 && hh.x <= -5.30 && hh.z >= 0.90 && hh.z <= 1.65 {
+            s.hover_socket = 10
+            return
+        }
+        if hh.x >= 5.30 && hh.x <= 7.40 && hh.z >= 0.90 && hh.z <= 1.65 {
+            s.hover_socket = 11
+            return
+        }
+        if hh.z >= -0.92 && hh.z <= 0.22 {
+            for i in 0u64..4u64 {
+                if absf(hh.x - hud_socket_x(i)) <= 0.58 {
+                    s.hover_socket = i.to_i32()
+                    return
+                }
+            }
+            for bi in 0u64..3u64 {
+                if absf(hh.x - hud_key_x(bi)) <= 0.48 {
+                    s.hover_btn = bi.to_i32()
+                    return
+                }
+            }
+        }
+        if absf(hh.x - HUD_AMULET_X) <= 0.68 && hh.z >= -0.98 && hh.z <= 0.28 {
+            s.hover_socket = 4
+            return
+        }
+        if hh.z >= 0.58 && hh.z <= 1.18 {
+            if absf(hh.x - HUD_LAMP0_X) <= 0.55 {
+                s.hover_btn = BTN_ZOOM
+                return
+            }
+            if absf(hh.x - HUD_LAMP1_X) <= 0.55 {
+                s.hover_btn = BTN_WALL
+                return
+            }
+        }
+        if absf(hh.x) <= 8.05 && hh.z >= -1.60 && hh.z <= 1.65 {
             return
         }
     }
-    if s.mouse_y >= hud.split_y { return }
 
-    let ray = screen_ray(s.inv_view_proj, s.mouse_x, s.mouse_y, s.width.to_f32(), s.height.to_f32())
+    let ray = screen_ray(s.inv_view_proj, s.mouse_x, s.mouse_y, wf, hf)
     if ray_hit_plane_y(ray, 0.0) is .Some(hit) {
         let tx = floorf(hit.x + 0.5).to_i32_sat()
         let ty = floorf(hit.z + 0.5).to_i32_sat()
@@ -1296,21 +1396,37 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
         if s.hover_socket >= 0 {
             s.last_click_tx = -1
             s.last_click_ty = -1
+            if s.hover_socket == 4 {
+                s.toggle_amulet()
+                return
+            }
             s.emit_audio(AUDIO_CLICK, 0.5, 1.0, 0.0)
             if s.hover_socket == 0 {
-                s.push_log("Socket: +1 Mace (2d4 melee weapon).")
+                s.push_log("Socket: +1 Spiked Mace (2d4 melee weapon).")
             } else if s.hover_socket == 1 {
-                s.push_log("Socket: Ring Mail (Armor Class 5).")
+                s.push_log("Socket: Chain Mail (Armor Class 5).")
             } else if s.hover_socket == 2 {
-                s.push_log("Socket: Left Ring (gold band).")
+                s.push_log("Socket: Left Ring (plain gold band).")
             } else if s.hover_socket == 3 {
                 s.push_log("Socket: Right Ring (amethyst, cursed!).")
-            } else if s.hover_socket == 4 {
-                s.push_log("Amulet Socket: Empty. Find Yendor on Lvl 26!")
             } else if s.hover_socket == 10 {
-                s.push_log("Health Globe: 12 / 12 HP (Healthy).")
+                s.hp_stage = ((s.hp_stage.to_u32() + 1) % 3).to_u8()
+                if s.hp_stage == 0 {
+                    s.push_log("Health Globe: 12(12) HP (Healthy).")
+                } else if s.hp_stage == 1 {
+                    s.push_log("Health Globe: 8(12) HP (Wounded).")
+                } else {
+                    s.push_log("Health Globe: 3(12) HP (Critical!).")
+                }
             } else if s.hover_socket == 11 {
-                s.push_log("Food Globe: Provisions full.")
+                s.food_stage = ((s.food_stage.to_u32() + 1) % 3).to_u8()
+                if s.food_stage == 0 {
+                    s.push_log("Food Globe: Provisions full.")
+                } else if s.food_stage == 1 {
+                    s.push_log("Food Globe: You are starting to feel hungry.")
+                } else {
+                    s.push_log("Food Globe: You feel faint from hunger!")
+                }
             }
             return
         }
@@ -1371,6 +1487,10 @@ pub fn State.init(mut s: State) {
     s.dungeon_dirty = 1
     s.wall_preset = 1
     s.speed_preset = 1
+    s.has_amulet = 0
+    s.hp_stage = 0
+    s.food_stage = 0
+    s.state_pad0 = 0
     s.turn_count = 0
     s.px = 12
     s.py = 11
@@ -1384,6 +1504,7 @@ pub fn State.init(mut s: State) {
     s.anim_to_z = 11.0
     s.anim_t = 0.0
     s.anim_dur = 0.100
+    s.attack_t = 0.0
     s.rodney_x = 12.0
     s.rodney_y = 0.0
     s.rodney_z = 11.0
@@ -1395,6 +1516,13 @@ pub fn State.init(mut s: State) {
     s.zoom_target = 0.0
     s.view_proj = mat4_identity()
     s.inv_view_proj = mat4_identity()
+    let (hvp, _) = compute_hud_camera(1280, 720)
+    s.hud_vp = hvp
+    if mat4_invert(hvp) is .Some(hinv) {
+        s.inv_hud_vp = hinv
+    } else {
+        s.inv_hud_vp = mat4_identity()
+    }
     s.mouse_x = -100.0
     s.mouse_y = -100.0
     s.hover_tile_x = -1
@@ -1428,9 +1556,9 @@ pub fn State.init(mut s: State) {
     for i in 0u64..MAX_AUDIO_EVENTS {
         s.audio_queue[i] = AudioEvent { id: 0.0, vol: 0.0, pitch: 1.0, pan: 0.0 }
     }
-    s.log_lines[0] = make_log_line("Yendor Metrics Gym: 80x22 3x3 dungeon.")
-    s.log_lines[1] = make_log_line("Move: hjklyubn/WASD/Arrows or click tile.")
-    s.log_lines[2] = make_log_line("North door -> dark room. z:zoom 1-4:tune.")
+    s.log_lines[0] = make_log_line("Yendor Stage 3: Golden-Set Art & 3D HUD.")
+    s.log_lines[1] = make_log_line("Move: hjklyubn/Arrows or click. f:swing a:amulet.")
+    s.log_lines[2] = make_log_line("East -> Dragon & Amulet. North -> Dark Room.")
     s.build_gym_dungeon()
     s.update_fov()
     s.dungeon_dirty = 1
@@ -1440,7 +1568,7 @@ priv fn State.update_camera(mut s: State, dt: f32) -> (Vec3, Vec3) {
     let z_rate = 1.0 - expf(-9.0 * dt)
     s.zoom_t = lerpf(s.zoom_t, s.zoom_target, z_rate)
 
-    let tac_x = clampf(s.rodney_x + 3.5, 13.0, 66.0)
+    let tac_x = clampf(s.rodney_x + 3.0, 12.5, 66.0)
     let tac_z = clampf(s.rodney_z - 0.5, 6.5, 15.0)
     let ov_x: f32 = 39.5
     let ov_z: f32 = 10.5
@@ -1458,7 +1586,7 @@ priv fn State.update_camera(mut s: State, dt: f32) -> (Vec3, Vec3) {
     let tac_dist = maxf(18.5, 13.2 / maxf(aspect * half_tan, 0.35))
     let dist = lerpf(tac_dist, ov_dist, s.zoom_t)
 
-    let shift_south = dist * 0.135
+    let shift_south = dist * 0.155
     let target = vec3(s.cam_x, 0.0, s.cam_z + shift_south)
     let eye = vec3(target.x, dist * sinf(pitch), target.z + dist * cosf(pitch))
     let proj = mat4_perspective(fovy, aspect, 1.0, 240.0)
@@ -1467,6 +1595,13 @@ priv fn State.update_camera(mut s: State, dt: f32) -> (Vec3, Vec3) {
     if mat4_invert(s.view_proj) is .Some(inv) {
         s.inv_view_proj = inv
     }
+
+    let (hvp, _) = compute_hud_camera(s.width, s.height)
+    s.hud_vp = hvp
+    if mat4_invert(hvp) is .Some(hinv) {
+        s.inv_hud_vp = hinv
+    }
+
     (eye, target)
 }
 
@@ -1475,6 +1610,9 @@ priv fn State.update_sim(mut s: State, dt: f32) {
         if s.btn_press[i] > 0.0 {
             s.btn_press[i] = maxf(0.0, s.btn_press[i] - dt)
         }
+    }
+    if s.attack_t > 0.0 {
+        s.attack_t = maxf(0.0, s.attack_t - dt)
     }
     if s.anim_kind != ANIM_IDLE {
         let speed_mul: f32 = if s.queue_len >= 2 {
@@ -1490,7 +1628,7 @@ priv fn State.update_sim(mut s: State, dt: f32) {
             let e = smoothstepf(u)
             s.rodney_x = lerpf(s.anim_from_x, s.anim_to_x, e)
             s.rodney_z = lerpf(s.anim_from_z, s.anim_to_z, e)
-            s.rodney_y = sinf(u * PI) * 0.18
+            s.rodney_y = sinf(u * PI) * 0.14
         } else if s.anim_kind == ANIM_BUMP {
             let k = sinf(u * PI) * 0.24
             s.rodney_x = lerpf(s.anim_from_x, s.anim_to_x, k)
@@ -1499,7 +1637,7 @@ priv fn State.update_sim(mut s: State, dt: f32) {
         } else {
             s.rodney_x = s.px.to_f32()
             s.rodney_z = s.py.to_f32()
-            s.rodney_y = sinf(u * PI) * 0.06
+            s.rodney_y = sinf(u * PI) * 0.04
         }
         if u >= 1.0 {
             s.anim_kind = ANIM_IDLE
@@ -1540,89 +1678,6 @@ priv fn State.update_sim(mut s: State, dt: f32) {
 }
 
 priv fn upload_static_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
-    let mb = MeshBuilder.begin(w)
-    mb.add_box(mut w, mut data, mut idx, -0.11, 0.07, 0.0, 0.085, 0.07, 0.115, 0.28, 0.18, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.11, 0.07, 0.0, 0.085, 0.07, 0.115, 0.28, 0.18, 0.11, MAT_LIT)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.14, 0.0, 0.25, 0.22, 0.38, 10, 0.46, 0.50, 0.56, MAT_GLOSSY)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.25, 0.0, 0.26, 0.26, 0.07, 10, 0.34, 0.21, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.0, 0.35, -0.22, 0.20, 0.18, 0.12, 0.46, 0.28, 0.14, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.67, 0.0, 0.20, 0.19, 0.20, 6, 10, 0.90, 0.70, 0.54, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.73, -0.02, 0.21, 0.15, 0.21, 4, 10, 0.36, 0.21, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, -0.07, 0.68, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.07, 0.68, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.30, 0.26, 0.14, 0.038, 0.038, 0.35, 6, 0.42, 0.26, 0.14, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.30, 0.64, 0.14, 0.115, 0.115, 0.115, 5, 8, 0.74, 0.78, 0.84, MAT_GLOSSY)
-    mb.add_box(mut w, mut data, mut idx, -0.29, 0.35, 0.16, 0.075, 0.09, 0.075, 1.0, 0.78, 0.32, MAT_EMISSIVE)
-    mb.finish(mut w, mut cmd, MESH_RODNEY)
-
-    let bat = MeshBuilder.begin(w)
-    bat.add_dome(mut w, mut data, mut idx, 0.0, 0.65, 0.0, 0.17, 0.14, 0.15, 5, 8, 0.54, 0.26, 0.64, MAT_LIT)
-    bat.add_cone(mut w, mut data, mut idx, -0.09, 0.75, 0.02, 0.055, 0.14, 5, 0.46, 0.20, 0.56, MAT_LIT)
-    bat.add_cone(mut w, mut data, mut idx, 0.09, 0.75, 0.02, 0.055, 0.14, 5, 0.46, 0.20, 0.56, MAT_LIT)
-    bat.add_box(mut w, mut data, mut idx, -0.055, 0.67, 0.14, 0.028, 0.028, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
-    bat.add_box(mut w, mut data, mut idx, 0.055, 0.67, 0.14, 0.028, 0.028, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
-    bat.add_box(mut w, mut data, mut idx, -0.35, 0.69, -0.02, 0.25, 0.04, 0.14, 0.36, 0.17, 0.46, MAT_LIT)
-    bat.add_box(mut w, mut data, mut idx, 0.35, 0.69, -0.02, 0.25, 0.04, 0.14, 0.36, 0.17, 0.46, MAT_LIT)
-    bat.finish(mut w, mut cmd, MESH_BAT)
-
-    let hob = MeshBuilder.begin(w)
-    hob.add_box(mut w, mut data, mut idx, -0.15, 0.10, 0.0, 0.11, 0.10, 0.12, 0.28, 0.46, 0.20, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, 0.15, 0.10, 0.0, 0.11, 0.10, 0.12, 0.28, 0.46, 0.20, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.19, 0.0, 0.32, 0.28, 0.48, 10, 0.35, 0.64, 0.25, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.23, 0.0, 0.33, 0.33, 0.12, 10, 0.40, 0.24, 0.12, MAT_LIT)
-    hob.add_dome(mut w, mut data, mut idx, 0.0, 0.84, 0.04, 0.23, 0.21, 0.21, 6, 10, 0.38, 0.68, 0.28, MAT_LIT)
-    hob.add_cone(mut w, mut data, mut idx, -0.23, 0.83, 0.02, 0.065, 0.15, 5, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_cone(mut w, mut data, mut idx, 0.23, 0.83, 0.02, 0.065, 0.15, 5, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, -0.08, 0.86, 0.23, 0.038, 0.032, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
-    hob.add_box(mut w, mut data, mut idx, 0.08, 0.86, 0.23, 0.038, 0.032, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
-    hob.add_box(mut w, mut data, mut idx, -0.36, 0.49, 0.06, 0.10, 0.21, 0.10, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, 0.36, 0.49, 0.06, 0.10, 0.21, 0.10, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.38, 0.40, 0.22, 0.055, 0.09, 0.42, 6, 0.44, 0.28, 0.14, MAT_LIT)
-    hob.finish(mut w, mut cmd, MESH_HOBGOBLIN)
-
-    let drg = MeshBuilder.begin(w)
-    drg.add_dome(mut w, mut data, mut idx, 0.0, 0.44, 0.0, 0.40, 0.31, 0.52, 6, 10, 0.80, 0.18, 0.16, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.23, 0.04, 0.25, 0.08, 0.38, 0.88, 0.70, 0.32, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, -0.27, 0.17, 0.27, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.27, 0.17, 0.27, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, -0.27, 0.17, -0.29, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.27, 0.17, -0.29, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_cylinder(mut w, mut data, mut idx, 0.0, 0.56, 0.34, 0.18, 0.14, 0.36, 8, 0.82, 0.19, 0.16, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.95, 0.45, 0.19, 0.14, 0.27, 0.84, 0.20, 0.17, MAT_LIT)
-    drg.add_cone(mut w, mut data, mut idx, -0.14, 1.06, 0.35, 0.055, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
-    drg.add_cone(mut w, mut data, mut idx, 0.14, 1.06, 0.35, 0.055, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
-    drg.add_box(mut w, mut data, mut idx, -0.10, 0.99, 0.70, 0.045, 0.038, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
-    drg.add_box(mut w, mut data, mut idx, 0.10, 0.99, 0.70, 0.045, 0.038, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
-    drg.add_box(mut w, mut data, mut idx, -0.58, 0.78, -0.05, 0.40, 0.055, 0.30, 0.72, 0.16, 0.15, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.58, 0.78, -0.05, 0.40, 0.055, 0.30, 0.72, 0.16, 0.15, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.34, -0.64, 0.12, 0.10, 0.28, 0.74, 0.17, 0.15, MAT_LIT)
-    drg.finish(mut w, mut cmd, MESH_DRAGON)
-
-    let gld = MeshBuilder.begin(w)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.0, 0.0, 0.0, 0.22, 0.19, 0.15, 10, 0.96, 0.78, 0.20, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, -0.18, 0.0, 0.13, 0.15, 0.135, 0.09, 8, 0.92, 0.72, 0.18, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.17, 0.0, 0.12, 0.14, 0.125, 0.11, 8, 0.98, 0.82, 0.26, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.06, 0.0, -0.16, 0.14, 0.125, 0.08, 8, 0.90, 0.70, 0.16, MAT_GLOSSY)
-    gld.finish(mut w, mut cmd, MESH_GOLD)
-
-    let pot = MeshBuilder.begin(w)
-    pot.add_dome(mut w, mut data, mut idx, 0.0, 0.20, 0.0, 0.20, 0.20, 0.20, 6, 10, 0.90, 0.15, 0.22, MAT_GLOSSY)
-    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.34, 0.0, 0.08, 0.095, 0.13, 8, 0.78, 0.84, 0.90, MAT_GLOSSY)
-    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.47, 0.0, 0.068, 0.06, 0.075, 8, 0.62, 0.42, 0.22, MAT_LIT)
-    pot.finish(mut w, mut cmd, MESH_POTION)
-
-    let scr = MeshBuilder.begin(w)
-    scr.add_box(mut w, mut data, mut idx, 0.0, 0.11, 0.0, 0.29, 0.10, 0.135, 0.92, 0.84, 0.64, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, 0.0, 0.11, 0.0, 0.065, 0.11, 0.145, 0.80, 0.18, 0.18, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, -0.30, 0.11, 0.0, 0.04, 0.085, 0.11, 0.76, 0.66, 0.46, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, 0.30, 0.11, 0.0, 0.04, 0.085, 0.11, 0.76, 0.66, 0.46, MAT_LIT)
-    scr.finish(mut w, mut cmd, MESH_SCROLL)
-
-    let trp = MeshBuilder.begin(w)
-    trp.add_box(mut w, mut data, mut idx, 0.0, 0.025, 0.0, 0.42, 0.025, 0.42, 0.25, 0.27, 0.32, MAT_GLOSSY)
-    trp.add_box(mut w, mut data, mut idx, 0.0, 0.055, 0.0, 0.30, 0.02, 0.30, 0.66, 0.46, 0.18, MAT_LIT)
-    trp.finish(mut w, mut cmd, MESH_TRAP)
-
     let ret = MeshBuilder.begin(w)
     let y_r: f32 = 0.04
     let r_c: f32 = 0.98
@@ -1670,102 +1725,234 @@ priv fn State.upload_dungeon_mesh(s: State, mut w: CmdWriter, mut cmd: [u32], mu
             let v = s.vis[ti]
             if v == VIS_UNEXPLORED { continue }
             let t = s.tiles[ti]
-            if t == TILE_VOID { continue }
+            if t == TILE_VOID || t == TILE_STAIRS { continue }
 
             let fx = x.to_f32()
             let fz = y.to_f32()
             let is_vis = v == VIS_VISIBLE
             let mat = if is_vis { MAT_LIT } else { MAT_EXPLORED }
-            let jitter = (((x * 37 + y * 17) & 7) - 3).to_f32() * 0.011
+            let jitter = (((x * 37 + y * 17) & 7) - 3).to_f32() * 0.012
 
             if t == TILE_FLOOR {
-                let r = (if is_vis { 0.62 } else { 0.33 }) + jitter
-                let g = (if is_vis { 0.50 } else { 0.42 }) + jitter
-                let b = (if is_vis { 0.35 } else { 0.54 }) + jitter
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, 0.0, fz, 0.50, 0.04, 0.07, r, g, b, 0.62, mat)
+                let r = (if is_vis { 0.64 } else { 0.34 }) + jitter
+                let g = (if is_vis { 0.51 } else { 0.43 }) + jitter
+                let b = (if is_vis { 0.36 } else { 0.55 }) + jitter
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, 0.0, fz, 0.50, 0.045, 0.075, r, g, b, 0.56, mat)
             } else if t == TILE_CORRIDOR {
-                let r = (if is_vis { 0.52 } else { 0.30 }) + jitter
-                let g = (if is_vis { 0.44 } else { 0.39 }) + jitter
-                let b = (if is_vis { 0.34 } else { 0.50 }) + jitter
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.04, fz, 0.50, 0.045, 0.07, r, g, b, 0.58, mat)
+                let r = (if is_vis { 0.53 } else { 0.31 }) + jitter
+                let g = (if is_vis { 0.45 } else { 0.40 }) + jitter
+                let b = (if is_vis { 0.35 } else { 0.51 }) + jitter
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.04, fz, 0.50, 0.048, 0.075, r, g, b, 0.54, mat)
             } else if t == TILE_WALL {
                 if !s.tile_is_rendered_wall(x, y) { continue }
-                let r = (if is_vis { 0.56 } else { 0.36 }) + jitter
-                let g = (if is_vis { 0.47 } else { 0.46 }) + jitter
-                let b = (if is_vis { 0.37 } else { 0.58 }) + jitter
+                let r = (if is_vis { 0.48 } else { 0.37 }) + jitter
+                let g = (if is_vis { 0.50 } else { 0.47 }) + jitter
+                let b = (if is_vis { 0.54 } else { 0.59 }) + jitter
                 let mask: u32 = 0
                 if !s.tile_is_rendered_wall(x, y - 1) { mask = mask | 1 }
                 if !s.tile_is_rendered_wall(x, y + 1) { mask = mask | 2 }
                 if !s.tile_is_rendered_wall(x - 1, y) { mask = mask | 4 }
                 if !s.tile_is_rendered_wall(x + 1, y) { mask = mask | 8 }
-                mb.add_beveled_block(mut w, mut data, mut idx, fx, -0.06, fz, 0.50, wall_h + 0.06, 0.16, 0.055, r, g, b, mask, mat)
+                mb.add_beveled_block(mut w, mut data, mut idx, fx, -0.06, fz, 0.50, wall_h + 0.06, 0.16, 0.058, r, g, b, mask, mat)
             } else if t == TILE_DOOR {
-                let fr = if is_vis { 0.55 } else { 0.31 }
-                let fg = if is_vis { 0.45 } else { 0.40 }
-                let fb = if is_vis { 0.33 } else { 0.51 }
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.02, fz, 0.50, 0.04, 0.06, fr, fg, fb, 0.60, mat)
-                let wr = if is_vis { 0.50 } else { 0.30 }
-                let wg = if is_vis { 0.30 } else { 0.31 }
-                let wb = if is_vis { 0.14 } else { 0.35 }
-                let ir = if is_vis { 0.26 } else { 0.20 }
-                let ig = if is_vis { 0.26 } else { 0.24 }
-                let ib = if is_vis { 0.28 } else { 0.30 }
-                let open_h = minf(1.08, wall_h - 0.16)
-                let hdr_h = maxf(0.16, wall_h - open_h)
-                let hdr_cy = open_h + hdr_h * 0.5
-                let panel_h = open_h - 0.12
-                let arch_cy = panel_h + 0.06
-                let ns_wall = s.tile_is_rendered_wall(x - 1, y) || s.tile_is_rendered_wall(x + 1, y)
-                if ns_wall {
-                    mb.add_box(mut w, mut data, mut idx, fx - 0.41, wall_h * 0.5, fz, 0.09, wall_h * 0.5, 0.22, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx + 0.41, wall_h * 0.5, fz, 0.09, wall_h * 0.5, 0.22, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, hdr_cy, fz, 0.50, hdr_h * 0.5, 0.24, fr * 1.05, fg * 1.05, fb * 1.05, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, panel_h * 0.5, fz, 0.33, panel_h * 0.5, 0.07, wr, wg, wb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, arch_cy, fz, 0.23, 0.06, 0.07, wr * 0.96, wg * 0.96, wb * 0.96, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, open_h * 0.46, fz, 0.33, 0.035, 0.085, ir, ig, ib, mat)
-                } else {
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz - 0.41, 0.22, wall_h * 0.5, 0.09, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz + 0.41, 0.22, wall_h * 0.5, 0.09, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, hdr_cy, fz, 0.24, hdr_h * 0.5, 0.50, fr * 1.05, fg * 1.05, fb * 1.05, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, panel_h * 0.5, fz, 0.07, panel_h * 0.5, 0.33, wr, wg, wb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, arch_cy, fz, 0.07, 0.06, 0.23, wr * 0.96, wg * 0.96, wb * 0.96, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, open_h * 0.46, fz, 0.085, 0.035, 0.33, ir, ig, ib, mat)
-                }
-            } else if t == TILE_STAIRS {
-                let sr = if is_vis { 0.48 } else { 0.28 }
-                let sg = if is_vis { 0.42 } else { 0.37 }
-                let sb = if is_vis { 0.33 } else { 0.49 }
-                mb.add_box(mut w, mut data, mut idx, fx, -0.30, fz, 0.48, 0.04, 0.48, 0.06, 0.07, 0.10, mat)
-                for step_i in 0..4 {
-                    let sf = step_i.to_f32()
-                    let shade = 0.96 - sf * 0.18
-                    let sy = -0.04 - sf * 0.07
-                    let sx = fx - 0.33 + sf * 0.22
-                    mb.add_box(mut w, mut data, mut idx, sx, sy, fz, 0.11, 0.04, 0.42, sr * shade, sg * shade, sb * shade, mat)
-                }
-                mb.add_box(mut w, mut data, mut idx, fx, 0.02, fz - 0.45, 0.50, 0.06, 0.05, sr * 1.1, sg * 1.1, sb * 1.1, mat)
-                mb.add_box(mut w, mut data, mut idx, fx, 0.02, fz + 0.45, 0.50, 0.06, 0.05, sr * 1.1, sg * 1.1, sb * 1.1, mat)
+                let fr = (if is_vis { 0.56 } else { 0.32 }) + jitter
+                let fg = (if is_vis { 0.46 } else { 0.41 }) + jitter
+                let fb = (if is_vis { 0.34 } else { 0.52 }) + jitter
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.02, fz, 0.50, 0.042, 0.065, fr, fg, fb, 0.58, mat)
             }
         }
     }
 
-    for i in 0u32..s.torch_count {
-        let tc = s.torches[i.to_u64()]
-        let r = s.rooms[tc.room.to_u64()]
-        let ri = tile_idx(r.x + 1, r.y + 1)
-        let vis_room = s.vis[ri]
-        if vis_room == VIS_UNEXPLORED { continue }
-        let is_vis = vis_room == VIS_VISIBLE
-        let mat = if is_vis { MAT_LIT } else { MAT_EXPLORED }
-        let ty = clampf(wall_h * 0.68, 0.82, 1.08)
-        mb.add_box(mut w, mut data, mut idx, tc.x, ty, tc.z - 0.08, 0.055, 0.055, 0.11, 0.24, 0.22, 0.24, mat)
-        mb.add_cylinder(mut w, mut data, mut idx, tc.x, ty - 0.05, tc.z, 0.04, 0.055, 0.22, 6, 0.42, 0.26, 0.13, mat)
-        if is_vis {
-            mb.add_cone(mut w, mut data, mut idx, tc.x, ty + 0.16, tc.z, 0.085, 0.21, 6, 1.0, 0.72, 0.22, MAT_EMISSIVE)
+    mb.finish(mut w, mut cmd, MESH_DUNGEON)
+}
+
+priv fn State.emit_dungeon_props(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let wall_h = wall_height_for_preset(s.wall_preset)
+    let door_sy = wall_h / 1.35
+
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            let ti = tile_idx(x, y)
+            let v = s.vis[ti]
+            if v == VIS_UNEXPLORED { continue }
+            let t = s.tiles[ti]
+            if t != TILE_DOOR && t != TILE_STAIRS { continue }
+            let is_vis = v == VIS_VISIBLE
+            let mat_ov: f32 = if is_vis { -1.0 } else { MAT_EXPLORED }
+            let fx = x.to_f32()
+            let fz = y.to_f32()
+
+            if t == TILE_DOOR {
+                let ns_wall = s.tile_is_rendered_wall(x - 1, y) || s.tile_is_rendered_wall(x + 1, y)
+                let yaw: f32 = if ns_wall { 0.0 } else { PI * 0.5 }
+                let dxp = s.px - x
+                let dyp = s.py - y
+                let is_open = dxp >= -1 && dxp <= 1 && dyp >= -1 && dyp <= 1
+                let asset = if is_open { ASSET_DOOR_OPEN } else { ASSET_DOOR_CLOSED }
+                let model = mat4_trs(vec3(fx, 0.0, fz), yaw, vec3(1.0, door_sy, 1.0))
+                w.emit_draw_asset(mut cmd, mut data, asset, PART_ALL, 0, model, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+            } else {
+                let model = mat4_translation(fx, 0.0, fz)
+                w.emit_draw_asset(mut cmd, mut data, ASSET_STAIRS_DOWN, PART_ALL, 0, model, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+            }
         }
     }
 
-    mb.finish(mut w, mut cmd, MESH_DUNGEON)
+    let torch_y = clampf(wall_h * 0.66, 0.78, 1.06)
+    for i in 0u32..s.torch_count {
+        let tc = s.torches[i.to_u64()]
+        if !in_bounds(tc.wall_x, tc.wall_y) { continue }
+        if s.tiles[tile_idx(tc.wall_x, tc.wall_y)] != TILE_WALL { continue }
+        let r = s.rooms[tc.room.to_u64()]
+        let vis_room = s.vis[tile_idx(r.x + 1, r.y + 1)]
+        if vis_room == VIS_UNEXPLORED { continue }
+        let is_vis = vis_room == VIS_VISIBLE
+        let yaw: f32 = match tc.wall_dir {
+            1 => PI,
+            2 => PI * 0.5,
+            3 => -PI * 0.5,
+            _ => 0.0,
+        }
+        let model = mat4_trs(vec3(tc.x, torch_y, tc.z), yaw, vec3(1.15, 1.15, 1.15))
+        if is_vis {
+            let fl = sinf(s.elapsed * 7.2 + i.to_f32() * 1.9) * 0.06
+            w.emit_draw_asset(mut cmd, mut data, ASSET_WALL_TORCH, PART_ALL, 0, model, 1.0, 1.0, 1.0, 1.0, 0.14 + fl, 0.07 + fl * 0.5, 0.01, -1.0)
+        } else {
+            w.emit_draw_asset(mut cmd, mut data, ASSET_WALL_TORCH, PART_TORCH_UNLIT, 0, model, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_EXPLORED)
+        }
+    }
+}
+
+priv fn State.emit_floor_items(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    for i in 0u32..s.item_count {
+        let it = s.items[i.to_u64()]
+        if it.active == 0 { continue }
+        let v = s.vis[tile_idx(it.x, it.y)]
+        if v == VIS_UNEXPLORED { continue }
+        let is_vis = v == VIS_VISIBLE
+        let mat_ov: f32 = if is_vis { -1.0 } else { MAT_EXPLORED }
+        let fx = it.x.to_f32()
+        let fz = it.y.to_f32()
+        let phase = i.to_f32() * 1.37
+
+        if it.kind == ITEM_GOLD {
+            let m = mat4_trs(vec3(fx, 0.0, fz), phase, vec3(1.08, 1.08, 1.08))
+            let em: f32 = if is_vis { 0.06 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_GOLD, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, em, em * 0.8, 0.0, mat_ov)
+        } else if it.kind == ITEM_POTION {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.25, vec3(1.06, 1.06, 1.06))
+            let em: f32 = if is_vis { 0.08 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_POTION, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, em, 0.01, 0.01, mat_ov)
+        } else if it.kind == ITEM_SCROLL {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.48, vec3(1.08, 1.08, 1.08))
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_SCROLL, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+        } else if it.kind == ITEM_TRAP_BEAR {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.28, vec3(1.0, 1.0, 1.0))
+            w.emit_draw_asset(mut cmd, mut data, ASSET_TRAP_BEAR, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+        } else if it.kind == ITEM_TRAP_TELEPORT {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.0, vec3(1.0, 1.0, 1.0))
+            let pulse = 0.08 + sinf(s.elapsed * 3.4 + phase) * 0.05
+            let em_g: f32 = if is_vis { pulse * 0.85 } else { 0.0 }
+            let em_b: f32 = if is_vis { pulse * 1.25 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_TRAP_TELEPORT, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, em_g, em_b, mat_ov)
+        } else if it.kind == ITEM_MACE {
+            let m = mat4_mul(
+                mat4_translation(fx, 0.08, fz),
+                mat4_mul(mat4_rotation_y(0.55), mat4_mul(mat4_rotation_x(PI * 0.5), mat4_translation(0.0, -0.18, 0.0))),
+            )
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_MACE, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+        } else if it.kind == ITEM_ARMOR {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.35, vec3(1.0, 1.0, 1.0))
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_ARMOR, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+        } else if it.kind == ITEM_RING {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.30, vec3(1.05, 1.05, 1.05))
+            let em: f32 = if is_vis { 0.08 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_FULL, 0, m, 1.0, 1.0, 1.0, 1.0, em, 0.02, em, mat_ov)
+        } else if it.kind == ITEM_WAND {
+            let m = mat4_trs(vec3(fx, 0.0, fz), -0.40, vec3(1.08, 1.08, 1.08))
+            let em: f32 = if is_vis { 0.07 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_WAND, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, em, em * 0.65, 0.01, mat_ov)
+        } else if it.kind == ITEM_FOOD {
+            let m = mat4_trs(vec3(fx, 0.0, fz), 0.25, vec3(1.08, 1.08, 1.08))
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_FOOD, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, mat_ov)
+        } else if it.kind == ITEM_AMULET {
+            let hover_y = 0.08 + sinf(s.elapsed * 2.6) * 0.03
+            let yaw = sinf(s.elapsed * 1.1) * 0.35
+            let m = mat4_trs(vec3(fx, hover_y, fz), yaw, vec3(1.12, 1.12, 1.12))
+            let em: f32 = if is_vis { 0.24 + sinf(s.elapsed * 4.0) * 0.06 } else { 0.0 }
+            w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_AMULET, PART_ALL, 0, m, 1.0, 1.0, 1.0, 1.0, em, em * 0.72, 0.02, mat_ov)
+        }
+    }
+}
+
+priv fn State.emit_actors(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let anim_u = if s.anim_kind != ANIM_IDLE {
+        clampf(s.anim_t / maxf(s.anim_dur, 0.001), 0.0, 1.0)
+    } else {
+        0.0
+    }
+    let rodney_rig = eval_rodney_rig(s.elapsed, s.anim_kind, anim_u, s.turn_count, s.attack_t, ATTACK_DUR)
+    let rodney_model = mat4_trs(vec3(s.rodney_x, s.rodney_y, s.rodney_z), s.rodney_yaw, vec3(1.0, 1.0, 1.0))
+    w.emit_draw_skinned_asset(
+        mut cmd, mut data,
+        ASSET_HERO_RODNEY, PART_ALL, 0,
+        rodney_model,
+        1.0, 1.0, 1.0, 1.0,
+        0.03, 0.02, 0.0, -1.0,
+        rodney_rig.skin, RODNEY_JOINT_COUNT,
+    )
+
+    let mace_model = rodney_mace_model(rodney_model, rodney_rig)
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_MACE, PART_ALL, 0, mace_model, 1.0, 1.0, 1.0, 1.0, 0.02, 0.02, 0.02, -1.0)
+
+    if s.has_amulet != 0 {
+        let am_model = rodney_amulet_model(rodney_model, rodney_rig)
+        let glow = 0.24 + sinf(s.elapsed * 4.2) * 0.06
+        w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_AMULET, PART_ALL, 0, am_model, 1.0, 1.0, 1.0, 1.0, glow, glow * 0.72, 0.03, -1.0)
+    }
+
+    for i in 0u32..s.monster_count {
+        let m = s.monsters[i.to_u64()]
+        if m.alive == 0 { continue }
+        if s.vis[tile_idx(m.x, m.y)] != VIS_VISIBLE { continue }
+        let mx = m.x.to_f32()
+        let mz = m.y.to_f32()
+        if m.kind == MON_BAT {
+            let rig = eval_bat_rig(s.elapsed, m.phase)
+            let yaw = m.yaw + sinf(s.elapsed * 2.0 + m.phase) * 0.22
+            let model = mat4_trs(vec3(mx, 0.0, mz), yaw, vec3(1.0, 1.0, 1.0))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data,
+                ASSET_MONSTER_BAT, PART_ALL, 0,
+                model,
+                1.0, 1.0, 1.0, 1.0,
+                0.0, 0.0, 0.0, -1.0,
+                rig.skin, BAT_JOINT_COUNT,
+            )
+        } else if m.kind == MON_HOBGOBLIN {
+            let rig = eval_hobgoblin_rig(s.elapsed, m.phase)
+            let model = mat4_trs(vec3(mx, 0.0, mz), m.yaw, vec3(1.0, 1.0, 1.0))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data,
+                ASSET_MONSTER_HOBGOBLIN, PART_ALL, 0,
+                model,
+                1.0, 1.0, 1.0, 1.0,
+                0.0, 0.0, 0.0, -1.0,
+                rig.skin, HOBGOBLIN_JOINT_COUNT,
+            )
+        } else {
+            let rig = eval_dragon_rig(s.elapsed, m.phase)
+            let model = mat4_trs(vec3(mx, 0.0, mz), m.yaw, vec3(1.0, 1.0, 1.0))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data,
+                ASSET_MONSTER_DRAGON, PART_ALL, 0,
+                model,
+                1.0, 1.0, 1.0, 1.0,
+                0.0, 0.0, 0.0, -1.0,
+                rig.skin, DRAGON_JOINT_COUNT,
+            )
+        }
+    }
 }
 
 priv fn push_bevel_panel(
@@ -1777,7 +1964,7 @@ priv fn push_bevel_panel(
     br: f32, bg: f32, bb: f32,
 ) -> u32 {
     let q: u32 = 0
-    q += w.push_solid_quad(mut data, x + 2.0, y + 3.0, bw, bh, 0.02, 0.02, 0.03, 0.65)
+    q += w.push_solid_quad(mut data, x + 2.0, y + 3.0, bw, bh, 0.02, 0.02, 0.03, 0.70)
     q += w.push_solid_quad(mut data, x, y, bw, bh, br, bg, bb, a)
     q += w.push_solid_quad(mut data, x + border, y + border, bw - border * 2.0, bh - border * 2.0, r, g, b, a)
     q += w.push_solid_quad(mut data, x + border, y + border, bw - border * 2.0, maxf(1.0, border * 0.5), r + 0.09, g + 0.09, b + 0.09, a)
@@ -1786,68 +1973,220 @@ priv fn push_bevel_panel(
 
 priv fn push_brass_corners(mut w: CmdWriter, mut data: [f32], x: f32, y: f32, bw: f32, bh: f32, cs: f32) -> u32 {
     let q: u32 = 0
-    let r: f32 = 0.62
-    let g: f32 = 0.48
+    let r: f32 = 0.66
+    let g: f32 = 0.50
     let b: f32 = 0.24
+    let rv_r: f32 = 0.88
+    let rv_g: f32 = 0.72
+    let rv_b: f32 = 0.40
+    let rs = maxf(2.0, floorf(cs * 0.34))
+    let ro = floorf((cs - rs) * 0.5)
     q += w.push_solid_quad(mut data, x - 1.0, y - 1.0, cs, cs, r, g, b, 1.0)
+    q += w.push_solid_quad(mut data, x - 1.0 + ro, y - 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
     q += w.push_solid_quad(mut data, x + bw - cs + 1.0, y - 1.0, cs, cs, r, g, b, 1.0)
+    q += w.push_solid_quad(mut data, x + bw - cs + 1.0 + ro, y - 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
     q += w.push_solid_quad(mut data, x - 1.0, y + bh - cs + 1.0, cs, cs, r, g, b, 1.0)
+    q += w.push_solid_quad(mut data, x - 1.0 + ro, y + bh - cs + 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
     q += w.push_solid_quad(mut data, x + bw - cs + 1.0, y + bh - cs + 1.0, cs, cs, r, g, b, 1.0)
+    q += w.push_solid_quad(mut data, x + bw - cs + 1.0 + ro, y + bh - cs + 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
     q
 }
 
-priv fn push_globe(
+priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let wf = maxf(s.width.to_f32(), 1.0)
+    let hf = maxf(s.height.to_f32(), 1.0)
+    let (_, hud_eye) = compute_hud_camera(s.width, s.height)
+
+    w.emit_clear_depth(mut cmd)
+    let hud_key = vec3(-0.45, 0.82, 0.35).normalize()
+    w.emit_camera(mut cmd, mut data, s.hud_vp, hud_eye, s.elapsed, hud_key, 0.48, hf * 0.75, 0.0, 1.15)
+
+    let hp_pulse = sinf(s.elapsed * (if s.hp_stage == 2 { 6.0 } else { 2.4 })) * 0.10
+    let fd_pulse = sinf(s.elapsed * 2.1 + 1.1) * 0.08
+    let light_off = w.data_len.to_u32()
+    let lcnt: u32 = 0
+    if w.push_light(mut data, 0.0, 5.2, 2.5, 18.0, 1.0, 0.92, 0.78, 1.75) { lcnt += 1 }
+    if w.push_light(mut data, HUD_GLOBE_L_X, 1.15, 0.55, 3.6, 1.0, 0.12, 0.10, 1.15 + hp_pulse) { lcnt += 1 }
+    if w.push_light(mut data, HUD_GLOBE_R_X, 1.15, 0.55, 3.6, 1.0, 0.56, 0.08, 1.10 + fd_pulse) { lcnt += 1 }
+    if w.push_light(mut data, 0.0, 2.4, 1.4, 9.5, 1.0, 0.86, 0.62, 1.25) { lcnt += 1 }
+    w.emit_lights(mut cmd, lcnt, light_off)
+
+    w.emit_draw_asset(mut cmd, mut data, ASSET_HUD_CONSOLE, PART_ALL, 0, mat4_identity(), 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0)
+
+    let hp_raw = hp_fill_for_stage(s.hp_stage)
+    let hp_vis = clampf(0.30 + 0.68 * hp_raw + sinf(s.elapsed * 2.3) * 0.012, 0.30, 0.98)
+    let hp_liq_m = mat4_mul(
+        mat4_translation(HUD_GLOBE_L_X, 0.26 + 0.86 * hp_vis, HUD_GLOBE_Z),
+        mat4_scale(1.0, hp_vis, 1.0),
+    )
+    let hp_em_boost: f32 = if s.hp_stage == 2 { 0.14 + sinf(s.elapsed * 6.0) * 0.06 } else { 0.0 }
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, 0,
+        hp_liq_m,
+        0.72, 0.03, 0.04, 1.0,
+        0.28 + hp_em_boost, 0.01, 0.01, -1.0,
+    )
+
+    let fd_raw = food_fill_for_stage(s.food_stage)
+    let fd_vis = clampf(0.30 + 0.68 * fd_raw + sinf(s.elapsed * 2.0 + 1.4) * 0.012, 0.30, 0.98)
+    let fd_liq_m = mat4_mul(
+        mat4_translation(HUD_GLOBE_R_X, 0.26 + 0.86 * fd_vis, HUD_GLOBE_Z),
+        mat4_scale(1.0, fd_vis, 1.0),
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, 0,
+        fd_liq_m,
+        0.86, 0.42, 0.03, 1.0,
+        0.26, 0.11, 0.01, -1.0,
+    )
+
+    let mace_hov: f32 = if s.hover_socket == 0 { 0.16 } else { 0.0 }
+    let mace_m = mat4_mul(
+        mat4_translation(hud_socket_x(0), 0.44, HUD_SOCKET_Z),
+        mat4_mul(
+            mat4_rotation_y(-0.78),
+            mat4_mul(
+                mat4_rotation_x(-1.18),
+                mat4_mul(mat4_scale(1.38, 1.38, 1.38), mat4_translation(0.0, -0.18, 0.0)),
+            ),
+        ),
+    )
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_MACE, PART_ALL, 0, mace_m, 1.0, 1.0, 1.0, 1.0, mace_hov, mace_hov * 0.75, mace_hov * 0.3, -1.0)
+
+    let arm_hov: f32 = if s.hover_socket == 1 { 0.16 } else { 0.0 }
+    let arm_m = mat4_mul(
+        mat4_translation(hud_socket_x(1), 0.44, HUD_SOCKET_Z),
+        mat4_mul(
+            mat4_rotation_x(-0.98),
+            mat4_mul(mat4_scale(1.42, 1.42, 1.42), mat4_translation(0.0, -0.25, 0.0)),
+        ),
+    )
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_ARMOR, PART_ALL, 0, arm_m, 1.0, 1.0, 1.0, 1.0, arm_hov, arm_hov * 0.75, arm_hov * 0.3, -1.0)
+
+    let r1_hov: f32 = if s.hover_socket == 2 { 0.16 } else { 0.0 }
+    let r1_m = mat4_mul(
+        mat4_translation(hud_socket_x(2), 0.44, HUD_SOCKET_Z),
+        mat4_mul(
+            mat4_rotation_x(-0.62),
+            mat4_mul(
+                mat4_rotation_y(0.28),
+                mat4_mul(mat4_scale(1.65, 1.65, 1.65), mat4_translation(0.0, -0.14, 0.0)),
+            ),
+        ),
+    )
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_BAND, 0, r1_m, 1.0, 1.0, 1.0, 1.0, r1_hov, r1_hov * 0.75, 0.02, -1.0)
+
+    let curse_pulse = 0.18 + sinf(s.elapsed * 3.8) * 0.06 + (if s.hover_socket == 3 { 0.14 } else { 0.0 })
+    let r2_m = mat4_mul(
+        mat4_translation(hud_socket_x(3), 0.44, HUD_SOCKET_Z),
+        mat4_mul(
+            mat4_rotation_x(-0.55),
+            mat4_mul(
+                mat4_rotation_y(-0.24),
+                mat4_mul(mat4_scale(1.65, 1.65, 1.65), mat4_translation(0.0, -0.16, 0.0)),
+            ),
+        ),
+    )
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_FULL, 0, r2_m, 1.0, 1.0, 1.0, 1.0, curse_pulse, 0.02, 0.08, -1.0)
+
+    if s.has_amulet != 0 {
+        let am_glow = 0.24 + sinf(s.elapsed * 3.6) * 0.07 + (if s.hover_socket == 4 { 0.14 } else { 0.0 })
+        let am_m = mat4_mul(
+            mat4_translation(HUD_AMULET_X, 0.50, HUD_SOCKET_Z),
+            mat4_mul(
+                mat4_rotation_x(-1.15),
+                mat4_mul(mat4_scale(1.38, 1.38, 1.38), mat4_translation(0.0, -0.25, 0.0)),
+            ),
+        )
+        w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_AMULET, PART_ALL, 0, am_m, 1.0, 1.0, 1.0, 1.0, am_glow, am_glow * 0.72, 0.03, -1.0)
+    }
+
+    let coin_m = mat4_mul(
+        mat4_translation(HUD_COIN_DISH_X, HUD_COIN_DISH_Y, HUD_COIN_DISH_Z),
+        mat4_scale(0.60, 0.60, 0.60),
+    )
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_GOLD, PART_ALL, 0, coin_m, 1.0, 1.0, 1.0, 1.0, 0.08, 0.06, 0.0, -1.0)
+
+    for bi in 0u64..3u64 {
+        let drop: f32 = if s.btn_press[bi] > 0.0 { 0.08 } else { 0.0 }
+        let hov = s.hover_btn == bi.to_i32()
+        let em_r: f32 = if hov { 0.20 } else { 0.0 }
+        let em_g: f32 = if hov { 0.13 } else { 0.0 }
+        let em_b: f32 = if hov { 0.04 } else { 0.0 }
+        let km = mat4_translation(hud_key_x(bi), HUD_KEY_Y - drop, HUD_KEY_Z)
+        w.emit_draw_asset(mut cmd, mut data, ASSET_HUD_KEY, PART_ALL, 0, km, 1.0, 1.0, 1.0, 1.0, em_r, em_g, em_b, -1.0)
+    }
+
+    let hp_glass_hov: f32 = if s.hover_socket == 10 { 0.08 } else { 0.0 }
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_GLOBE, PART_GLOBE_GLASS, FLAG_ALPHA_BLEND,
+        mat4_translation(HUD_GLOBE_L_X, HUD_GLOBE_Y, HUD_GLOBE_Z),
+        1.0, 1.0, 1.0, 1.0,
+        hp_glass_hov, hp_glass_hov * 0.4, hp_glass_hov * 0.4, MAT_GLOSSY,
+    )
+
+    let fd_glass_hov: f32 = if s.hover_socket == 11 { 0.08 } else { 0.0 }
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_GLOBE, PART_GLOBE_GLASS, FLAG_ALPHA_BLEND,
+        mat4_translation(HUD_GLOBE_R_X, HUD_GLOBE_Y, HUD_GLOBE_Z),
+        1.0, 1.0, 1.0, 1.0,
+        fd_glass_hov, fd_glass_hov * 0.7, fd_glass_hov * 0.3, MAT_GLOSSY,
+    )
+
+    let _ = wf
+}
+
+priv fn emit_centered_text(
     mut w: CmdWriter,
     mut data: [f32],
-    rect: Rect,
-    fill: f32,
-    lr: f32, lg: f32, lb: f32,
-    hovered: bool,
-    sc: f32,
+    vp: Mat4,
+    wf: f32,
+    hf: f32,
+    p: Vec3,
+    label: str,
+    scale: f32,
+    r: f32, g: f32, b: f32,
+    engraved: bool,
 ) -> u32 {
-    let q: u32 = 0
-    let cx = rect.x
-    let cy = rect.y
-    let d = rect.w
-    let rim = maxf(3.0, 4.0 * sc)
-    let br = if hovered { 0.68 } else { 0.46 }
-    let bg = if hovered { 0.54 } else { 0.37 }
-    let bb = if hovered { 0.28 } else { 0.22 }
-    q += w.push_solid_quad(mut data, cx - 2.0, cy - 2.0, d + 4.0, d + 4.0, 0.08, 0.09, 0.11, 0.95)
-    q += w.push_solid_quad(mut data, cx, cy, d, d, br, bg, bb, 1.0)
-    let ix = cx + rim
-    let iy = cy + rim
-    let id = d - rim * 2.0
-    q += w.push_solid_quad(mut data, ix, iy, id, id, 0.10, 0.08, 0.09, 1.0)
-    let fh = floorf(id * clampf(fill, 0.05, 0.96))
-    let fy = iy + (id - fh)
-    q += w.push_solid_quad(mut data, ix + 1.0, fy, id - 2.0, fh - 1.0, lr, lg, lb, 0.95)
-    q += w.push_solid_quad(mut data, ix + 2.0, fy, id - 4.0, maxf(2.0, 3.0 * sc), minf(lr + 0.22, 1.0), minf(lg + 0.22, 1.0), minf(lb + 0.22, 1.0), 0.90)
-    q += w.push_solid_quad(mut data, ix + id * 0.16, iy + id * 0.12, id * 0.26, id * 0.12, 1.0, 0.96, 0.90, 0.36)
-    q
+    let (sx, sy) = project_screen(vp, p, wf, hf)
+    let tw = text_width(label.len(), scale)
+    let th = floorf(8.0 * scale + 0.5)
+    let tx = sx - tw * 0.5
+    let ty = sy - th * 0.5
+    if engraved {
+        emit_text_engraved(mut w, mut data, label, tx, ty, scale, r, g, b, 1.0)
+    } else {
+        emit_text(mut w, mut data, label, tx, ty, scale, r, g, b, 1.0)
+    }
 }
 
-priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
-    let hud = compute_hud_layout(s.width, s.height)
-    let sc = hud.scale
-    let wf = s.width.to_f32()
-    let hf = s.height.to_f32()
+priv fn State.emit_hud_overlay(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let wf = maxf(s.width.to_f32(), 1.0)
+    let hf = maxf(s.height.to_f32(), 1.0)
+    let sc = clampf(hf / 720.0, 0.75, 2.0)
     let start_off = w.data_len.to_u32()
     let q: u32 = 0
 
     let ts: f32 = if s.height >= 960 { 2.0 } else { 1.0 }
-    let ts_sm: f32 = if s.height >= 960 { 2.0 } else { 1.0 }
+    let ts_key: f32 = if s.height >= 960 { 1.5 } else { 1.0 }
+    let ts_plate: f32 = if s.height >= 960 { 1.5 } else { 1.0 }
     let line_h = floorf(11.0 * ts)
 
     let lx = floorf(14.0 * sc)
     let ly = floorf(12.0 * sc)
-    let lw = floorf(clampf(500.0 * sc, 340.0, wf - 28.0 * sc))
+    let pad_x = floorf(12.0 * sc)
+    let want_lw = text_width(54, ts) + pad_x * 2.0
+    let lw = floorf(clampf(want_lw, 380.0, wf - 28.0 * sc))
     let top_pad = floorf(10.0 * sc)
     let div_y = ly + top_pad + line_h * 3.0 + floorf(3.0 * sc)
     let metric_y = div_y + floorf(5.0 * sc)
-    let lh = floorf((metric_y - ly) + 8.0 * ts_sm + 10.0 * sc)
-    q += push_bevel_panel(mut w, mut data, lx, ly, lw, lh, maxf(2.0, 3.0 * sc), 0.12, 0.14, 0.17, 0.94, 0.34, 0.36, 0.40)
-    q += push_brass_corners(mut w, mut data, lx, ly, lw, lh, floorf(7.0 * sc))
+    let lh = floorf((metric_y - ly) + 8.0 * ts + 10.0 * sc)
+    q += push_bevel_panel(mut w, mut data, lx, ly, lw, lh, maxf(2.0, 3.0 * sc), 0.11, 0.13, 0.16, 0.94, 0.36, 0.38, 0.42)
+    q += push_brass_corners(mut w, mut data, lx, ly, lw, lh, floorf(8.0 * sc))
 
     for i in 0u64..LOG_LINES {
         let ln = s.log_lines[i]
@@ -1857,7 +2196,7 @@ priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f3
         q += emit_text_bytes(mut w, mut data, ln.buf, ln.len.to_u64(), lx + 12.0 * sc, ly + top_pad + i.to_f32() * line_h, ts, bright, gr, gb, 1.0)
     }
 
-    q += w.push_solid_quad(mut data, lx + 10.0 * sc, div_y, lw - 20.0 * sc, maxf(1.0, sc), 0.50, 0.40, 0.22, 0.75)
+    q += w.push_solid_quad(mut data, lx + 10.0 * sc, div_y, lw - 20.0 * sc, maxf(1.0, sc), 0.56, 0.44, 0.24, 0.78)
 
     let metric_buf = [0u8; 64]
     let ma: u64 = 0
@@ -1880,133 +2219,93 @@ priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f3
         let ht = s.tiles[ti]
         let hv = s.vis[ti]
         let hm = s.monster_at(s.hover_tile_x, s.hover_tile_y)
+        let hi = s.item_at(s.hover_tile_x, s.hover_tile_y)
         if hv == VIS_VISIBLE && hm >= 0 {
             let mk = s.monsters[hm.to_u64()].kind
             if mk == MON_BAT { ma = push_str_buf(mut metric_buf, ma, "BAT") }
             else if mk == MON_DRAGON { ma = push_str_buf(mut metric_buf, ma, "DRAGON") }
             else { ma = push_str_buf(mut metric_buf, ma, "HOBGOBLIN") }
+        } else if hi >= 0 {
+            ma = push_str_buf(mut metric_buf, ma, item_hover_label(s.items[hi.to_u64()].kind))
         } else if ht == TILE_DOOR { ma = push_str_buf(mut metric_buf, ma, "DOOR") }
-        else if ht == TILE_STAIRS { ma = push_str_buf(mut metric_buf, ma, "STAIRS") }
-        else if ht == TILE_WALL { ma = push_str_buf(mut metric_buf, ma, "WALL") }
+        else if ht == TILE_STAIRS { ma = push_str_buf(mut metric_buf, ma, "STAIRS DOWN") }
+        else if ht == TILE_WALL { ma = push_str_buf(mut metric_buf, ma, "STONE WALL") }
         else if ht == TILE_CORRIDOR { ma = push_str_buf(mut metric_buf, ma, "CORRIDOR") }
         else if hv == VIS_VISIBLE { ma = push_str_buf(mut metric_buf, ma, "LIT FLOOR") }
-        else { ma = push_str_buf(mut metric_buf, ma, "MEMORY") }
+        else { ma = push_str_buf(mut metric_buf, ma, "EXPLORED") }
+    } else if s.hover_socket >= 0 {
+        if s.hover_socket == 0 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: +1 SPIKED MACE") }
+        else if s.hover_socket == 1 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: CHAIN MAIL") }
+        else if s.hover_socket == 2 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: GOLD RING") }
+        else if s.hover_socket == 3 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: AMETHYST RING (CURSED)") }
+        else if s.hover_socket == 4 { ma = push_str_buf(mut metric_buf, ma, "CLICK: TOGGLE AMULET OF YENDOR") }
+        else if s.hover_socket == 10 { ma = push_str_buf(mut metric_buf, ma, "CLICK: CYCLE HP GLOBE") }
+        else if s.hover_socket == 11 { ma = push_str_buf(mut metric_buf, ma, "CLICK: CYCLE FOOD GLOBE") }
     } else {
-        ma = push_str_buf(mut metric_buf, ma, "P:57d POS(")
+        ma = push_str_buf(mut metric_buf, ma, "POS(")
         ma = push_u32_buf(mut metric_buf, ma, s.px.to_u32())
         ma = push_str_buf(mut metric_buf, ma, ",")
         ma = push_u32_buf(mut metric_buf, ma, s.py.to_u32())
-        ma = push_str_buf(mut metric_buf, ma, ")")
+        ma = push_str_buf(mut metric_buf, ma, ") AMULET:")
+        if s.has_amulet != 0 { ma = push_str_buf(mut metric_buf, ma, "ON") }
+        else { ma = push_str_buf(mut metric_buf, ma, "OFF") }
     }
-    q += emit_text_bytes(mut w, mut data, metric_buf, ma, lx + 12.0 * sc, metric_y, ts_sm, 0.92, 0.72, 0.36, 1.0)
+    q += emit_text_bytes(mut w, mut data, metric_buf, ma, lx + 12.0 * sc, metric_y, ts, 0.94, 0.74, 0.36, 1.0)
 
-    let bar_h = hf - hud.split_y
-    q += w.push_solid_quad(mut data, 0.0, hud.split_y - 4.0 * sc, wf, 4.0 * sc, 0.06, 0.07, 0.09, 0.95)
-    q += w.push_solid_quad(mut data, 0.0, hud.split_y, wf, bar_h, 0.16, 0.18, 0.21, 0.98)
-    q += w.push_solid_quad(mut data, 0.0, hud.split_y, wf, maxf(2.0, 3.0 * sc), 0.44, 0.36, 0.22, 1.0)
-    q += w.push_solid_quad(mut data, 0.0, hud.split_y + 4.0 * sc, wf, bar_h - 8.0 * sc, 0.13, 0.15, 0.18, 1.0)
+    let (l0a_x, l0a_y) = project_screen(s.hud_vp, vec3(HUD_LAMP0_X - 0.44, HUD_PLATE_Y, HUD_PLATE_Z - 0.19), wf, hf)
+    let (l0b_x, l0b_y) = project_screen(s.hud_vp, vec3(HUD_LAMP0_X + 0.44, HUD_PLATE_Y, HUD_PLATE_Z + 0.19), wf, hf)
+    let l0_hot = s.zoom_target > 0.5 || s.hover_btn == BTN_ZOOM
+    q += w.push_solid_quad(
+        mut data, l0a_x, l0a_y, maxf(1.0, l0b_x - l0a_x), maxf(1.0, l0b_y - l0a_y),
+        if l0_hot { 0.96 } else { 0.76 },
+        if l0_hot { 0.64 } else { 0.46 },
+        if l0_hot { 0.16 } else { 0.12 },
+        if l0_hot { 0.78 } else { 0.55 },
+    )
 
-    q += push_globe(mut w, mut data, hud.hp_globe, 0.85, 0.82, 0.14, 0.18, s.hover_socket == 10, sc)
-    let hp_plate = Rect { x: hud.hp_globe.x - 4.0 * sc, y: hud.hp_globe.y + hud.hp_globe.h + 4.0 * sc, w: hud.hp_globe.w + 8.0 * sc, h: 20.0 * sc }
-    q += push_bevel_panel(mut w, mut data, hp_plate.x, hp_plate.y, hp_plate.w, hp_plate.h, 2.0, 0.20, 0.16, 0.12, 1.0, 0.56, 0.44, 0.24)
-    let hp_tw = text_width(9, ts_sm)
-    q += emit_text(mut w, mut data, "HP 12(12)", hp_plate.x + maxf(3.0, (hp_plate.w - hp_tw) * 0.5), hp_plate.y + (hp_plate.h - 8.0 * ts_sm) * 0.5, ts_sm, 0.98, 0.82, 0.52, 1.0)
+    let (l1a_x, l1a_y) = project_screen(s.hud_vp, vec3(HUD_LAMP1_X - 0.44, HUD_PLATE_Y, HUD_PLATE_Z - 0.19), wf, hf)
+    let (l1b_x, l1b_y) = project_screen(s.hud_vp, vec3(HUD_LAMP1_X + 0.44, HUD_PLATE_Y, HUD_PLATE_Z + 0.19), wf, hf)
+    let l1_hot = s.wall_preset != 1 || s.hover_btn == BTN_WALL
+    q += w.push_solid_quad(
+        mut data, l1a_x, l1a_y, maxf(1.0, l1b_x - l1a_x), maxf(1.0, l1b_y - l1a_y),
+        if l1_hot { 0.96 } else { 0.76 },
+        if l1_hot { 0.64 } else { 0.46 },
+        if l1_hot { 0.16 } else { 0.12 },
+        if l1_hot { 0.78 } else { 0.55 },
+    )
 
-    q += push_globe(mut w, mut data, hud.food_globe, 0.72, 0.88, 0.56, 0.14, s.hover_socket == 11, sc)
-    let fd_plate = Rect { x: hud.food_globe.x - 4.0 * sc, y: hud.food_globe.y + hud.food_globe.h + 4.0 * sc, w: hud.food_globe.w + 8.0 * sc, h: 20.0 * sc }
-    q += push_bevel_panel(mut w, mut data, fd_plate.x, fd_plate.y, fd_plate.w, fd_plate.h, 2.0, 0.20, 0.16, 0.12, 1.0, 0.56, 0.44, 0.24)
-    let fd_tw = text_width(4, ts_sm)
-    q += emit_text(mut w, mut data, "FOOD", fd_plate.x + (fd_plate.w - fd_tw) * 0.5, fd_plate.y + (fd_plate.h - 8.0 * ts_sm) * 0.5, ts_sm, 0.96, 0.84, 0.56, 1.0)
+    let hp_label = if s.hp_stage == 0 { "HP 12(12)" } else if s.hp_stage == 1 { "HP 8(12)" } else { "HP 3(12)" }
+    let hp_r: f32 = if s.hp_stage == 2 { 1.0 } else { 0.98 }
+    let hp_g: f32 = if s.hp_stage == 2 { 0.28 } else { 0.88 }
+    let hp_b: f32 = if s.hp_stage == 2 { 0.24 } else { 0.62 }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_L_X, 0.27, 1.35), hp_label, ts_plate, hp_r, hp_g, hp_b, false)
 
-    for i in 0u64..4u64 {
-        let r = hud.eq_slots[i]
-        let hov = s.hover_socket == i.to_i32()
-        let is_cursed = i == 3
-        let br = if is_cursed { 0.72 } else if hov { 0.76 } else { 0.52 }
-        let bg = if is_cursed { 0.22 } else if hov { 0.62 } else { 0.42 }
-        let bb = if is_cursed { 0.22 } else if hov { 0.30 } else { 0.24 }
-        q += push_bevel_panel(mut w, mut data, r.x, r.y, r.w, r.h, maxf(2.0, 3.0 * sc), 0.09, 0.10, 0.13, 1.0, br, bg, bb)
-        let cx = r.x + r.w * 0.5
-        let cy = r.y + r.h * 0.36
-        let lbl_y = r.y + r.h - 8.0 * ts_sm - 6.0 * sc
-        if i == 0 {
-            q += w.push_solid_quad(mut data, cx - 2.0 * sc, cy - 8.0 * sc, 4.0 * sc, 18.0 * sc, 0.50, 0.34, 0.18, 1.0)
-            q += w.push_solid_quad(mut data, cx - 7.0 * sc, cy - 11.0 * sc, 14.0 * sc, 11.0 * sc, 0.76, 0.80, 0.86, 1.0)
-            q += emit_text(mut w, mut data, "MACE", r.x + (r.w - text_width(4, ts_sm)) * 0.5, lbl_y, ts_sm, 0.85, 0.82, 0.74, 1.0)
-        } else if i == 1 {
-            q += w.push_solid_quad(mut data, cx - 9.0 * sc, cy - 9.0 * sc, 18.0 * sc, 16.0 * sc, 0.62, 0.66, 0.72, 1.0)
-            q += w.push_solid_quad(mut data, cx - 6.0 * sc, cy - 6.0 * sc, 12.0 * sc, 3.0 * sc, 0.42, 0.45, 0.50, 1.0)
-            q += emit_text(mut w, mut data, "MAIL", r.x + (r.w - text_width(4, ts_sm)) * 0.5, lbl_y, ts_sm, 0.85, 0.82, 0.74, 1.0)
-        } else if i == 2 {
-            q += w.push_solid_quad(mut data, cx - 8.0 * sc, cy - 7.0 * sc, 16.0 * sc, 12.0 * sc, 0.94, 0.76, 0.22, 1.0)
-            q += w.push_solid_quad(mut data, cx - 4.0 * sc, cy - 4.0 * sc, 8.0 * sc, 6.0 * sc, 0.09, 0.10, 0.13, 1.0)
-            q += emit_text(mut w, mut data, "RING", r.x + (r.w - text_width(4, ts_sm)) * 0.5, lbl_y, ts_sm, 0.92, 0.80, 0.46, 1.0)
-        } else {
-            q += w.push_solid_quad(mut data, cx - 8.0 * sc, cy - 7.0 * sc, 16.0 * sc, 12.0 * sc, 0.76, 0.68, 0.74, 1.0)
-            q += w.push_solid_quad(mut data, cx - 4.0 * sc, cy - 9.0 * sc, 8.0 * sc, 7.0 * sc, 0.78, 0.28, 0.88, 1.0)
-            q += emit_text(mut w, mut data, "RING", r.x + (r.w - text_width(4, ts_sm)) * 0.5, lbl_y, ts_sm, 0.92, 0.52, 0.52, 1.0)
-        }
-    }
-
-    let am = hud.amulet_slot
-    let am_hov = s.hover_socket == 4
-    q += push_bevel_panel(mut w, mut data, am.x, am.y, am.w, am.h, maxf(3.0, 4.0 * sc), 0.13, 0.15, 0.19, 1.0, if am_hov { 0.72 } else { 0.46 }, if am_hov { 0.60 } else { 0.44 }, if am_hov { 0.34 } else { 0.36 })
-    let acx = am.x + am.w * 0.5
-    let acy = am.y + am.h * 0.46
-    q += w.push_solid_quad(mut data, acx - 5.0 * sc, acy - 12.0 * sc, 10.0 * sc, 9.0 * sc, 0.30, 0.34, 0.40, 1.0)
-    q += w.push_solid_quad(mut data, acx - 2.0 * sc, acy - 9.0 * sc, 4.0 * sc, 4.0 * sc, 0.13, 0.15, 0.19, 1.0)
-    q += w.push_solid_quad(mut data, acx - 8.0 * sc, acy - 1.0 * sc, 16.0 * sc, 3.0 * sc, 0.30, 0.34, 0.40, 1.0)
-    q += w.push_solid_quad(mut data, acx - 2.0 * sc, acy - 3.0 * sc, 4.0 * sc, 15.0 * sc, 0.30, 0.34, 0.40, 1.0)
+    let food_label = if s.food_stage == 0 { "FOOD" } else if s.food_stage == 1 { "HUNGRY" } else { "FAINT!" }
+    let fd_r: f32 = if s.food_stage == 2 { 1.0 } else { 0.98 }
+    let fd_g: f32 = if s.food_stage == 2 { 0.46 } else { 0.88 }
+    let fd_b: f32 = if s.food_stage == 2 { 0.20 } else { 0.62 }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_R_X, 0.27, 1.35), food_label, ts_plate, fd_r, fd_g, fd_b, false)
 
     for bi in 0u64..3u64 {
-        let br = hud.btns[bi]
-        let press = if s.btn_press[bi] > 0.0 { 2.0 * sc } else { 0.0 }
-        let hov = s.hover_btn == bi.to_i32()
-        let fr = if press > 0.0 { 0.46 } else if hov { 0.72 } else { 0.58 }
-        let fg = if press > 0.0 { 0.38 } else if hov { 0.58 } else { 0.47 }
-        let fb = if press > 0.0 { 0.22 } else if hov { 0.32 } else { 0.26 }
-        q += push_bevel_panel(mut w, mut data, br.x, br.y + press, br.w, br.h - press * 0.5, maxf(2.0, 2.5 * sc), fr, fg, fb, 1.0, 0.28, 0.22, 0.14)
+        let drop: f32 = if s.btn_press[bi] > 0.0 { 0.08 } else { 0.0 }
+        let kx = hud_key_x(bi)
+        let ky = 0.66 - drop
         let l1 = if bi == 0 { "[i]" } else if bi == 1 { "[D]" } else { "[?]" }
         let l2 = if bi == 0 { "PACK" } else if bi == 1 { "KNOWN" } else { "HELP" }
-        let line_gap = floorf(6.0 * sc)
-        let l1_y = br.y + press + (br.h - (16.0 * ts_sm + line_gap)) * 0.5
-        let l2_y = l1_y + 8.0 * ts_sm + line_gap
-        q += emit_text(mut w, mut data, l1, br.x + (br.w - text_width(3, ts_sm)) * 0.5, l1_y, ts_sm, 0.16, 0.12, 0.08, 1.0)
-        q += emit_text(mut w, mut data, l2, br.x + (br.w - text_width(l2.len(), ts_sm)) * 0.5, l2_y, ts_sm, 0.16, 0.12, 0.08, 1.0)
+        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z - 0.14), l1, ts_key, 0.14, 0.09, 0.05, true)
+        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z + 0.14), l2, ts_key, 0.14, 0.09, 0.05, true)
     }
 
-    let c_y = hud.btns[BTN_ZOOM.to_u64()].y
-    let c_h = hud.btns[BTN_ZOOM.to_u64()].h
-    let c_x0 = hud.eq_slots[0].x
-    let c_x1 = hud.amulet_slot.x + hud.amulet_slot.w
-    let c_total = c_x1 - c_x0
-    let c_gap = 6.0 * sc
-    let c_w = (c_total - c_gap * 4.0) / 5.0
-    for ci in 0u64..5u64 {
-        let cx = c_x0 + ci.to_f32() * (c_w + c_gap)
-        q += push_bevel_panel(mut w, mut data, cx, c_y, c_w, c_h, 2.0, 0.80, 0.74, 0.60, 1.0, 0.44, 0.36, 0.22)
-        let label = if ci == 0 { "LVL 1" } else if ci == 1 { "GOLD 518" } else if ci == 2 { "STR 16" } else if ci == 3 { "ARM 5" } else { "EXP 1/10" }
-        let tw = text_width(label.len(), ts_sm)
-        q += emit_text(mut w, mut data, label, cx + maxf(3.0, (c_w - tw) * 0.5), c_y + (c_h - 8.0 * ts_sm) * 0.5, ts_sm, 0.14, 0.11, 0.08, 1.0)
-    }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-4.24, HUD_PLATE_Y, HUD_PLATE_Z), "LVL 1", ts_plate, 0.14, 0.10, 0.06, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-2.78, HUD_PLATE_Y, HUD_PLATE_Z), "GOLD 518", ts_plate, 0.14, 0.10, 0.06, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-0.54, HUD_PLATE_Y, HUD_PLATE_Z), "STR 16", ts_plate, 0.14, 0.10, 0.06, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(0.78, HUD_PLATE_Y, HUD_PLATE_Z), "ARM 5", ts_plate, 0.14, 0.10, 0.06, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(2.04, HUD_PLATE_Y, HUD_PLATE_Z), "EXP 1/10", ts_plate, 0.14, 0.10, 0.06, true)
 
-    for ti in 3u64..5u64 {
-        let tr = hud.btns[ti]
-        let press = if s.btn_press[ti] > 0.0 { 2.0 * sc } else { 0.0 }
-        let hov = s.hover_btn == ti.to_i32()
-        let active = (ti == 3 && s.zoom_target > 0.5) || (ti == 4 && s.wall_preset != 1)
-        let rr = if active || hov { 0.88 } else { 0.72 }
-        let gg = if active || hov { 0.60 } else { 0.48 }
-        let bb = if active || hov { 0.22 } else { 0.18 }
-        q += push_bevel_panel(mut w, mut data, tr.x, tr.y + press, tr.w, tr.h - press * 0.5, 2.0, rr, gg, bb, 1.0, 0.34, 0.24, 0.12)
-        let lbl = if ti == 3 {
-            if s.zoom_target > 0.5 { "OVERVIEW" } else { "ZOOM" }
-        } else {
-            if s.wall_preset == 0 { "WALL 1.15" } else if s.wall_preset == 2 { "WALL 1.60" } else { "WALL 1.35" }
-        }
-        let tw = text_width(lbl.len(), ts_sm)
-        q += emit_text(mut w, mut data, lbl, tr.x + maxf(3.0, (tr.w - tw) * 0.5), tr.y + press + (tr.h - 8.0 * ts_sm) * 0.5, ts_sm, 0.16, 0.10, 0.05, 1.0)
-    }
+    let zoom_lbl = if s.zoom_target > 0.5 { "OVRVW" } else { "ZOOM" }
+    let wall_lbl = if s.wall_preset == 0 { "W 1.15" } else if s.wall_preset == 2 { "W 1.60" } else { "W 1.35" }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP0_X, HUD_PLATE_Y, HUD_PLATE_Z), zoom_lbl, ts_plate, 0.12, 0.07, 0.03, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP1_X, HUD_PLATE_Y, HUD_PLATE_Z), wall_lbl, ts_plate, 0.12, 0.07, 0.03, true)
 
     w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, start_off)
 }
@@ -2045,95 +2344,36 @@ pub fn State.step(
         s.dungeon_dirty = 0
     }
 
-    let hud = compute_hud_layout(s.width, s.height)
     let key_dir = vec3(-0.35, 0.85, 0.38).normalize()
-    w.emit_camera(mut cmd, mut data, s.view_proj, cam_pos, s.elapsed, key_dir, 0.24, hud.split_y, 0.004, 1.08)
+    let split_y = floorf(s.height.to_f32() * 0.75)
+    w.emit_camera(mut cmd, mut data, s.view_proj, cam_pos, s.elapsed, key_dir, 0.24, split_y, 0.004, 1.08)
 
     let light_off = w.data_len.to_u32()
     let light_count: u32 = 0
     let flicker = sinf(s.elapsed * 7.4) * 0.07 + sinf(s.elapsed * 13.1) * 0.04
     let in_dark = s.room_of[tile_idx(s.px, s.py)] >= 0 && s.rooms[s.room_of[tile_idx(s.px, s.py)].to_u64()].dark != 0
-    let lantern_rad: f32 = if in_dark { 3.8 } else { 6.2 }
-    if w.push_light(mut data, s.rodney_x, 1.15 + s.rodney_y, s.rodney_z, lantern_rad, 1.0, 0.76, 0.38, 1.85 + flicker) {
+    let lantern_rad: f32 = if in_dark { 3.8 } else { 6.4 }
+    if w.push_light(mut data, s.rodney_x, 1.15 + s.rodney_y, s.rodney_z, lantern_rad, 1.0, 0.76, 0.38, 1.90 + flicker) {
         light_count += 1
     }
     let torch_ly = clampf(wall_height_for_preset(s.wall_preset) * 0.88, 1.05, 1.45)
     for i in 0u32..s.torch_count {
         if light_count >= 16 { break }
         let tc = s.torches[i.to_u64()]
+        if !in_bounds(tc.wall_x, tc.wall_y) || s.tiles[tile_idx(tc.wall_x, tc.wall_y)] != TILE_WALL { continue }
         let r = s.rooms[tc.room.to_u64()]
         if s.vis[tile_idx(r.x + 1, r.y + 1)] != VIS_VISIBLE { continue }
         let fl = sinf(s.elapsed * 6.8 + i.to_f32() * 1.9) * 0.11
-        if w.push_light(mut data, tc.x, torch_ly, tc.z + 0.15, 7.5, 1.0, 0.66, 0.28, 1.55 + fl) {
+        if w.push_light(mut data, tc.x, torch_ly, tc.z + 0.20, 7.8, 1.0, 0.66, 0.28, 1.60 + fl) {
             light_count += 1
         }
     }
     w.emit_lights(mut cmd, light_count, light_off)
 
     w.emit_draw_mesh(mut cmd, mut data, MESH_DUNGEON, 0, mat4_identity(), 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0)
-
-    let rodney_bob = if s.anim_kind == ANIM_IDLE { sinf(s.elapsed * 3.2) * 0.015 } else { 0.0 }
-    let rodney_model = mat4_trs(vec3(s.rodney_x, s.rodney_y + rodney_bob, s.rodney_z), s.rodney_yaw, vec3(1.0, 1.0, 1.0))
-    w.emit_draw_mesh(mut cmd, mut data, MESH_RODNEY, 0, rodney_model, 1.0, 1.0, 1.0, 1.0, 0.03, 0.02, 0.0, -1.0)
-
-    let bat_off = w.data_len.to_u32()
-    let bat_n: u32 = 0
-    for i in 0u32..s.monster_count {
-        let m = s.monsters[i.to_u64()]
-        if m.alive == 0 || m.kind != MON_BAT { continue }
-        if s.vis[tile_idx(m.x, m.y)] != VIS_VISIBLE { continue }
-        let hover = sinf(s.elapsed * 6.0 + m.phase) * 0.09
-        if w.push_instance(mut data, m.x.to_f32(), hover, m.y.to_f32(), m.yaw + sinf(s.elapsed * 2.1 + m.phase) * 0.2, 1.0, 1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 0.0) {
-            bat_n += 1
-        }
-    }
-    w.emit_draw_instanced(mut cmd, MESH_BAT, bat_n, 0, bat_off)
-
-    let hob_off = w.data_len.to_u32()
-    let hob_n: u32 = 0
-    for i in 0u32..s.monster_count {
-        let m = s.monsters[i.to_u64()]
-        if m.alive == 0 || m.kind != MON_HOBGOBLIN { continue }
-        if s.vis[tile_idx(m.x, m.y)] != VIS_VISIBLE { continue }
-        let breathe = 1.0 + sinf(s.elapsed * 3.0 + m.phase) * 0.03
-        if w.push_instance(mut data, m.x.to_f32(), 0.0, m.y.to_f32(), m.yaw, 1.0, breathe, 1.0, -1.0, 1.0, 1.0, 1.0, 0.0) {
-            hob_n += 1
-        }
-    }
-    w.emit_draw_instanced(mut cmd, MESH_HOBGOBLIN, hob_n, 0, hob_off)
-
-    let drg_off = w.data_len.to_u32()
-    let drg_n: u32 = 0
-    for i in 0u32..s.monster_count {
-        let m = s.monsters[i.to_u64()]
-        if m.alive == 0 || m.kind != MON_DRAGON { continue }
-        if s.vis[tile_idx(m.x, m.y)] != VIS_VISIBLE { continue }
-        let breathe = 1.0 + sinf(s.elapsed * 2.4 + m.phase) * 0.035
-        if w.push_instance(mut data, m.x.to_f32(), 0.0, m.y.to_f32(), m.yaw, 1.0, breathe, 1.0, -1.0, 1.0, 1.0, 1.0, 0.0) {
-            drg_n += 1
-        }
-    }
-    w.emit_draw_instanced(mut cmd, MESH_DRAGON, drg_n, 0, drg_off)
-
-    for item_kind in 0u8..4u8 {
-        let mesh_id = MESH_GOLD + item_kind.to_u32()
-        let ioff = w.data_len.to_u32()
-        let icnt: u32 = 0
-        for i in 0u32..s.item_count {
-            let it = s.items[i.to_u64()]
-            if it.active == 0 || it.kind != item_kind { continue }
-            let v = s.vis[tile_idx(it.x, it.y)]
-            if v == VIS_UNEXPLORED { continue }
-            let is_vis = v == VIS_VISIBLE
-            let mat_ov = if is_vis { -1.0 } else { MAT_EXPLORED }
-            let tint = if is_vis { 1.0 } else { 0.55 }
-            let rot = if item_kind == ITEM_SCROLL { 0.4 } else { 0.0 }
-            if w.push_instance(mut data, it.x.to_f32(), 0.0, it.y.to_f32(), rot, 1.0, 1.0, 1.0, mat_ov, tint, tint, tint, 0.0) {
-                icnt += 1
-            }
-        }
-        w.emit_draw_instanced(mut cmd, mesh_id, icnt, 0, ioff)
-    }
+    s.emit_dungeon_props(mut w, mut cmd, mut data)
+    s.emit_floor_items(mut w, mut cmd, mut data)
+    s.emit_actors(mut w, mut cmd, mut data)
 
     if s.path_active != 0 && s.path_goal_x >= 0 && s.path_goal_y >= 0 {
         let g_pulse = 0.88 + sinf(s.elapsed * 8.0) * 0.14
@@ -2150,7 +2390,8 @@ pub fn State.step(
         }
     }
 
-    s.emit_hud(mut w, mut cmd, mut data)
+    s.emit_hud_3d(mut w, mut cmd, mut data)
+    s.emit_hud_overlay(mut w, mut cmd, mut data)
 
     if s.audio_count > 0 {
         let aoff = w.data_len.to_u32()

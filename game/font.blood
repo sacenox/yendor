@@ -209,6 +209,58 @@ pub fn emit_text(
     quads
 }
 
+pub fn emit_glyph_engraved(
+    mut w: CmdWriter,
+    mut data: [f32],
+    ch: u8,
+    x: f32,
+    y: f32,
+    scale: f32,
+    r: f32, g: f32, b: f32, a: f32,
+) -> u32 {
+    if ch <= 32 || ch > 126 { return 0 }
+    let idx = (ch - 32).to_u32()
+    let col = (idx % 16).to_f32()
+    let row = (idx / 16).to_f32()
+    let u0 = col * 8.0 / 128.0
+    let v0 = row * 8.0 / 64.0
+    let u1 = (col + 1.0) * 8.0 / 128.0
+    let v1 = (row + 1.0) * 8.0 / 64.0
+    let gx = floorf(x)
+    let gy = floorf(y)
+    let sz = floorf(8.0 * scale + 0.5)
+    let sh = maxf(1.0, floorf(scale))
+    let q: u32 = 0
+    if w.push_ui_quad(mut data, gx, gy + sh, sz, sz, u0, v0, u1, v1, 0.96, 0.88, 0.70, a * 0.32) {
+        q += 1
+    }
+    if w.push_ui_quad(mut data, gx, gy, sz, sz, u0, v0, u1, v1, r, g, b, a) {
+        q += 1
+    }
+    q
+}
+
+pub fn emit_text_engraved(
+    mut w: CmdWriter,
+    mut data: [f32],
+    s: str,
+    x: f32,
+    y: f32,
+    scale: f32,
+    r: f32, g: f32, b: f32, a: f32,
+) -> u32 {
+    let adv = floorf(8.0 * scale + 0.5)
+    let cx = x
+    let quads: u32 = 0
+    let n = s.len()
+    for i in 0u64..n {
+        let ch = s.byte(i)
+        quads += emit_glyph_engraved(mut w, mut data, ch, cx, y, scale, r, g, b, a)
+        cx += adv
+    }
+    quads
+}
+
 pub fn text_width(len: u64, scale: f32) -> f32 {
     len.to_f32() * floorf(8.0 * scale + 0.5)
 }
