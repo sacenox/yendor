@@ -1,0 +1,281 @@
+use baku;
+
+const LP_PELVIS: u32 = 1u32;
+const LP_TORSO: u32 = 2u32;
+const LP_HEAD: u32 = 3u32;
+const LP_HAT: u32 = 4u32;
+const LP_ARM_R: u32 = 5u32;
+const LP_ARM_L: u32 = 6u32;
+const LP_SACK: u32 = 7u32;
+const LP_LEG_R: u32 = 8u32;
+const LP_LEG_L: u32 = 9u32;
+
+struct LeprechaunMats {
+    pub obsidian: LookMat
+    pub basalt: LookMat
+    pub iron: LookMat
+    pub bone: LookMat
+    pub gold: LookMat
+    pub void_ink: LookMat
+    pub eye: LookMat
+}
+
+fn create_leprechaun_mats(s: baku.Scene) -> LeprechaunMats needs { baku.Baku } fails { baku.BaError } {
+    let obsidian = make_obsidian_mat(s, "LepObsidian")?
+    let basalt = make_basalt_mat(s, "LepBasalt")?
+    let iron = make_iron_mat(s, "LepIron")?
+    let bone = make_bone_mat(s, "LepBone")?
+    let gold = make_gold_mat(s, "LepGold")?
+    let void_ink = make_ink_void_mat(s, "LepVoid")?
+    let eye = make_crimson_eye_mat(s, "LepEye", 2.6)?
+    LeprechaunMats { obsidian, basalt, iron, bone, gold, void_ink, eye }
+}
+
+fn build_leprechaun_legs_cloak(s: baku.Scene, m: LeprechaunMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { LP_LEG_R } else { LP_LEG_L }
+        let hip: [f32; 3] = [sx * 0.095f32, 0.015, 0.245]
+        let knee: [f32; 3] = [sx * 0.145f32, -0.055, 0.148]
+        let ank: [f32; 3] = [sx * 0.125f32, 0.012, 0.046]
+        parts.push(build_oriented_tube(s, "LepThigh_${tag}", m.obsidian.mat, [hip, knee], [0.054, 0.044], [0.052, 0.042], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "LepShin_${tag}", m.basalt.mat, [knee, ank], [0.044, 0.036], [0.044, 0.036], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "LepBoot_${tag}", m.iron.mat, [[sx * 0.125f32, 0.055, 0.024], [sx * 0.132f32, -0.035, 0.028], [sx * 0.148f32, -0.125, 0.022], [sx * 0.158f32, -0.158, 0.056]], [0.044, 0.050, 0.034, 0.010], [0.026, 0.030, 0.022, 0.010], 5u64, true, true, reg, 0.0)?)
+        parts.push(build_simple_box(s, "LepBootBuckle_${tag}", m.gold.mat, 0.026, 0.014, 0.020, sx * 0.138f32, -0.082, 0.044, 0.18, 0.0, sx * 0.12f32, reg)?)
+    }
+
+    parts.push(build_oriented_tube(s, "LepPelvis", m.obsidian.mat, [[0.0, 0.018, 0.215], [0.0, 0.005, 0.285], [0.0, -0.012, 0.345]], [0.115, 0.128, 0.112], [0.085, 0.095, 0.088], 6u64, true, true, LP_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "LepTorso", m.obsidian.mat, [[0.0, -0.008, 0.315], [0.0, -0.035, 0.395], [0.0, -0.058, 0.455]], [0.118, 0.136, 0.105], [0.092, 0.102, 0.086], 6u64, true, true, LP_TORSO, 0.0)?)
+
+    let outer: Vec<Vec<[f32; 3]>> = [
+        [[-0.165, -0.025, 0.455], [-0.080, 0.035, 0.488], [0.080, 0.035, 0.488], [0.165, -0.025, 0.455]],
+        [[-0.215, 0.065, 0.315], [-0.095, 0.135, 0.340], [0.095, 0.135, 0.340], [0.215, 0.065, 0.315]],
+        [[-0.185, 0.165, 0.105], [-0.075, 0.215, 0.085], [0.075, 0.215, 0.085], [0.185, 0.165, 0.105]],
+    ]
+    let inner: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..4u64 {
+            let p = outer[r][c]
+            irow.push([p[0] * 0.90, p[1] - 0.028, p[2] - 0.008])
+        }
+        inner.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "LepCloakBack", m.obsidian.mat, outer, inner, LP_TORSO, 0.0)?)
+    parts.push(build_blade_strip(s, "LepLapelR", m.basalt.mat, [-0.115, -0.052, 0.468], [-0.195, -0.108, 0.315], 0.076, 0.014, LP_TORSO)?)
+    parts.push(build_blade_strip(s, "LepLapelL", m.basalt.mat, [0.115, -0.052, 0.468], [0.195, -0.108, 0.315], 0.076, 0.014, LP_TORSO)?)
+    parts.push(build_simple_box(s, "LepCloakClasp", m.gold.mat, 0.044, 0.024, 0.036, 0.0, -0.125, 0.412, 0.25, 0.0, 0.0, LP_TORSO)?)
+}
+
+fn build_leprechaun_head_hat(s: baku.Scene, m: LeprechaunMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let hd_pts: Vec<[f32; 3]> = [
+        [0.0, -0.072, 0.425],
+        [0.0, -0.105, 0.480],
+        [0.0, -0.095, 0.535],
+    ]
+    parts.push(build_oriented_tube(s, "LepHead", m.void_ink.mat, hd_pts, [0.068, 0.082, 0.074], [0.074, 0.088, 0.078], 6u64, true, true, LP_HEAD, 0.0)?)
+    parts.push(build_spike(s, "LepChin", m.basalt.mat, [0.0, -0.138, 0.436], [0.0, -0.202, 0.416], 0.036, 0.024, 5u64, LP_HEAD)?)
+    parts.push(build_spike(s, "LepNose", m.basalt.mat, [0.0, -0.172, 0.482], [0.0, -0.228, 0.466], 0.016, 0.014, 4u64, LP_HEAD)?)
+
+    let tx: [f32; 5] = [-0.052, -0.026, 0.0, 0.026, 0.052]
+    let ty: [f32; 5] = [-0.162, -0.178, -0.184, -0.178, -0.162]
+    for i in 0u64..5u64 {
+        parts.push(build_spike(s, "LepGrinTooth_${i}", m.bone.mat, [tx[i], ty[i], 0.464], [tx[i], ty[i] - 0.014, 0.432], 0.013, 0.009, 4u64, LP_HEAD)?)
+    }
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_blade_strip(s, "LepEar_${tag}", m.basalt.mat, [sx * 0.074f32, -0.078, 0.484], [sx * 0.185f32, -0.024, 0.516], 0.030, 0.011, LP_HEAD)?)
+        parts.push(build_simple_box(s, "LepEye_${tag}", m.eye.mat, 0.032, 0.022, 0.018, sx * 0.038f32, -0.178, 0.498, 0.04, sx * 0.28f32, -sx * 0.22f32, LP_HEAD)?)
+    }
+
+    let tau = 6.2831853f32
+    let tilt_rx = -0.14f32
+    let tilt_ry = -0.22f32
+    let hat_c: [f32; 3] = [0.008, -0.088, 0.542]
+
+    let brim_rings: Vec<Vec<[f32; 3]>> = []
+    let br_r: [f32; 3] = [0.086, 0.225, 0.238]
+    let br_z: [f32; 3] = [0.000, -0.012, 0.010]
+    for r in 0u64..3u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..8u64 {
+            let a = tau * k.to_f32() / 8.0f32
+            let warp = 0.016 * std.f32.cos(a * 2.0f32)
+            let lp: [f32; 3] = [std.f32.cos(a) * br_r[r], std.f32.sin(a) * br_r[r] * 0.94, br_z[r] + warp]
+            let rp = rot_xyz_pt(lp, tilt_rx, tilt_ry, 0.0)
+            ring.push([hat_c[0] + rp[0], hat_c[1] + rp[1], hat_c[2] + rp[2]])
+        }
+        brim_rings.push(ring)
+    }
+    parts.push(build_loft(s, "LepHatBrim", m.obsidian.mat, brim_rings, true, true, LP_HAT, 0.0)?)
+
+    let cr_rings: Vec<Vec<[f32; 3]>> = []
+    let cr_r: [f32; 4] = [0.090, 0.104, 0.126, 0.092]
+    let cr_z: [f32; 4] = [0.002, 0.056, 0.128, 0.162]
+    let cr_ox: [f32; 4] = [0.0, 0.008, 0.022, 0.032]
+    let cr_oy: [f32; 4] = [0.0, 0.008, 0.018, 0.024]
+    for r in 0u64..4u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..8u64 {
+            let a = tau * k.to_f32() / 8.0f32
+            let lp: [f32; 3] = [cr_ox[r] + std.f32.cos(a) * cr_r[r], cr_oy[r] + std.f32.sin(a) * cr_r[r] * 0.94, cr_z[r]]
+            let rp = rot_xyz_pt(lp, tilt_rx, tilt_ry, 0.0)
+            ring.push([hat_c[0] + rp[0], hat_c[1] + rp[1], hat_c[2] + rp[2]])
+        }
+        cr_rings.push(ring)
+    }
+    parts.push(build_loft(s, "LepHatCrown", m.obsidian.mat, cr_rings, true, true, LP_HAT, 0.0)?)
+
+    let band_rings: Vec<Vec<[f32; 3]>> = []
+    let bd_z: [f32; 2] = [0.012, 0.044]
+    for r in 0u64..2u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..8u64 {
+            let a = tau * k.to_f32() / 8.0f32
+            let lp: [f32; 3] = [0.003 + std.f32.cos(a) * 0.104, 0.004 + std.f32.sin(a) * 0.098, bd_z[r]]
+            let rp = rot_xyz_pt(lp, tilt_rx, tilt_ry, 0.0)
+            ring.push([hat_c[0] + rp[0], hat_c[1] + rp[1], hat_c[2] + rp[2]])
+        }
+        band_rings.push(ring)
+    }
+    parts.push(build_loft(s, "LepHatBand", m.iron.mat, band_rings, true, true, LP_HAT, 0.0)?)
+
+    let bkl_p = rot_xyz_pt([0.0, -0.108, 0.030], tilt_rx, tilt_ry, 0.0)
+    parts.push(build_simple_box(s, "LepHatBuckle", m.gold.mat, 0.056, 0.022, 0.046, hat_c[0] + bkl_p[0], hat_c[1] + bkl_p[1], hat_c[2] + bkl_p[2], tilt_rx, tilt_ry, 0.0, LP_HAT)?)
+}
+
+fn build_leprechaun_arms_sack(s: baku.Scene, m: LeprechaunMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.145, -0.030, 0.425]
+    let r_elb: [f32; 3] = [-0.195, -0.112, 0.340]
+    let r_hd: [f32; 3] = [-0.048, -0.195, 0.318]
+    parts.push(build_oriented_tube(s, "LepArmR", m.obsidian.mat, [r_sh, r_elb], [0.044, 0.036], [0.042, 0.034], 5u64, true, true, LP_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "LepForeR", m.basalt.mat, [r_elb, r_hd], [0.036, 0.028], [0.034, 0.026], 5u64, true, true, LP_ARM_R, 0.0)?)
+    parts.push(build_spike(s, "LepClawR1", m.bone.mat, r_hd, [-0.002, -0.232, 0.322], 0.011, 0.009, 4u64, LP_ARM_R)?)
+    parts.push(build_spike(s, "LepClawR2", m.bone.mat, r_hd, [-0.014, -0.232, 0.298], 0.010, 0.008, 4u64, LP_ARM_R)?)
+
+    let l_sh: [f32; 3] = [0.145, -0.030, 0.425]
+    let l_elb: [f32; 3] = [0.215, -0.098, 0.322]
+    let l_hd: [f32; 3] = [0.175, -0.192, 0.258]
+    parts.push(build_oriented_tube(s, "LepArmL", m.obsidian.mat, [l_sh, l_elb], [0.044, 0.036], [0.042, 0.034], 5u64, true, true, LP_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "LepForeL", m.basalt.mat, [l_elb, l_hd], [0.036, 0.028], [0.034, 0.026], 5u64, true, true, LP_ARM_L, 0.0)?)
+    parts.push(build_spike(s, "LepClawL1", m.bone.mat, l_hd, [0.138, -0.238, 0.248], 0.011, 0.009, 4u64, LP_ARM_L)?)
+    parts.push(build_spike(s, "LepClawL2", m.bone.mat, l_hd, [0.145, -0.236, 0.226], 0.010, 0.008, 4u64, LP_ARM_L)?)
+
+    let sack_pts: Vec<[f32; 3]> = [
+        [0.070, -0.185, 0.118],
+        [0.072, -0.198, 0.195],
+        [0.066, -0.192, 0.272],
+        [0.056, -0.182, 0.322],
+        [0.050, -0.178, 0.362],
+    ]
+    parts.push(build_oriented_tube(s, "LepCoinSack", m.basalt.mat, sack_pts, [0.072, 0.118, 0.104, 0.056, 0.082], [0.064, 0.104, 0.092, 0.052, 0.074], 8u64, true, true, LP_SACK, 0.0)?)
+    parts.push(build_oriented_tube(s, "LepSackGoldTie", m.gold.mat, [[0.058, -0.184, 0.308], [0.054, -0.180, 0.336]], [0.066, 0.062], [0.062, 0.058], 8u64, true, true, LP_SACK, 0.0)?)
+
+    parts.push(build_disc(s, "LepSigilPlate", m.gold.mat, [0.072, -0.296, 0.212], [0.08, -0.99, 0.10], 0.062, 0.016, 8u64, LP_SACK)?)
+    parts.push(build_simple_box(s, "LepSigilBarV", m.obsidian.mat, 0.016, 0.014, 0.074, 0.072, -0.306, 0.212, 0.0, 0.0, 0.0, LP_SACK)?)
+    parts.push(build_simple_box(s, "LepSigilBarH", m.obsidian.mat, 0.074, 0.014, 0.016, 0.072, -0.306, 0.212, 0.0, 0.0, 0.0, LP_SACK)?)
+
+    parts.push(build_disc(s, "LepCoinTopA", m.gold.mat, [0.048, -0.195, 0.366], [0.15, -0.40, 0.90], 0.036, 0.012, 6u64, LP_SACK)?)
+    parts.push(build_disc(s, "LepCoinTopB", m.gold.mat, [0.092, -0.182, 0.358], [0.55, -0.30, 0.78], 0.034, 0.012, 6u64, LP_SACK)?)
+    parts.push(build_disc(s, "LepCoinTopC", m.gold.mat, [0.010, -0.192, 0.356], [-0.45, -0.45, 0.76], 0.032, 0.012, 6u64, LP_SACK)?)
+    parts.push(build_disc(s, "LepCoinTopD", m.gold.mat, [0.066, -0.228, 0.346], [0.05, -0.82, 0.56], 0.032, 0.012, 6u64, LP_SACK)?)
+    parts.push(build_disc(s, "LepCoinTopE", m.gold.mat, [0.060, -0.160, 0.376], [0.0, 0.25, 0.96], 0.030, 0.012, 6u64, LP_SACK)?)
+}
+
+pub fn build_leprechaun_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_leprechaun_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_leprechaun_legs_cloak(s, m, mut parts)?
+    build_leprechaun_head_hat(s, m, mut parts)?
+    build_leprechaun_arms_sack(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.obsidian, m.basalt, m.iron, m.bone, m.gold, m.void_ink, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_leprechaun(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_leprechaun_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "leprechaun", true)?
+}
+
+pub fn leprechaun_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.255, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.340, 0.025] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.455, 0.088] },
+        JointDef { name: "hat", parent: 3, head: [0.008, 0.542, 0.088] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.145, 0.425, 0.030] },
+        JointDef { name: "arm_l", parent: 2, head: [0.145, 0.425, 0.030] },
+        JointDef { name: "sack", parent: 2, head: [0.070, 0.235, 0.192] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.095, 0.245, -0.015] },
+        JointDef { name: "leg_l", parent: 1, head: [0.095, 0.245, -0.015] },
+    ]
+}
+
+pub fn leprechaun_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == LP_HAT { return make_w1(4u32) }
+    if reg == LP_HEAD { return make_w1(3u32) }
+    if reg == LP_ARM_R { return make_w1(5u32) }
+    if reg == LP_ARM_L { return make_w1(6u32) }
+    if reg == LP_SACK { return make_w1(7u32) }
+    if reg == LP_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.12, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == LP_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.12, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == LP_TORSO {
+        let wp = (1.0 - smoothstep(0.28, 0.36, py)) * 0.45
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_leprechaun_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_crouch = smoothstep(0.0, 0.30, t_norm) * (1.0 - smoothstep(0.32, 0.46, t_norm))
+        let w_snatch = smoothstep(0.32, 0.52, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = -0.022 * w_crouch + 0.028 * w_snatch
+        let dz = -0.026 * w_crouch + 0.072 * w_snatch
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(0.14 * w_crouch - 0.10 * w_snatch, -0.18 * w_crouch + 0.24 * w_snatch, 0.0),
+            quat_euler_yxz(0.16 * w_crouch + 0.14 * w_snatch, -0.22 * w_crouch + 0.30 * w_snatch, 0.0),
+            quat_euler_yxz(-0.14 * w_crouch - 0.22 * w_snatch, 0.16 * w_crouch - 0.22 * w_snatch, 0.08 * w_snatch),
+            quat_euler_yxz(-0.10 * w_crouch - 0.06 * w_snatch, 0.0, -0.14 * w_snatch),
+            quat_euler_yxz(-0.36 * w_crouch - 0.55 * w_snatch, 0.35 * w_snatch, 0.22 * w_snatch),
+            quat_euler_yxz(0.12 * w_crouch + 0.22 * w_snatch, -0.18 * w_snatch, -0.12 * w_crouch),
+            quat_euler_yxz(0.16 * w_crouch - 0.26 * w_snatch, 0.12 * w_snatch, -0.16 * w_snatch),
+            quat_euler_yxz(-0.10 * w_crouch + 0.08 * w_snatch, 0.0, 0.0),
+            quat_euler_yxz(-0.10 * w_crouch + 0.08 * w_snatch, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.05 * s2, 0.08 * s1, 0.03 * c1),
+        quat_euler_yxz(-0.04 * s2, -0.06 * s1, -0.03 * c1),
+        quat_euler_yxz(0.05 * c1, 0.16 * s1, 0.06 * c1),
+        quat_euler_yxz(-0.04 * s2, 0.0, 0.08 * s1),
+        quat_euler_yxz(0.06 * s2, 0.04 * s1, 0.04 * c1),
+        quat_euler_yxz(-0.06 * s2, -0.04 * s1, -0.04 * c1),
+        quat_euler_yxz(0.06 * s2, 0.0, 0.05 * s1),
+        quat_euler_yxz(-0.04 * s2, 0.0, 0.0),
+        quat_euler_yxz(-0.04 * s2, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.012 * s2, 0.0], rots }
+}

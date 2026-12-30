@@ -1,0 +1,35 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let name = baku.arg_str("name", "rattlesnake")
+    if task == "warm" {
+        let _ = name.len()
+    } else if task == "bake" {
+        if name == "rattlesnake" {
+            bake_rattlesnake(s)?
+        } else if name == "orc" {
+            bake_orc(s)?
+        } else if name == "zombie" {
+            bake_zombie(s)?
+        } else if name == "leprechaun" {
+            bake_leprechaun(s)?
+        } else if name == "centaur" {
+            bake_centaur(s)?
+        } else if name == "quagga" {
+            bake_quagga(s)?
+        }
+    } else if task == "export_static" {
+        export_static_monster_glb(s, name, monster_has_emit(name))?
+    } else if task == "rig" {
+        assemble_monster_glb(s, name)?
+    } else if task == "rigs_json" {
+        write_all_rigs_json(s)?
+    } else if task == "qa" {
+        check_monster_glb(s, name)?
+    } else if task == "hero" {
+        render_mid_cycles_hero(s)?
+    } else if task == "game" {
+        render_mid_game_glb(s)?
+    }
+}

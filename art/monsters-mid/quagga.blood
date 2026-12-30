@@ -1,0 +1,246 @@
+use baku;
+
+const QG_BODY: u32 = 1u32;
+const QG_NECK: u32 = 2u32;
+const QG_HEAD: u32 = 3u32;
+const QG_JAW: u32 = 4u32;
+const QG_LEG_FR: u32 = 5u32;
+const QG_LEG_FL: u32 = 6u32;
+const QG_LEG_BR: u32 = 7u32;
+const QG_LEG_BL: u32 = 8u32;
+const QG_TAIL: u32 = 9u32;
+
+struct QuaggaMats {
+    pub obsidian: LookMat
+    pub basalt: LookMat
+    pub bone: LookMat
+    pub maw_blood: LookMat
+    pub eye: LookMat
+}
+
+fn create_quagga_mats(s: baku.Scene) -> QuaggaMats needs { baku.Baku } fails { baku.BaError } {
+    let obsidian = make_obsidian_mat(s, "QuaggaObsidian")?
+    let basalt = make_basalt_mat(s, "QuaggaBasalt")?
+    let bone = make_bone_mat(s, "QuaggaBone")?
+    let maw_blood = make_crimson_gloss_mat(s, "QuaggaMawBlood", 0.55)?
+    let eye = make_crimson_eye_mat(s, "QuaggaEye", 2.5)?
+    QuaggaMats { obsidian, basalt, bone, maw_blood, eye }
+}
+
+fn build_quagga_body_stripes(s: baku.Scene, m: QuaggaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let b_pts: Vec<[f32; 3]> = [
+        [0.0, 0.305, 0.455],
+        [0.0, 0.185, 0.478],
+        [0.0, 0.035, 0.420],
+        [0.0, -0.125, 0.388],
+        [0.0, -0.235, 0.382],
+    ]
+    let b_rx: Vec<f32> = [0.092, 0.132, 0.104, 0.136, 0.095]
+    let b_ry: Vec<f32> = [0.088, 0.118, 0.098, 0.122, 0.088]
+    parts.push(build_oriented_tube(s, "QuaggaBody", m.obsidian.mat, b_pts, b_rx, b_ry, 8u64, true, true, QG_BODY, 0.0)?)
+
+    let sy: [f32; 5] = [-0.185, -0.105, -0.025, 0.065, 0.155]
+    let sz: [f32; 5] = [0.392, 0.398, 0.415, 0.442, 0.468]
+    let sw: [f32; 5] = [0.124, 0.134, 0.114, 0.120, 0.132]
+    let sh: [f32; 5] = [0.108, 0.114, 0.098, 0.104, 0.110]
+    for i in 0u64..5u64 {
+        for si in 0u64..2u64 {
+            let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+            let tag = if si == 0u64 { "R" } else { "L" }
+            let p0: [f32; 3] = [sx * 0.018f32, sy[i] - 0.012, sz[i] + sh[i]]
+            let p1: [f32; 3] = [sx * (sw[i] * 0.78), sy[i] - 0.002, sz[i] + sh[i] * 0.65]
+            let p2: [f32; 3] = [sx * sw[i], sy[i] + 0.010, sz[i] + 0.006]
+            let p3: [f32; 3] = [sx * (sw[i] * 0.78), sy[i] + 0.022, sz[i] - sh[i] * 0.62]
+            parts.push(build_oriented_tube(s, "QuaggaStripe_${tag}_${i}", m.bone.mat, [p0, p1, p2, p3], [0.014, 0.017, 0.016, 0.011], [0.011, 0.013, 0.012, 0.008], 4u64, true, true, QG_BODY, 0.0)?)
+        }
+    }
+
+    let tail_pts: Vec<[f32; 3]> = [
+        [0.0, 0.295, 0.465],
+        [0.0, 0.375, 0.515],
+        [0.0, 0.445, 0.455],
+        [0.0, 0.478, 0.360],
+    ]
+    parts.push(build_oriented_tube(s, "QuaggaTail", m.obsidian.mat, tail_pts, [0.032, 0.026, 0.022, 0.010], [0.028, 0.024, 0.020, 0.010], 5u64, true, true, QG_TAIL, 0.0)?)
+    parts.push(build_spike(s, "QuaggaTailTuft", m.bone.mat, [0.0, 0.455, 0.428], [0.0, 0.492, 0.320], 0.022, 0.018, 4u64, QG_TAIL)?)
+}
+
+fn build_quagga_legs(s: baku.Scene, m: QuaggaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg_f = if si == 0u64 { QG_LEG_FR } else { QG_LEG_FL }
+        let reg_b = if si == 0u64 { QG_LEG_BR } else { QG_LEG_BL }
+
+        let f_sh: [f32; 3] = [sx * 0.102f32, -0.178, 0.355]
+        let f_elb: [f32; 3] = [sx * 0.128f32, -0.125, 0.195]
+        let f_paw: [f32; 3] = [sx * 0.132f32, -0.258, 0.044]
+        parts.push(build_oriented_tube(s, "QuaggaLegF_U_${tag}", m.obsidian.mat, [f_sh, f_elb], [0.058, 0.044], [0.068, 0.048], 6u64, true, true, reg_f, 0.0)?)
+        parts.push(build_oriented_tube(s, "QuaggaLegF_L_${tag}", m.basalt.mat, [f_elb, f_paw], [0.042, 0.034], [0.044, 0.036], 6u64, true, true, reg_f, 0.0)?)
+        parts.push(build_oriented_tube(s, "QuaggaPawF_${tag}", m.obsidian.mat, [[sx * 0.132f32, -0.228, 0.028], [sx * 0.136f32, -0.305, 0.024]], [0.044, 0.038], [0.028, 0.024], 5u64, true, true, reg_f, 0.0)?)
+        parts.push(build_spike(s, "QuaggaClawFA_${tag}", m.bone.mat, [sx * 0.120f32, -0.298, 0.024], [sx * 0.118f32, -0.352, 0.008], 0.011, 0.010, 4u64, reg_f)?)
+        parts.push(build_spike(s, "QuaggaClawFB_${tag}", m.bone.mat, [sx * 0.152f32, -0.298, 0.024], [sx * 0.156f32, -0.350, 0.008], 0.011, 0.010, 4u64, reg_f)?)
+
+        let b_hip: [f32; 3] = [sx * 0.108f32, 0.205, 0.425]
+        let b_hock: [f32; 3] = [sx * 0.136f32, 0.305, 0.225]
+        let b_paw: [f32; 3] = [sx * 0.136f32, 0.215, 0.044]
+        parts.push(build_oriented_tube(s, "QuaggaLegB_U_${tag}", m.obsidian.mat, [b_hip, b_hock], [0.066, 0.046], [0.080, 0.050], 6u64, true, true, reg_b, 0.0)?)
+        parts.push(build_oriented_tube(s, "QuaggaLegB_L_${tag}", m.basalt.mat, [b_hock, b_paw], [0.040, 0.034], [0.044, 0.036], 6u64, true, true, reg_b, 0.0)?)
+        parts.push(build_oriented_tube(s, "QuaggaPawB_${tag}", m.obsidian.mat, [[sx * 0.136f32, 0.245, 0.028], [sx * 0.140f32, 0.168, 0.024]], [0.044, 0.038], [0.028, 0.024], 5u64, true, true, reg_b, 0.0)?)
+        parts.push(build_spike(s, "QuaggaClawBA_${tag}", m.bone.mat, [sx * 0.126f32, 0.172, 0.024], [sx * 0.124f32, 0.125, 0.008], 0.010, 0.009, 4u64, reg_b)?)
+        parts.push(build_spike(s, "QuaggaClawBB_${tag}", m.bone.mat, [sx * 0.154f32, 0.172, 0.024], [sx * 0.158f32, 0.125, 0.008], 0.010, 0.009, 4u64, reg_b)?)
+    }
+}
+
+fn build_quagga_neck_head(s: baku.Scene, m: QuaggaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let nk_pts: Vec<[f32; 3]> = [
+        [0.0, -0.205, 0.415],
+        [0.0, -0.265, 0.505],
+        [0.0, -0.305, 0.585],
+    ]
+    parts.push(build_oriented_tube(s, "QuaggaNeck", m.obsidian.mat, nk_pts, [0.088, 0.078, 0.068], [0.094, 0.084, 0.072], 6u64, true, true, QG_NECK, 0.0)?)
+
+    let my: [f32; 5] = [-0.265, -0.228, -0.185, -0.135, -0.075]
+    let mz: [f32; 5] = [0.648, 0.605, 0.555, 0.515, 0.495]
+    let mh: [f32; 5] = [0.088, 0.094, 0.082, 0.068, 0.052]
+    for i in 0u64..5u64 {
+        let reg_m = if i < 3u64 { QG_NECK } else { QG_BODY }
+        let mat_m = if (i & 1u64) == 0u64 { m.obsidian.mat } else { m.bone.mat }
+        parts.push(build_blade_strip(s, "QuaggaMane_${i}", mat_m, [0.0, my[i], mz[i]], [0.0, my[i] + 0.068, mz[i] + mh[i]], 0.036, 0.014, reg_m)?)
+    }
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_oriented_tube(s, "QuaggaNeckStripe_${tag}", m.bone.mat, [[sx * 0.022f32, -0.235, 0.562], [sx * 0.074f32, -0.255, 0.492], [sx * 0.052f32, -0.232, 0.432]], [0.014, 0.016, 0.012], [0.011, 0.013, 0.009], 4u64, true, true, QG_NECK, 0.0)?)
+    }
+
+    let sk_pts: Vec<[f32; 3]> = [
+        [0.0, -0.285, 0.598],
+        [0.0, -0.365, 0.606],
+        [0.0, -0.455, 0.580],
+        [0.0, -0.505, 0.558],
+    ]
+    parts.push(build_oriented_tube(s, "QuaggaSkull", m.obsidian.mat, sk_pts, [0.074, 0.078, 0.056, 0.036], [0.052, 0.054, 0.040, 0.024], 6u64, true, true, QG_HEAD, 0.0)?)
+
+    let jaw_pts: Vec<[f32; 3]> = [
+        [0.0, -0.315, 0.535],
+        [0.0, -0.405, 0.488],
+        [0.0, -0.478, 0.468],
+    ]
+    parts.push(build_oriented_tube(s, "QuaggaJaw", m.obsidian.mat, jaw_pts, [0.056, 0.046, 0.028], [0.024, 0.020, 0.014], 6u64, true, true, QG_JAW, 0.0)?)
+    parts.push(build_simple_box(s, "QuaggaMawGlow", m.maw_blood.mat, 0.056, 0.088, 0.028, 0.0, -0.392, 0.532, 0.24, 0.0, 0.0, QG_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_blade_strip(s, "QuaggaEar_${tag}", m.obsidian.mat, [sx * 0.052f32, -0.305, 0.642], [sx * 0.095f32, -0.225, 0.762], 0.034, 0.012, QG_HEAD)?)
+        parts.push(build_simple_box(s, "QuaggaBrow_${tag}", m.basalt.mat, 0.032, 0.078, 0.020, sx * 0.056f32, -0.378, 0.635, 0.16, sx * 0.30f32, -sx * 0.22f32, QG_HEAD)?)
+        parts.push(build_simple_box(s, "QuaggaEye_${tag}", m.eye.mat, 0.024, 0.032, 0.018, sx * 0.058f32, -0.392, 0.614, 0.08, sx * 0.22f32, -sx * 0.24f32, QG_HEAD)?)
+        parts.push(build_spike(s, "QuaggaFangUp_${tag}", m.bone.mat, [sx * 0.032f32, -0.468, 0.556], [sx * 0.030f32, -0.478, 0.494], 0.012, 0.010, 4u64, QG_HEAD)?)
+        parts.push(build_spike(s, "QuaggaFangBack_${tag}", m.bone.mat, [sx * 0.042f32, -0.422, 0.562], [sx * 0.040f32, -0.428, 0.520], 0.010, 0.009, 4u64, QG_HEAD)?)
+        parts.push(build_spike(s, "QuaggaFangLow_${tag}", m.bone.mat, [sx * 0.026f32, -0.456, 0.478], [sx * 0.025f32, -0.466, 0.522], 0.010, 0.009, 4u64, QG_JAW)?)
+    }
+}
+
+pub fn build_quagga_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_quagga_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_quagga_body_stripes(s, m, mut parts)?
+    build_quagga_legs(s, m, mut parts)?
+    build_quagga_neck_head(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.obsidian, m.basalt, m.bone, m.maw_blood, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_quagga(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_quagga_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "quagga", true)?
+}
+
+pub fn quagga_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.410, 0.000] },
+        JointDef { name: "neck", parent: 1, head: [0.000, 0.415, 0.205] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.598, 0.285] },
+        JointDef { name: "jaw", parent: 3, head: [0.000, 0.535, 0.315] },
+        JointDef { name: "leg_fr", parent: 1, head: [-0.102, 0.355, 0.178] },
+        JointDef { name: "leg_fl", parent: 1, head: [0.102, 0.355, 0.178] },
+        JointDef { name: "leg_br", parent: 1, head: [-0.108, 0.425, -0.205] },
+        JointDef { name: "leg_bl", parent: 1, head: [0.108, 0.425, -0.205] },
+        JointDef { name: "tail", parent: 1, head: [0.000, 0.465, -0.295] },
+    ]
+}
+
+pub fn quagga_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == QG_JAW { return make_w1(4u32) }
+    if reg == QG_HEAD { return make_w1(3u32) }
+    if reg == QG_TAIL { return make_w1(9u32) }
+    if reg == QG_LEG_FR {
+        let wr = 1.0 - smoothstep(0.03, 0.13, py)
+        return make_w2(5u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == QG_LEG_FL {
+        let wr = 1.0 - smoothstep(0.03, 0.13, py)
+        return make_w2(6u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == QG_LEG_BR {
+        let wr = 1.0 - smoothstep(0.03, 0.13, py)
+        return make_w2(7u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == QG_LEG_BL {
+        let wr = 1.0 - smoothstep(0.03, 0.13, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == QG_NECK {
+        let wh = smoothstep(0.52, 0.60, py) * 0.45
+        let wb = (1.0 - smoothstep(0.40, 0.48, py)) * 0.45
+        return make_w3(2u32, max_f(0.15, 1.0 - wh - wb), 3u32, wh, 1u32, wb)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_quagga_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_crouch = smoothstep(0.0, 0.30, t_norm) * (1.0 - smoothstep(0.32, 0.46, t_norm))
+        let w_lunge = smoothstep(0.32, 0.52, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = -0.028 * w_crouch + 0.032 * w_lunge
+        let dz = -0.048 * w_crouch + 0.095 * w_lunge
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(0.12 * w_crouch - 0.14 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_crouch + 0.30 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.14 * w_crouch - 0.22 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.12 * w_crouch + 0.44 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_crouch - 0.42 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_crouch - 0.34 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.24 * w_crouch - 0.30 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.24 * w_crouch - 0.30 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.26 * w_crouch - 0.36 * w_lunge, 0.14 * w_lunge, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.03 * s1, 0.03 * c1, 0.02 * s1),
+        quat_euler_yxz(-0.06 * s1, 0.06 * c1, 0.0),
+        quat_euler_yxz(0.04 * s1, -0.08 * c1, 0.03 * s1),
+        quat_euler_yxz(0.06 + 0.05 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.10 * c1, 0.22 * s2, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

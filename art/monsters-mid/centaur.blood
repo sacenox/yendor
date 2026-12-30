@@ -1,0 +1,276 @@
+use baku;
+
+const CT_BODY: u32 = 1u32;
+const CT_TORSO: u32 = 2u32;
+const CT_HEAD: u32 = 3u32;
+const CT_ARM_R: u32 = 4u32;
+const CT_SPEAR: u32 = 5u32;
+const CT_ARM_L: u32 = 6u32;
+const CT_LEG_FR: u32 = 7u32;
+const CT_LEG_FL: u32 = 8u32;
+const CT_LEG_BR: u32 = 9u32;
+const CT_LEG_BL: u32 = 10u32;
+const CT_TAIL: u32 = 11u32;
+
+struct CentaurMats {
+    pub basalt: LookMat
+    pub obsidian: LookMat
+    pub iron: LookMat
+    pub bone: LookMat
+    pub eye: LookMat
+}
+
+fn create_centaur_mats(s: baku.Scene) -> CentaurMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "CentaurBasalt")?
+    let obsidian = make_obsidian_mat(s, "CentaurObsidian")?
+    let iron = make_iron_mat(s, "CentaurIron")?
+    let bone = make_bone_mat(s, "CentaurBone")?
+    let eye = make_crimson_eye_mat(s, "CentaurEye", 2.4)?
+    CentaurMats { basalt, obsidian, iron, bone, eye }
+}
+
+fn build_centaur_equine(s: baku.Scene, m: CentaurMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let body_pts: Vec<[f32; 3]> = [
+        [0.0, 0.305, 0.460],
+        [0.0, 0.175, 0.480],
+        [0.0, 0.015, 0.448],
+        [0.0, -0.145, 0.478],
+        [0.0, -0.245, 0.465],
+    ]
+    let body_rx: Vec<f32> = [0.098, 0.148, 0.122, 0.148, 0.088]
+    let body_ry: Vec<f32> = [0.092, 0.126, 0.106, 0.128, 0.076]
+    parts.push(build_oriented_tube(s, "CentaurEquineBody", m.basalt.mat, body_pts, body_rx, body_ry, 8u64, true, true, CT_BODY, 0.0)?)
+
+    let prow_pts: Vec<[f32; 3]> = [
+        [0.0, -0.155, 0.545],
+        [0.0, -0.258, 0.468],
+        [0.0, -0.205, 0.365],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurChestBarding", m.iron.mat, prow_pts, [0.135, 0.118, 0.072], [0.068, 0.058, 0.040], 6u64, true, true, CT_BODY, 0.0)?)
+    parts.push(build_blade_strip(s, "CentaurChestKeel", m.obsidian.mat, [0.0, -0.268, 0.525], [0.0, -0.245, 0.345], 0.044, 0.022, CT_BODY)?)
+    parts.push(build_oriented_tube(s, "CentaurSaddleRim", m.iron.mat, [[0.0, 0.215, 0.545], [0.0, 0.055, 0.538]], [0.132, 0.124], [0.042, 0.036], 6u64, true, true, CT_BODY, 0.0)?)
+    parts.push(build_blade_strip(s, "CentaurFlankTassetR", m.iron.mat, [-0.145, -0.04, 0.495], [-0.172, -0.06, 0.305], 0.135, 0.016, CT_BODY)?)
+    parts.push(build_blade_strip(s, "CentaurFlankTassetL", m.iron.mat, [0.145, -0.04, 0.495], [0.172, -0.06, 0.305], 0.135, 0.016, CT_BODY)?)
+
+    let fr_top: [f32; 3] = [-0.120, -0.155, 0.415]
+    let fr_mid: [f32; 3] = [-0.142, -0.245, 0.235]
+    let fr_ank: [f32; 3] = [-0.144, -0.278, 0.062]
+    parts.push(build_oriented_tube(s, "CentaurLegFR_U", m.basalt.mat, [fr_top, fr_mid], [0.064, 0.046], [0.072, 0.050], 6u64, true, true, CT_LEG_FR, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurLegFR_L", m.obsidian.mat, [fr_mid, fr_ank], [0.040, 0.034], [0.044, 0.036], 6u64, true, true, CT_LEG_FR, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurHoofFR", m.iron.mat, [[-0.144, -0.282, 0.065], [-0.146, -0.295, 0.000]], [0.044, 0.050], [0.048, 0.056], 6u64, true, true, CT_LEG_FR, 0.0)?)
+
+    let fl_top: [f32; 3] = [0.120, -0.145, 0.415]
+    let fl_mid: [f32; 3] = [0.142, -0.165, 0.235]
+    let fl_ank: [f32; 3] = [0.144, -0.182, 0.062]
+    parts.push(build_oriented_tube(s, "CentaurLegFL_U", m.basalt.mat, [fl_top, fl_mid], [0.064, 0.046], [0.072, 0.050], 6u64, true, true, CT_LEG_FL, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurLegFL_L", m.obsidian.mat, [fl_mid, fl_ank], [0.040, 0.034], [0.044, 0.036], 6u64, true, true, CT_LEG_FL, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurHoofFL", m.iron.mat, [[0.144, -0.186, 0.065], [0.146, -0.198, 0.000]], [0.044, 0.050], [0.048, 0.056], 6u64, true, true, CT_LEG_FL, 0.0)?)
+
+    let br_top: [f32; 3] = [-0.118, 0.215, 0.435]
+    let br_mid: [f32; 3] = [-0.138, 0.305, 0.242]
+    let br_ank: [f32; 3] = [-0.140, 0.268, 0.062]
+    parts.push(build_oriented_tube(s, "CentaurLegBR_U", m.basalt.mat, [br_top, br_mid], [0.072, 0.048], [0.084, 0.052], 6u64, true, true, CT_LEG_BR, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurLegBR_L", m.obsidian.mat, [br_mid, br_ank], [0.042, 0.034], [0.046, 0.036], 6u64, true, true, CT_LEG_BR, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurHoofBR", m.iron.mat, [[-0.140, 0.266, 0.065], [-0.142, 0.254, 0.000]], [0.044, 0.050], [0.048, 0.056], 6u64, true, true, CT_LEG_BR, 0.0)?)
+
+    let bl_top: [f32; 3] = [0.118, 0.205, 0.435]
+    let bl_mid: [f32; 3] = [0.138, 0.275, 0.242]
+    let bl_ank: [f32; 3] = [0.140, 0.232, 0.062]
+    parts.push(build_oriented_tube(s, "CentaurLegBL_U", m.basalt.mat, [bl_top, bl_mid], [0.072, 0.048], [0.084, 0.052], 6u64, true, true, CT_LEG_BL, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurLegBL_L", m.obsidian.mat, [bl_mid, bl_ank], [0.042, 0.034], [0.046, 0.036], 6u64, true, true, CT_LEG_BL, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurHoofBL", m.iron.mat, [[0.140, 0.230, 0.065], [0.142, 0.218, 0.000]], [0.044, 0.050], [0.048, 0.056], 6u64, true, true, CT_LEG_BL, 0.0)?)
+
+    let tail_pts: Vec<[f32; 3]> = [
+        [0.0, 0.298, 0.478],
+        [0.0, 0.378, 0.425],
+        [0.0, 0.415, 0.312],
+        [0.0, 0.432, 0.185],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurTail", m.obsidian.mat, tail_pts, [0.040, 0.048, 0.038, 0.010], [0.036, 0.044, 0.034, 0.010], 5u64, true, true, CT_TAIL, 0.0)?)
+}
+
+fn build_centaur_torso_head(s: baku.Scene, m: CentaurMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let t_pts: Vec<[f32; 3]> = [
+        [0.0, -0.115, 0.505],
+        [0.0, -0.130, 0.625],
+        [0.0, -0.140, 0.742],
+        [0.0, -0.118, 0.785],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurTorso", m.basalt.mat, t_pts, [0.116, 0.165, 0.180, 0.108], [0.092, 0.120, 0.116, 0.084], 8u64, true, true, CT_TORSO, 0.0)?)
+
+    let cuir_pts: Vec<[f32; 3]> = [
+        [0.0, -0.122, 0.562],
+        [0.0, -0.142, 0.652],
+        [0.0, -0.145, 0.748],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurCuirass", m.iron.mat, cuir_pts, [0.138, 0.182, 0.186], [0.108, 0.132, 0.124], 8u64, true, true, CT_TORSO, 0.0)?)
+    parts.push(build_blade_strip(s, "CentaurChestSpine", m.obsidian.mat, [0.0, -0.258, 0.742], [0.0, -0.232, 0.565], 0.042, 0.018, CT_TORSO)?)
+    parts.push(build_oriented_tube(s, "CentaurWaistBelt", m.iron.mat, [[0.0, -0.118, 0.525], [0.0, -0.122, 0.572]], [0.144, 0.140], [0.112, 0.108], 8u64, true, true, CT_TORSO, 0.0)?)
+
+    let pr_pts: Vec<[f32; 3]> = [
+        [-0.148, -0.128, 0.778],
+        [-0.215, -0.128, 0.734],
+        [-0.252, -0.128, 0.655],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurPauldronR", m.iron.mat, pr_pts, [0.066, 0.094, 0.074], [0.074, 0.100, 0.080], 6u64, true, true, CT_ARM_R, 0.0)?)
+
+    let pl_pts: Vec<[f32; 3]> = [
+        [0.148, -0.128, 0.778],
+        [0.215, -0.128, 0.734],
+        [0.252, -0.128, 0.655],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurPauldronL", m.iron.mat, pl_pts, [0.066, 0.094, 0.074], [0.074, 0.100, 0.080], 6u64, true, true, CT_ARM_L, 0.0)?)
+
+    let h_pts: Vec<[f32; 3]> = [
+        [0.0, -0.128, 0.768],
+        [0.0, -0.148, 0.832],
+        [0.0, -0.140, 0.896],
+        [0.0, -0.120, 0.928],
+    ]
+    parts.push(build_oriented_tube(s, "CentaurHead", m.obsidian.mat, h_pts, [0.056, 0.074, 0.070, 0.044], [0.064, 0.084, 0.076, 0.048], 6u64, true, true, CT_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "CentaurFaceGuard", m.iron.mat, 0.088, 0.052, 0.064, 0.0, -0.200, 0.812, 0.10, 0.0, 0.0, CT_HEAD)?)
+
+    parts.push(build_simple_box(s, "CentaurBoneBrowPlate", m.bone.mat, 0.122, 0.048, 0.038, 0.0, -0.208, 0.882, 0.18, 0.0, 0.0, CT_HEAD)?)
+    parts.push(build_blade_strip(s, "CentaurBoneCrestC", m.bone.mat, [0.0, -0.198, 0.895], [0.0, -0.048, 0.985], 0.042, 0.018, CT_HEAD)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_spike(s, "CentaurBoneCrestHorn_${tag}", m.bone.mat, [sx * 0.048f32, -0.188, 0.892], [sx * 0.120f32, -0.098, 0.976], 0.022, 0.015, 5u64, CT_HEAD)?)
+        parts.push(build_simple_box(s, "CentaurEye_${tag}", m.eye.mat, 0.025, 0.018, 0.015, sx * 0.032f32, -0.216, 0.854, 0.06, sx * 0.22f32, -sx * 0.20f32, CT_HEAD)?)
+    }
+}
+
+fn build_centaur_arms_spear(s: baku.Scene, m: CentaurMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.185, -0.128, 0.720]
+    let r_elb: [f32; 3] = [-0.252, -0.072, 0.618]
+    let r_hd: [f32; 3] = [-0.232, -0.188, 0.608]
+    parts.push(build_oriented_tube(s, "CentaurArmR", m.basalt.mat, [r_sh, r_elb], [0.052, 0.044], [0.050, 0.042], 6u64, true, true, CT_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurForeR", m.iron.mat, [r_elb, r_hd], [0.046, 0.040], [0.044, 0.038], 6u64, true, true, CT_SPEAR, 0.0)?)
+
+    let s_butt: [f32; 3] = [-0.260, 0.240, 0.752]
+    let s_grip: [f32; 3] = [-0.232, -0.188, 0.608]
+    let s_neck: [f32; 3] = [-0.208, -0.452, 0.516]
+    let s_tip: [f32; 3] = [-0.192, -0.648, 0.448]
+    parts.push(build_oriented_tube(s, "CentaurSpearShaft", m.iron.mat, [s_butt, s_grip, s_neck], [0.024, 0.022, 0.026], [0.024, 0.022, 0.026], 6u64, true, true, CT_SPEAR, 0.0)?)
+    parts.push(build_spike(s, "CentaurSpearButt", m.iron.mat, s_butt, [-0.270, 0.312, 0.780], 0.026, 0.026, 4u64, CT_SPEAR)?)
+    parts.push(build_blade_strip(s, "CentaurSpearHead", m.iron.mat, s_neck, s_tip, 0.096, 0.018, CT_SPEAR)?)
+    parts.push(build_spike(s, "CentaurSpearBarbA", m.obsidian.mat, [-0.206, -0.472, 0.522], [-0.216, -0.398, 0.606], 0.020, 0.013, 4u64, CT_SPEAR)?)
+    parts.push(build_spike(s, "CentaurSpearBarbB", m.obsidian.mat, [-0.206, -0.482, 0.498], [-0.216, -0.408, 0.432], 0.020, 0.013, 4u64, CT_SPEAR)?)
+    parts.push(build_spike(s, "CentaurSpearBarbC", m.bone.mat, [-0.198, -0.542, 0.490], [-0.204, -0.492, 0.556], 0.016, 0.011, 4u64, CT_SPEAR)?)
+
+    let l_sh: [f32; 3] = [0.185, -0.128, 0.720]
+    let l_elb: [f32; 3] = [0.248, -0.158, 0.615]
+    let l_hd: [f32; 3] = [0.198, -0.262, 0.605]
+    parts.push(build_oriented_tube(s, "CentaurArmL", m.basalt.mat, [l_sh, l_elb], [0.052, 0.044], [0.050, 0.042], 6u64, true, true, CT_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "CentaurForeL", m.iron.mat, [l_elb, l_hd], [0.048, 0.042], [0.046, 0.040], 6u64, true, true, CT_ARM_L, 0.0)?)
+    parts.push(build_simple_box(s, "CentaurBuckler", m.iron.mat, 0.036, 0.148, 0.182, 0.250, -0.242, 0.615, 0.12, 0.0, -0.35, CT_ARM_L)?)
+    parts.push(build_spike(s, "CentaurBucklerBoss", m.bone.mat, [0.266, -0.252, 0.615], [0.312, -0.282, 0.615], 0.024, 0.024, 4u64, CT_ARM_L)?)
+}
+
+pub fn build_centaur_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_centaur_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_centaur_equine(s, m, mut parts)?
+    build_centaur_torso_head(s, m, mut parts)?
+    build_centaur_arms_spear(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt, m.obsidian, m.iron, m.bone, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_centaur(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_centaur_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "centaur", true)?
+}
+
+pub fn centaur_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "equine_body", parent: 0, head: [0.000, 0.455, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.515, 0.120] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.775, 0.128] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.185, 0.720, 0.128] },
+        JointDef { name: "spear", parent: 4, head: [-0.232, 0.608, 0.188] },
+        JointDef { name: "arm_l", parent: 2, head: [0.185, 0.720, 0.128] },
+        JointDef { name: "leg_fr", parent: 1, head: [-0.120, 0.415, 0.155] },
+        JointDef { name: "leg_fl", parent: 1, head: [0.120, 0.415, 0.145] },
+        JointDef { name: "leg_br", parent: 1, head: [-0.118, 0.435, -0.215] },
+        JointDef { name: "leg_bl", parent: 1, head: [0.118, 0.435, -0.205] },
+        JointDef { name: "tail", parent: 1, head: [0.000, 0.478, -0.298] },
+    ]
+}
+
+pub fn centaur_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == CT_HEAD { return make_w1(3u32) }
+    if reg == CT_ARM_R { return make_w1(4u32) }
+    if reg == CT_SPEAR { return make_w1(5u32) }
+    if reg == CT_ARM_L { return make_w1(6u32) }
+    if reg == CT_TAIL { return make_w1(11u32) }
+    if reg == CT_LEG_FR {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(7u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == CT_LEG_FL {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == CT_LEG_BR {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == CT_LEG_BL {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(10u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == CT_TORSO {
+        let wb = (1.0 - smoothstep(0.49, 0.56, py)) * 0.45
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_centaur_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_coil = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.50, t_norm))
+        let w_thrust = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.024 * w_coil - 0.012 * w_thrust
+        let dz = -0.045 * w_coil + 0.088 * w_thrust
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.10 * w_coil + 0.08 * w_thrust, 0.12 * w_coil - 0.14 * w_thrust, 0.0),
+            quat_euler_yxz(-0.14 * w_coil + 0.22 * w_thrust, 0.28 * w_coil - 0.32 * w_thrust, 0.0),
+            quat_euler_yxz(0.10 * w_coil - 0.16 * w_thrust, -0.24 * w_coil + 0.26 * w_thrust, 0.0),
+            quat_euler_yxz(-0.42 * w_coil + 0.48 * w_thrust, 0.22 * w_coil - 0.18 * w_thrust, 0.12 * w_coil),
+            quat_euler_yxz(0.24 * w_coil - 0.34 * w_thrust, 0.0, 0.0),
+            quat_euler_yxz(0.14 * w_coil - 0.24 * w_thrust, -0.22 * w_thrust, -0.14 * w_coil),
+            quat_euler_yxz(-0.28 * w_coil + 0.22 * w_thrust, 0.0, 0.0),
+            quat_euler_yxz(-0.18 * w_coil + 0.14 * w_thrust, 0.0, 0.0),
+            quat_euler_yxz(0.16 * w_coil - 0.18 * w_thrust, 0.0, 0.0),
+            quat_euler_yxz(0.14 * w_coil - 0.16 * w_thrust, 0.0, 0.0),
+            quat_euler_yxz(0.24 * w_coil - 0.30 * w_thrust, 0.18 * w_thrust, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.02 * s1, 0.02 * c1, 0.0),
+        quat_euler_yxz(-0.04 * s1, -0.04 * c1, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.08 * c1, 0.02 * s1),
+        quat_euler_yxz(-0.06 * s1, 0.04 * c1, 0.03 * s1),
+        quat_euler_yxz(0.05 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.05 * s1, -0.04 * c1, -0.03 * s1),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.03 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.03 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.03 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.08 * s1, 0.18 * c1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

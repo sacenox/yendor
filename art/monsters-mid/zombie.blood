@@ -1,0 +1,268 @@
+use baku;
+
+const ZB_PELVIS: u32 = 1u32;
+const ZB_TORSO: u32 = 2u32;
+const ZB_HEAD: u32 = 3u32;
+const ZB_ARM_R: u32 = 4u32;
+const ZB_CHAIN_R: u32 = 5u32;
+const ZB_ARM_L: u32 = 6u32;
+const ZB_CHAIN_L: u32 = 7u32;
+const ZB_LEG_R: u32 = 8u32;
+const ZB_LEG_L: u32 = 9u32;
+
+struct ZombieMats {
+    pub bone: LookMat
+    pub shroud: LookMat
+    pub iron: LookMat
+    pub void_ink: LookMat
+    pub eye: LookMat
+}
+
+fn create_zombie_mats(s: baku.Scene) -> ZombieMats needs { baku.Baku } fails { baku.BaError } {
+    let bone = make_bone_mat(s, "ZombieBone")?
+    let shroud = make_basalt_mat(s, "ZombieShroud")?
+    let iron = make_iron_mat(s, "ZombieChainIron")?
+    let void_ink = make_ink_void_mat(s, "ZombieVoidInk")?
+    let eye = make_crimson_eye_mat(s, "ZombieEye", 2.5)?
+    ZombieMats { bone, shroud, iron, void_ink, eye }
+}
+
+fn build_chain_strand(
+    s: baku.Scene,
+    tag: str,
+    mat: baku.Mat,
+    top: [f32; 3],
+    nlinks: u64,
+    reg: u32,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    for i in 0u64..nlinks {
+        let zc = top[2] - 0.032 - i.to_f32() * 0.068
+        let y_off = top[1] + 0.008 * std.f32.sin(i.to_f32() * 1.4f32)
+        let rot_z = if (i & 1u64) == 0u64 { 0.0f32 } else { 1.5708f32 }
+        parts.push(build_simple_box(s, "${tag}_L_${i}_A", mat, 0.016, 0.016, 0.072, top[0] - 0.022 * std.f32.cos(rot_z), y_off - 0.022 * std.f32.sin(rot_z), zc, 0.0, 0.0, rot_z, reg)?)
+        parts.push(build_simple_box(s, "${tag}_L_${i}_B", mat, 0.016, 0.016, 0.072, top[0] + 0.022 * std.f32.cos(rot_z), y_off + 0.022 * std.f32.sin(rot_z), zc, 0.0, 0.0, rot_z, reg)?)
+        parts.push(build_simple_box(s, "${tag}_L_${i}_T", mat, 0.056, 0.017, 0.017, top[0], y_off, zc + 0.030, 0.0, 0.0, rot_z, reg)?)
+        parts.push(build_simple_box(s, "${tag}_L_${i}_D", mat, 0.056, 0.017, 0.017, top[0], y_off, zc - 0.030, 0.0, 0.0, rot_z, reg)?)
+    }
+}
+
+fn build_zombie_legs_pelvis(s: baku.Scene, m: ZombieMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_hip: [f32; 3] = [-0.105, -0.015, 0.370]
+    let r_knee: [f32; 3] = [-0.128, -0.068, 0.215]
+    let r_ank: [f32; 3] = [-0.122, -0.035, 0.052]
+    parts.push(build_oriented_tube(s, "ZomThighR", m.shroud.mat, [r_hip, r_knee], [0.064, 0.048], [0.060, 0.046], 6u64, true, true, ZB_LEG_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomShinR", m.bone.mat, [r_knee, r_ank], [0.036, 0.028], [0.036, 0.028], 5u64, true, true, ZB_LEG_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomFootR", m.bone.mat, [[-0.122, 0.012, 0.024], [-0.125, -0.055, 0.028], [-0.132, -0.128, 0.020]], [0.038, 0.044, 0.032], [0.024, 0.028, 0.018], 5u64, true, true, ZB_LEG_R, 0.0)?)
+
+    let l_hip: [f32; 3] = [0.105, 0.020, 0.370]
+    let l_knee: [f32; 3] = [0.135, -0.018, 0.210]
+    let l_ank: [f32; 3] = [0.130, 0.048, 0.052]
+    parts.push(build_oriented_tube(s, "ZomThighL", m.shroud.mat, [l_hip, l_knee], [0.062, 0.046], [0.058, 0.044], 6u64, true, true, ZB_LEG_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomShinL", m.bone.mat, [l_knee, l_ank], [0.034, 0.026], [0.034, 0.026], 5u64, true, true, ZB_LEG_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomFootL", m.bone.mat, [[0.130, 0.095, 0.024], [0.134, 0.022, 0.028], [0.142, -0.048, 0.020]], [0.038, 0.044, 0.032], [0.024, 0.028, 0.018], 5u64, true, true, ZB_LEG_L, 0.0)?)
+
+    parts.push(build_oriented_tube(s, "ZomPelvis", m.bone.mat, [[0.0, 0.005, 0.340], [0.0, -0.005, 0.405], [0.0, -0.010, 0.450]], [0.118, 0.132, 0.098], [0.078, 0.088, 0.072], 6u64, true, true, ZB_PELVIS, 0.0)?)
+    parts.push(build_blade_strip(s, "ZomShroudF1", m.shroud.mat, [-0.048, -0.082, 0.415], [-0.072, -0.120, 0.135], 0.098, 0.014, ZB_PELVIS)?)
+    parts.push(build_blade_strip(s, "ZomShroudF2", m.shroud.mat, [0.058, -0.078, 0.415], [0.088, -0.105, 0.175], 0.088, 0.014, ZB_PELVIS)?)
+    parts.push(build_blade_strip(s, "ZomShroudB1", m.shroud.mat, [-0.065, 0.088, 0.430], [-0.105, 0.138, 0.120], 0.118, 0.015, ZB_PELVIS)?)
+    parts.push(build_blade_strip(s, "ZomShroudB2", m.shroud.mat, [0.065, 0.088, 0.430], [0.098, 0.145, 0.155], 0.112, 0.015, ZB_PELVIS)?)
+}
+
+fn build_zombie_torso_ribs(s: baku.Scene, m: ZombieMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let spine_pts: Vec<[f32; 3]> = [
+        [0.0, 0.015, 0.430],
+        [0.0, 0.008, 0.525],
+        [0.0, -0.025, 0.625],
+        [0.0, -0.075, 0.700],
+    ]
+    parts.push(build_oriented_tube(s, "ZomSpine", m.bone.mat, spine_pts, [0.044, 0.046, 0.048, 0.040], [0.042, 0.044, 0.046, 0.038], 5u64, true, true, ZB_TORSO, 0.0)?)
+
+    let cav_pts: Vec<[f32; 3]> = [
+        [0.0, -0.015, 0.495],
+        [0.0, -0.048, 0.585],
+        [0.0, -0.068, 0.665],
+    ]
+    parts.push(build_oriented_tube(s, "ZomChestCavity", m.void_ink.mat, cav_pts, [0.095, 0.124, 0.116], [0.068, 0.086, 0.082], 6u64, true, true, ZB_TORSO, 0.0)?)
+    parts.push(build_simple_box(s, "ZomSternum", m.bone.mat, 0.036, 0.024, 0.145, 0.0, -0.136, 0.595, 0.24, 0.0, 0.0, ZB_TORSO)?)
+
+    let rzs: [f32; 3] = [0.642, 0.588, 0.534]
+    let rws: [f32; 3] = [0.148, 0.142, 0.124]
+    let rys: [f32; 3] = [-0.065, -0.048, -0.030]
+    for i in 0u64..3u64 {
+        for si in 0u64..2u64 {
+            let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+            let tag = if si == 0u64 { "R" } else { "L" }
+            let p0: [f32; 3] = [sx * 0.028f32, rys[i] + 0.068, rzs[i] + 0.012]
+            let p1: [f32; 3] = [sx * rws[i], rys[i], rzs[i] - 0.004]
+            let p2: [f32; 3] = [sx * 0.024f32, rys[i] - 0.088, rzs[i] - 0.018]
+            parts.push(build_oriented_tube(s, "ZomRib_${tag}_${i}", m.bone.mat, [p0, p1, p2], [0.016, 0.018, 0.015], [0.012, 0.014, 0.012], 4u64, true, true, ZB_TORSO, 0.0)?)
+        }
+    }
+
+    let outer: Vec<Vec<[f32; 3]>> = [
+        [[-0.215, -0.035, 0.678], [-0.105, 0.045, 0.742], [0.105, 0.050, 0.752], [0.218, -0.025, 0.702]],
+        [[-0.228, 0.048, 0.545], [-0.108, 0.118, 0.588], [0.108, 0.122, 0.598], [0.228, 0.058, 0.568]],
+        [[-0.175, 0.115, 0.345], [-0.060, 0.148, 0.320], [0.075, 0.152, 0.335], [0.185, 0.120, 0.375]],
+    ]
+    let inner: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..4u64 {
+            let p = outer[r][c]
+            irow.push([p[0] * 0.90, p[1] - 0.028, p[2] - 0.010])
+        }
+        inner.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "ZomBackShroud", m.shroud.mat, outer, inner, ZB_TORSO, 0.0)?)
+    parts.push(build_blade_strip(s, "ZomShoulderRagL", m.shroud.mat, [0.135, -0.035, 0.710], [0.245, -0.115, 0.515], 0.102, 0.016, ZB_TORSO)?)
+    parts.push(build_blade_strip(s, "ZomShoulderRagR", m.shroud.mat, [-0.135, -0.035, 0.688], [-0.238, -0.105, 0.505], 0.098, 0.016, ZB_TORSO)?)
+}
+
+fn build_zombie_head(s: baku.Scene, m: ZombieMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let sk_pts: Vec<[f32; 3]> = [
+        [0.012, -0.088, 0.698],
+        [0.018, -0.124, 0.752],
+        [0.020, -0.114, 0.816],
+        [0.016, -0.086, 0.854],
+    ]
+    parts.push(build_oriented_tube(s, "ZomSkull", m.bone.mat, sk_pts, [0.064, 0.084, 0.078, 0.046], [0.070, 0.092, 0.084, 0.050], 6u64, true, true, ZB_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "ZomCraniumCrack", m.void_ink.mat, 0.014, 0.090, 0.028, -0.016, -0.132, 0.834, 0.20, 0.0, 0.35, ZB_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "ZomJaw", m.bone.mat, [[0.014, -0.102, 0.702], [0.018, -0.172, 0.684]], [0.060, 0.044], [0.028, 0.022], 6u64, true, true, ZB_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "ZomMawVoid", m.void_ink.mat, 0.066, 0.036, 0.034, 0.018, -0.174, 0.714, 0.14, 0.0, -0.12, ZB_HEAD)?)
+    parts.push(build_simple_box(s, "ZomNoseVoid", m.void_ink.mat, 0.022, 0.022, 0.026, 0.018, -0.194, 0.748, 0.14, 0.0, -0.12, ZB_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "ZomSocket_${tag}", m.void_ink.mat, 0.044, 0.028, 0.034, 0.018 + sx * 0.038f32, -0.184, 0.778, 0.12, sx * 0.20f32, -0.12, ZB_HEAD)?)
+        parts.push(build_simple_box(s, "ZomEyeEmber_${tag}", m.eye.mat, 0.018, 0.016, 0.016, 0.018 + sx * 0.038f32, -0.196, 0.778, 0.12, sx * 0.15f32, -0.12, ZB_HEAD)?)
+        parts.push(build_simple_box(s, "ZomCheek_${tag}", m.bone.mat, 0.030, 0.034, 0.024, 0.018 + sx * 0.056f32, -0.170, 0.744, 0.12, sx * 0.28f32, -0.12, ZB_HEAD)?)
+        parts.push(build_spike(s, "ZomTooth_${tag}", m.bone.mat, [0.018 + sx * 0.022f32, -0.182, 0.728], [0.018 + sx * 0.020f32, -0.184, 0.706], 0.008, 0.007, 4u64, ZB_HEAD)?)
+    }
+
+    let cowl_pts: Vec<[f32; 3]> = [
+        [0.012, -0.040, 0.715],
+        [0.014, -0.048, 0.798],
+        [0.014, -0.072, 0.864],
+    ]
+    parts.push(build_oriented_tube(s, "ZomCowl", m.shroud.mat, cowl_pts, [0.098, 0.104, 0.088], [0.075, 0.078, 0.068], 6u64, true, true, ZB_HEAD, 0.0)?)
+}
+
+fn build_zombie_arms_chains(s: baku.Scene, m: ZombieMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.178, -0.048, 0.638]
+    let r_elb: [f32; 3] = [-0.215, -0.168, 0.548]
+    let r_wr: [f32; 3] = [-0.190, -0.305, 0.518]
+    parts.push(build_oriented_tube(s, "ZomArmR", m.shroud.mat, [r_sh, r_elb], [0.056, 0.044], [0.054, 0.042], 5u64, true, true, ZB_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomForeR", m.bone.mat, [r_elb, r_wr], [0.034, 0.028], [0.032, 0.026], 5u64, true, true, ZB_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomCuffR", m.iron.mat, [v3_lerp(r_elb, r_wr, 0.76), v3_lerp(r_elb, r_wr, 0.98)], [0.048, 0.048], [0.048, 0.048], 6u64, true, true, ZB_ARM_R, 0.0)?)
+    parts.push(build_spike(s, "ZomClawRA", m.bone.mat, r_wr, [-0.212, -0.388, 0.495], 0.012, 0.010, 4u64, ZB_ARM_R)?)
+    parts.push(build_spike(s, "ZomClawRB", m.bone.mat, r_wr, [-0.168, -0.390, 0.506], 0.012, 0.010, 4u64, ZB_ARM_R)?)
+    build_chain_strand(s, "ZomChainR", m.iron.mat, [-0.190, -0.298, 0.492], 4u64, ZB_CHAIN_R, mut parts)?
+
+    let l_sh: [f32; 3] = [0.182, -0.038, 0.665]
+    let l_elb: [f32; 3] = [0.222, -0.158, 0.592]
+    let l_wr: [f32; 3] = [0.198, -0.292, 0.562]
+    parts.push(build_oriented_tube(s, "ZomArmL", m.shroud.mat, [l_sh, l_elb], [0.056, 0.044], [0.054, 0.042], 5u64, true, true, ZB_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomForeL", m.bone.mat, [l_elb, l_wr], [0.034, 0.028], [0.032, 0.026], 5u64, true, true, ZB_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "ZomCuffL", m.iron.mat, [v3_lerp(l_elb, l_wr, 0.76), v3_lerp(l_elb, l_wr, 0.98)], [0.048, 0.048], [0.048, 0.048], 6u64, true, true, ZB_ARM_L, 0.0)?)
+    parts.push(build_spike(s, "ZomClawLA", m.bone.mat, l_wr, [0.220, -0.376, 0.542], 0.012, 0.010, 4u64, ZB_ARM_L)?)
+    parts.push(build_spike(s, "ZomClawLB", m.bone.mat, l_wr, [0.178, -0.378, 0.552], 0.012, 0.010, 4u64, ZB_ARM_L)?)
+    build_chain_strand(s, "ZomChainL", m.iron.mat, [0.198, -0.285, 0.538], 4u64, ZB_CHAIN_L, mut parts)?
+}
+
+pub fn build_zombie_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_zombie_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_zombie_legs_pelvis(s, m, mut parts)?
+    build_zombie_torso_ribs(s, m, mut parts)?
+    build_zombie_head(s, m, mut parts)?
+    build_zombie_arms_chains(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.bone, m.shroud, m.iron, m.void_ink, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_zombie(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_zombie_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "zombie", true)?
+}
+
+pub fn zombie_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.375, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.485, 0.015] },
+        JointDef { name: "head", parent: 2, head: [0.014, 0.698, 0.088] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.178, 0.638, 0.048] },
+        JointDef { name: "chain_r", parent: 4, head: [-0.190, 0.492, 0.298] },
+        JointDef { name: "arm_l", parent: 2, head: [0.182, 0.665, 0.038] },
+        JointDef { name: "chain_l", parent: 6, head: [0.198, 0.538, 0.285] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.105, 0.370, 0.015] },
+        JointDef { name: "leg_l", parent: 1, head: [0.105, 0.370, -0.020] },
+    ]
+}
+
+pub fn zombie_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == ZB_HEAD { return make_w1(3u32) }
+    if reg == ZB_ARM_R { return make_w1(4u32) }
+    if reg == ZB_CHAIN_R { return make_w1(5u32) }
+    if reg == ZB_ARM_L { return make_w1(6u32) }
+    if reg == ZB_CHAIN_L { return make_w1(7u32) }
+    if reg == ZB_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == ZB_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == ZB_TORSO {
+        let wp = (1.0 - smoothstep(0.42, 0.50, py)) * 0.40
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_zombie_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.50, t_norm))
+        let w_lunge = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.014 * w_wind - 0.020 * w_lunge
+        let dz = -0.025 * w_wind + 0.068 * w_lunge
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.14 * w_lunge, 0.08 * w_wind - 0.06 * w_lunge, 0.06 * w_lunge),
+            quat_euler_yxz(-0.14 * w_wind + 0.24 * w_lunge, 0.10 * w_wind - 0.08 * w_lunge, -0.06 * w_wind),
+            quat_euler_yxz(-0.12 * w_wind + 0.12 * w_lunge, -0.10 * w_wind + 0.12 * w_lunge, 0.14 * w_lunge),
+            quat_euler_yxz(-0.46 * w_wind + 0.30 * w_lunge, 0.14 * w_lunge, 0.16 * w_wind),
+            quat_euler_yxz(0.36 * w_wind - 0.48 * w_lunge, 0.0, 0.10 * w_lunge),
+            quat_euler_yxz(-0.52 * w_wind + 0.36 * w_lunge, -0.14 * w_lunge, -0.14 * w_wind),
+            quat_euler_yxz(0.40 * w_wind - 0.52 * w_lunge, 0.0, -0.10 * w_lunge),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_lunge, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.03 * s1, 0.04 * c1, 0.05 * s1),
+        quat_euler_yxz(0.06 * c1, -0.05 * s1, 0.06 * c1),
+        quat_euler_yxz(0.08 * s1, 0.09 * c1, 0.10 * s1),
+        quat_euler_yxz(0.08 * s1, 0.04 * c1, 0.05 * c1),
+        quat_euler_yxz(-0.18 * c1, 0.0, 0.14 * s1),
+        quat_euler_yxz(-0.08 * s1, -0.04 * c1, -0.05 * c1),
+        quat_euler_yxz(0.18 * c1, 0.0, -0.14 * s1),
+        quat_euler_yxz(-0.03 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.03 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.008 * s1, 0.0], rots }
+}

@@ -1,0 +1,310 @@
+use baku;
+
+const OR_PELVIS: u32 = 1u32;
+const OR_TORSO: u32 = 2u32;
+const OR_HEAD: u32 = 3u32;
+const OR_ARM_R: u32 = 4u32;
+const OR_CLEAVER: u32 = 5u32;
+const OR_ARM_L: u32 = 6u32;
+const OR_HAND_L: u32 = 7u32;
+const OR_LEG_R: u32 = 8u32;
+const OR_LEG_L: u32 = 9u32;
+
+struct OrcMats {
+    pub skin: LookMat
+    pub iron: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub gold: LookMat
+    pub eye: LookMat
+}
+
+fn create_orc_mats(s: baku.Scene) -> OrcMats needs { baku.Baku } fails { baku.BaError } {
+    let skin = make_look_mat(s, LookMatSpec {
+        name: "OrcSkin",
+        base_col: baku.srgb(0.145, 0.162, 0.190),
+        var_col: baku.srgb(0.235, 0.258, 0.295),
+        edge_col: baku.srgb(0.400, 0.435, 0.490),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.54,
+        rough_max: 0.80,
+        ao_dist: 0.12,
+        ao_strength: 0.94,
+        edge_radius: 0.010,
+        edge_strength: 0.45,
+        noise_scale: 24.0,
+        bump_strength: 0.25,
+        bump_dist: 0.004,
+        coat: 0.02,
+        fold_contrast: 0.28,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let iron = make_iron_mat(s, "OrcIron")?
+    let obsidian = make_obsidian_mat(s, "OrcObsidian")?
+    let bone = make_bone_mat(s, "OrcBone")?
+    let gold = make_gold_mat(s, "OrcGold")?
+    let eye = make_crimson_eye_mat(s, "OrcEye", 2.4)?
+    OrcMats { skin, iron, obsidian, bone, gold, eye }
+}
+
+fn build_orc_legs_pelvis(s: baku.Scene, m: OrcMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { OR_LEG_R } else { OR_LEG_L }
+        let hip: [f32; 3] = [sx * 0.118f32, 0.010, 0.355]
+        let knee: [f32; 3] = [sx * 0.160f32, -0.036, 0.205]
+        let ankle: [f32; 3] = [sx * 0.150f32, 0.010, 0.068]
+        parts.push(build_oriented_tube(s, "OrcThigh_${tag}", m.skin.mat, [hip, knee], [0.082, 0.068], [0.078, 0.064], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "OrcGreave_${tag}", m.iron.mat, [knee, ankle], [0.070, 0.058], [0.072, 0.060], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_simple_box(s, "OrcKneePlate_${tag}", m.iron.mat, 0.064, 0.034, 0.060, sx * 0.162f32, -0.084, 0.208, 0.14, 0.0, sx * 0.16f32, reg)?)
+        parts.push(build_oriented_tube(s, "OrcBoot_${tag}", m.iron.mat, [[sx * 0.150f32, 0.062, 0.034], [sx * 0.156f32, -0.028, 0.042], [sx * 0.168f32, -0.118, 0.028]], [0.058, 0.068, 0.050], [0.034, 0.042, 0.028], 6u64, true, true, reg, 0.0)?)
+    }
+
+    parts.push(build_oriented_tube(s, "OrcPelvis", m.obsidian.mat, [[0.0, 0.01, 0.325], [0.0, 0.00, 0.405], [0.0, -0.01, 0.455]], [0.138, 0.162, 0.142], [0.098, 0.114, 0.102], 6u64, true, true, OR_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcBelt", m.iron.mat, [[0.0, 0.0, 0.392], [0.0, 0.0, 0.448]], [0.170, 0.166], [0.124, 0.120], 8u64, true, true, OR_PELVIS, 0.0)?)
+    parts.push(build_simple_box(s, "OrcBuckle", m.gold.mat, 0.072, 0.038, 0.062, 0.0, -0.124, 0.420, 0.0, 0.0, 0.0, OR_PELVIS)?)
+
+    parts.push(build_blade_strip(s, "OrcTassetC", m.iron.mat, [0.0, -0.112, 0.392], [0.0, -0.136, 0.215], 0.098, 0.016, OR_PELVIS)?)
+    parts.push(build_blade_strip(s, "OrcTassetR", m.obsidian.mat, [-0.088, -0.098, 0.388], [-0.118, -0.118, 0.245], 0.068, 0.014, OR_PELVIS)?)
+    parts.push(build_blade_strip(s, "OrcTassetB", m.obsidian.mat, [0.0, 0.105, 0.392], [0.0, 0.134, 0.220], 0.118, 0.016, OR_PELVIS)?)
+
+    let pouch_pts: Vec<[f32; 3]> = [
+        [0.195, -0.072, 0.268],
+        [0.218, -0.092, 0.334],
+        [0.200, -0.082, 0.395],
+        [0.178, -0.070, 0.430],
+    ]
+    parts.push(build_oriented_tube(s, "OrcCoinPouch", m.obsidian.mat, pouch_pts, [0.048, 0.082, 0.058, 0.038], [0.046, 0.078, 0.056, 0.036], 6u64, true, true, OR_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcPouchGoldTie", m.gold.mat, [[0.190, -0.076, 0.382], [0.180, -0.072, 0.410]], [0.066, 0.060], [0.062, 0.058], 6u64, true, true, OR_PELVIS, 0.0)?)
+    parts.push(build_disc(s, "OrcPouchCoinA", m.gold.mat, [0.196, -0.102, 0.428], [0.22, -0.85, 0.48], 0.034, 0.011, 6u64, OR_PELVIS)?)
+    parts.push(build_disc(s, "OrcPouchCoinB", m.gold.mat, [0.228, -0.078, 0.418], [0.82, -0.35, 0.42], 0.032, 0.011, 6u64, OR_PELVIS)?)
+    parts.push(build_disc(s, "OrcPouchCoinC", m.gold.mat, [0.236, -0.132, 0.334], [0.45, -0.88, 0.08], 0.038, 0.012, 6u64, OR_PELVIS)?)
+    parts.push(build_disc(s, "OrcPouchCoinD", m.gold.mat, [0.168, -0.108, 0.436], [-0.15, -0.75, 0.65], 0.030, 0.011, 6u64, OR_PELVIS)?)
+}
+
+fn build_orc_torso_head(s: baku.Scene, m: OrcMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.010, 0.435],
+        [0.0, -0.018, 0.548],
+        [0.0, -0.030, 0.662],
+        [0.0, 0.002, 0.708],
+    ]
+    parts.push(build_oriented_tube(s, "OrcTorso", m.skin.mat, torso_pts, [0.142, 0.205, 0.222, 0.132], [0.108, 0.144, 0.138, 0.098], 8u64, true, true, OR_TORSO, 0.0)?)
+
+    let cuir_pts: Vec<[f32; 3]> = [
+        [0.0, -0.014, 0.478],
+        [0.0, -0.028, 0.568],
+        [0.0, -0.032, 0.658],
+    ]
+    parts.push(build_oriented_tube(s, "OrcCuirassCore", m.iron.mat, cuir_pts, [0.162, 0.214, 0.222], [0.122, 0.154, 0.146], 8u64, true, true, OR_TORSO, 0.0)?)
+    parts.push(build_simple_box(s, "OrcStrapA", m.obsidian.mat, 0.044, 0.305, 0.250, 0.0, -0.024, 0.565, 0.0, 0.56, 0.0, OR_TORSO)?)
+    parts.push(build_simple_box(s, "OrcStrapB", m.obsidian.mat, 0.044, 0.305, 0.250, 0.0, -0.024, 0.565, 0.0, -0.56, 0.0, OR_TORSO)?)
+    parts.push(build_simple_box(s, "OrcChestClasp", m.gold.mat, 0.056, 0.034, 0.056, 0.0, -0.172, 0.568, 0.10, 0.0, 0.0, OR_TORSO)?)
+    parts.push(build_oriented_tube(s, "OrcGorget", m.iron.mat, [[0.0, -0.025, 0.665], [0.0, -0.020, 0.708]], [0.155, 0.128], [0.126, 0.106], 8u64, true, true, OR_TORSO, 0.0)?)
+
+    let pr_pts: Vec<[f32; 3]> = [
+        [-0.182, -0.015, 0.695],
+        [-0.258, -0.015, 0.648],
+        [-0.302, -0.015, 0.552],
+    ]
+    parts.push(build_oriented_tube(s, "OrcPauldronR", m.iron.mat, pr_pts, [0.078, 0.118, 0.092], [0.086, 0.124, 0.098], 6u64, true, true, OR_ARM_R, 0.0)?)
+    parts.push(build_spike(s, "OrcPauldSpikeRA", m.bone.mat, [-0.252, -0.015, 0.702], [-0.335, -0.015, 0.798], 0.020, 0.018, 4u64, OR_ARM_R)?)
+    parts.push(build_spike(s, "OrcPauldSpikeRB", m.bone.mat, [-0.248, -0.072, 0.678], [-0.322, -0.112, 0.752], 0.015, 0.014, 4u64, OR_ARM_R)?)
+
+    let pl_pts: Vec<[f32; 3]> = [
+        [0.182, -0.015, 0.688],
+        [0.252, -0.015, 0.642],
+        [0.288, -0.015, 0.562],
+    ]
+    parts.push(build_oriented_tube(s, "OrcPauldronL", m.iron.mat, pl_pts, [0.068, 0.102, 0.082], [0.076, 0.108, 0.088], 6u64, true, true, OR_ARM_L, 0.0)?)
+    parts.push(build_spike(s, "OrcPauldSpikeL", m.iron.mat, [0.248, -0.015, 0.690], [0.322, -0.015, 0.768], 0.017, 0.015, 4u64, OR_ARM_L)?)
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.040, 0.678],
+        [0.0, -0.068, 0.742],
+        [0.0, -0.060, 0.812],
+        [0.0, -0.036, 0.858],
+    ]
+    parts.push(build_oriented_tube(s, "OrcSkull", m.skin.mat, head_pts, [0.074, 0.092, 0.082, 0.048], [0.080, 0.098, 0.086, 0.052], 6u64, true, true, OR_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcHelmCap", m.iron.mat, [[0.0, -0.052, 0.788], [0.0, -0.048, 0.848], [0.0, -0.032, 0.880]], [0.096, 0.082, 0.032], [0.102, 0.086, 0.034], 6u64, true, true, OR_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "OrcHelmCrest", m.iron.mat, 0.024, 0.140, 0.048, 0.0, -0.048, 0.862, 0.12, 0.0, 0.0, OR_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "OrcJaw", m.skin.mat, [[0.0, -0.062, 0.688], [0.0, -0.144, 0.684]], [0.078, 0.060], [0.038, 0.032], 6u64, true, true, OR_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "OrcSnout", m.skin.mat, 0.048, 0.052, 0.032, 0.0, -0.138, 0.738, 0.14, 0.0, 0.0, OR_HEAD)?)
+    parts.push(build_simple_box(s, "OrcMaw", m.obsidian.mat, 0.084, 0.034, 0.024, 0.0, -0.138, 0.706, 0.0, 0.0, 0.0, OR_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_blade_strip(s, "OrcEar_${tag}", m.skin.mat, [sx * 0.080f32, -0.048, 0.752], [sx * 0.175f32, -0.010, 0.794], 0.034, 0.012, OR_HEAD)?)
+        parts.push(build_simple_box(s, "OrcBrow_${tag}", m.iron.mat, 0.048, 0.038, 0.022, sx * 0.038f32, -0.144, 0.774, 0.14, sx * 0.28f32, -sx * 0.26f32, OR_HEAD)?)
+        parts.push(build_simple_box(s, "OrcEye_${tag}", m.eye.mat, 0.024, 0.020, 0.016, sx * 0.036f32, -0.146, 0.755, 0.08, sx * 0.22f32, -sx * 0.22f32, OR_HEAD)?)
+        parts.push(build_spike(s, "OrcTuskMain_${tag}", m.bone.mat, [sx * 0.048f32, -0.142, 0.688], [sx * 0.068f32, -0.178, 0.758], 0.014, 0.013, 5u64, OR_HEAD)?)
+        parts.push(build_spike(s, "OrcTuskInner_${tag}", m.bone.mat, [sx * 0.022f32, -0.148, 0.692], [sx * 0.024f32, -0.160, 0.720], 0.008, 0.007, 4u64, OR_HEAD)?)
+    }
+}
+
+fn build_orc_arms_cleaver(s: baku.Scene, m: OrcMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.220, -0.015, 0.610]
+    let r_elb: [f32; 3] = [-0.295, -0.045, 0.488]
+    let r_hand: [f32; 3] = [-0.275, -0.165, 0.468]
+    parts.push(build_oriented_tube(s, "OrcArmR", m.skin.mat, [r_sh, r_elb], [0.070, 0.060], [0.068, 0.058], 6u64, true, true, OR_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcForeR", m.iron.mat, [r_elb, r_hand], [0.064, 0.054], [0.062, 0.052], 6u64, true, true, OR_CLEAVER, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcFistR", m.skin.mat, [v3_lerp(r_elb, r_hand, 0.80), r_hand], [0.048, 0.046], [0.046, 0.044], 6u64, true, true, OR_CLEAVER, 0.0)?)
+
+    let c_pom: [f32; 3] = [-0.245, -0.125, 0.372]
+    let c_grip: [f32; 3] = [-0.285, -0.185, 0.478]
+    let c_guard: [f32; 3] = [-0.308, -0.215, 0.525]
+    parts.push(build_oriented_tube(s, "OrcCleaverHilt", m.iron.mat, [c_pom, c_grip, c_guard], [0.032, 0.024, 0.040], [0.032, 0.024, 0.040], 6u64, true, true, OR_CLEAVER, 0.0)?)
+
+    let c_orig: [f32; 3] = [-0.315, -0.225, 0.525]
+    let b_local: [[f32; 3]; 6] = [
+        [0.000, 0.000, 0.000],
+        [-0.088, 0.000, 0.145],
+        [-0.142, 0.000, 0.258],
+        [-0.022, 0.000, 0.295],
+        [0.056, 0.000, 0.155],
+        [0.048, 0.000, 0.015],
+    ]
+    let b0: Vec<[f32; 3]> = []
+    let b1: Vec<[f32; 3]> = []
+    let crx = 0.28f32
+    let cry = 0.22f32
+    let crz = 0.58f32
+    for i in 0u64..6u64 {
+        let p0 = rot_xyz_pt([b_local[i][0], -0.016, b_local[i][2]], crx, cry, crz)
+        let p1 = rot_xyz_pt([b_local[i][0], 0.016, b_local[i][2]], crx, cry, crz)
+        b0.push(v3_add(c_orig, p0))
+        b1.push(v3_add(c_orig, p1))
+    }
+    parts.push(build_loft(s, "OrcCleaverBlade", m.obsidian.mat, [b0, b1], true, true, OR_CLEAVER, 0.0)?)
+
+    let e_local: [[f32; 3]; 4] = [
+        [-0.088, 0.000, 0.145],
+        [-0.142, 0.000, 0.258],
+        [-0.168, 0.000, 0.252],
+        [-0.112, 0.000, 0.132],
+    ]
+    let e0: Vec<[f32; 3]> = []
+    let e1: Vec<[f32; 3]> = []
+    for i in 0u64..4u64 {
+        let p0 = rot_xyz_pt([e_local[i][0], -0.008, e_local[i][2]], crx, cry, crz)
+        let p1 = rot_xyz_pt([e_local[i][0], 0.008, e_local[i][2]], crx, cry, crz)
+        e0.push(v3_add(c_orig, p0))
+        e1.push(v3_add(c_orig, p1))
+    }
+    parts.push(build_loft(s, "OrcCleaverEdge", m.bone.mat, [e0, e1], true, true, OR_CLEAVER, 0.0)?)
+
+    let n1_b = v3_add(c_orig, rot_xyz_pt([0.052, 0.0, 0.125], crx, cry, crz))
+    let n1_t = v3_add(c_orig, rot_xyz_pt([0.105, 0.0, 0.145], crx, cry, crz))
+    let n2_b = v3_add(c_orig, rot_xyz_pt([0.015, 0.0, 0.232], crx, cry, crz))
+    let n2_t = v3_add(c_orig, rot_xyz_pt([0.068, 0.0, 0.270], crx, cry, crz))
+    parts.push(build_spike(s, "OrcCleaverNotchA", m.iron.mat, n1_b, n1_t, 0.016, 0.014, 4u64, OR_CLEAVER)?)
+    parts.push(build_spike(s, "OrcCleaverNotchB", m.iron.mat, n2_b, n2_t, 0.016, 0.014, 4u64, OR_CLEAVER)?)
+
+    let l_sh: [f32; 3] = [0.220, -0.015, 0.610]
+    let l_elb: [f32; 3] = [0.280, -0.035, 0.492]
+    let l_hand: [f32; 3] = [0.255, -0.115, 0.460]
+    parts.push(build_oriented_tube(s, "OrcArmL", m.skin.mat, [l_sh, l_elb], [0.068, 0.058], [0.066, 0.056], 6u64, true, true, OR_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcForeL", m.iron.mat, [l_elb, l_hand], [0.062, 0.052], [0.060, 0.050], 6u64, true, true, OR_HAND_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "OrcFistL", m.skin.mat, [v3_lerp(l_elb, l_hand, 0.78), [0.245, -0.148, 0.448]], [0.048, 0.044], [0.046, 0.042], 6u64, true, true, OR_HAND_L, 0.0)?)
+    parts.push(build_spike(s, "OrcKnuckleSpikeA", m.iron.mat, [0.252, -0.148, 0.458], [0.268, -0.186, 0.466], 0.010, 0.010, 4u64, OR_HAND_L)?)
+    parts.push(build_spike(s, "OrcKnuckleSpikeB", m.iron.mat, [0.232, -0.152, 0.442], [0.240, -0.190, 0.446], 0.010, 0.010, 4u64, OR_HAND_L)?)
+}
+
+pub fn build_orc_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_orc_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_orc_legs_pelvis(s, m, mut parts)?
+    build_orc_torso_head(s, m, mut parts)?
+    build_orc_arms_cleaver(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.skin, m.iron, m.obsidian, m.bone, m.gold, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_orc(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_orc_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "orc", true)?
+}
+
+pub fn orc_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.365, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.470, 0.010] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.690, 0.045] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.220, 0.610, 0.015] },
+        JointDef { name: "cleaver", parent: 4, head: [-0.275, 0.468, 0.165] },
+        JointDef { name: "arm_l", parent: 2, head: [0.220, 0.610, 0.015] },
+        JointDef { name: "hand_l", parent: 6, head: [0.255, 0.460, 0.115] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.118, 0.355, -0.010] },
+        JointDef { name: "leg_l", parent: 1, head: [0.118, 0.355, -0.010] },
+    ]
+}
+
+pub fn orc_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == OR_HEAD { return make_w1(3u32) }
+    if reg == OR_ARM_R { return make_w1(4u32) }
+    if reg == OR_CLEAVER { return make_w1(5u32) }
+    if reg == OR_ARM_L { return make_w1(6u32) }
+    if reg == OR_HAND_L { return make_w1(7u32) }
+    if reg == OR_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == OR_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == OR_TORSO {
+        let wp = (1.0 - smoothstep(0.42, 0.50, py)) * 0.45
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_orc_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.52, t_norm))
+        let w_chop = smoothstep(0.36, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.018 * w_wind - 0.016 * w_chop
+        let dz = -0.028 * w_wind + 0.056 * w_chop
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.14 * w_chop, 0.22 * w_wind - 0.26 * w_chop, 0.0),
+            quat_euler_yxz(-0.14 * w_wind + 0.24 * w_chop, 0.30 * w_wind - 0.36 * w_chop, 0.0),
+            quat_euler_yxz(0.10 * w_wind - 0.14 * w_chop, -0.22 * w_wind + 0.24 * w_chop, 0.0),
+            quat_euler_yxz(-0.78 * w_wind + 0.56 * w_chop, 0.20 * w_wind - 0.22 * w_chop, 0.24 * w_wind),
+            quat_euler_yxz(-0.28 * w_wind + 0.42 * w_chop, 0.0, 0.18 * w_wind - 0.22 * w_chop),
+            quat_euler_yxz(0.16 * w_wind - 0.26 * w_chop, -0.14 * w_chop, -0.12 * w_wind),
+            quat_euler_yxz(0.12 * w_wind - 0.22 * w_chop, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_chop, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_chop, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.02 * s1, 0.03 * c1, 0.0),
+        quat_euler_yxz(-0.04 * s1, -0.04 * c1, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.08 * c1, 0.02 * s1),
+        quat_euler_yxz(-0.07 * s1, 0.04 * c1, 0.04 * s1),
+        quat_euler_yxz(-0.09 * s1, 0.0, -0.05 * c1),
+        quat_euler_yxz(0.05 * s1, -0.03 * c1, -0.03 * s1),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

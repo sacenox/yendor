@@ -1,0 +1,254 @@
+use baku;
+
+const RS_BASE: u32 = 0u32;
+const RS_COIL: u32 = 1u32;
+const RS_NECK_LOW: u32 = 2u32;
+const RS_NECK_HI: u32 = 3u32;
+const RS_HEAD: u32 = 4u32;
+const RS_JAW: u32 = 5u32;
+const RS_RAT_BASE: u32 = 6u32;
+const RS_RAT_TIP: u32 = 7u32;
+
+struct RattlesnakeMats {
+    pub basalt: LookMat
+    pub obsidian: LookMat
+    pub slate: LookMat
+    pub bone: LookMat
+    pub fang_blood: LookMat
+    pub maw_dark: LookMat
+    pub eye: LookMat
+}
+
+fn create_rattlesnake_mats(s: baku.Scene) -> RattlesnakeMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "RattlerBasalt")?
+    let obsidian = make_obsidian_mat(s, "RattlerObsidian")?
+    let slate = make_slate_mat(s, "RattlerSlateBelly")?
+    let bone = make_bone_mat(s, "RattlerBone")?
+    let fang_blood = make_crimson_gloss_mat(s, "RattlerCrimsonFang", 1.55)?
+    let maw_dark = make_crimson_gloss_mat(s, "RattlerMawDark", 0.35)?
+    let eye = make_crimson_eye_mat(s, "RattlerCrimsonEye", 2.5)?
+    RattlesnakeMats { basalt, obsidian, slate, bone, fang_blood, maw_dark, eye }
+}
+
+fn build_rattlesnake_coils(s: baku.Scene, m: RattlesnakeMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let base_pts: Vec<[f32; 3]> = [
+        [0.19, 0.14, 0.062],
+        [0.24, -0.02, 0.068],
+        [0.16, -0.19, 0.070],
+        [0.00, -0.23, 0.072],
+        [-0.17, -0.18, 0.072],
+        [-0.24, -0.02, 0.072],
+        [-0.18, 0.15, 0.074],
+        [-0.02, 0.22, 0.078],
+        [0.14, 0.16, 0.084],
+    ]
+    let base_rx: Vec<f32> = [0.060, 0.068, 0.072, 0.074, 0.074, 0.074, 0.075, 0.076, 0.072]
+    let base_ry: Vec<f32> = [0.054, 0.062, 0.066, 0.068, 0.068, 0.068, 0.069, 0.070, 0.066]
+    parts.push(build_oriented_tube(s, "RattlerBaseCoil", m.obsidian.mat, base_pts, base_rx, base_ry, 6u64, true, true, RS_BASE, 0.0)?)
+
+    let mid_pts: Vec<[f32; 3]> = [
+        [0.14, 0.15, 0.088],
+        [0.16, -0.02, 0.148],
+        [0.04, -0.15, 0.178],
+        [-0.11, -0.09, 0.205],
+        [-0.11, 0.07, 0.235],
+        [0.00, 0.14, 0.285],
+    ]
+    let mid_rx: Vec<f32> = [0.070, 0.068, 0.066, 0.064, 0.062, 0.060]
+    let mid_ry: Vec<f32> = [0.064, 0.062, 0.060, 0.058, 0.056, 0.054]
+    parts.push(build_oriented_tube(s, "RattlerMidCoil", m.basalt.mat, mid_pts, mid_rx, mid_ry, 6u64, true, true, RS_COIL, 0.0)?)
+
+    let stalk_pts: Vec<[f32; 3]> = [
+        [0.19, 0.14, 0.062],
+        [0.24, 0.19, 0.135],
+        [0.25, 0.21, 0.225],
+        [0.24, 0.20, 0.305],
+    ]
+    parts.push(build_oriented_tube(s, "RattlerTailStalk", m.obsidian.mat, stalk_pts, [0.052, 0.042, 0.034, 0.026], [0.048, 0.038, 0.032, 0.026], 6u64, true, true, RS_RAT_BASE, 0.0)?)
+
+    let r_z: [f32; 6] = [0.312, 0.358, 0.402, 0.444, 0.484, 0.520]
+    let r_x: [f32; 6] = [0.240, 0.236, 0.230, 0.224, 0.218, 0.212]
+    let r_y: [f32; 6] = [0.200, 0.194, 0.186, 0.178, 0.170, 0.162]
+    let r_rad: [f32; 6] = [0.040, 0.037, 0.034, 0.030, 0.025, 0.020]
+    for i in 0u64..6u64 {
+        let b0: [f32; 3] = [r_x[i], r_y[i], r_z[i] - 0.020]
+        let bm: [f32; 3] = [r_x[i], r_y[i], r_z[i]]
+        let b1: [f32; 3] = [r_x[i], r_y[i], r_z[i] + 0.022]
+        let rad = r_rad[i]
+        let reg_r = if i < 2u64 { RS_RAT_BASE } else { RS_RAT_TIP }
+        parts.push(build_oriented_tube(s, "RattlerBead_${i}", m.bone.mat, [b0, bm, b1], [rad * 0.55, rad, rad * 0.60], [rad * 0.55, rad, rad * 0.60], 6u64, true, true, reg_r, 0.0)?)
+    }
+    parts.push(build_spike(s, "RattlerTipButton", m.bone.mat, [0.212, 0.162, 0.538], [0.206, 0.154, 0.582], 0.015, 0.015, 5u64, RS_RAT_TIP)?)
+}
+
+fn build_rattlesnake_neck(s: baku.Scene, m: RattlesnakeMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let neck_pts: Vec<[f32; 3]> = [
+        [0.0, 0.14, 0.285],
+        [0.0, 0.15, 0.370],
+        [0.0, 0.09, 0.465],
+        [0.0, 0.01, 0.545],
+        [0.0, -0.07, 0.605],
+    ]
+    let neck_rx: Vec<f32> = [0.060, 0.058, 0.060, 0.058, 0.052]
+    let neck_ry: Vec<f32> = [0.054, 0.052, 0.050, 0.048, 0.044]
+    parts.push(build_oriented_tube(s, "RattlerNeck", m.obsidian.mat, neck_pts, neck_rx, neck_ry, 6u64, true, true, RS_NECK_LOW, 0.0)?)
+
+    let by: [f32; 6] = [0.092, 0.098, 0.048, -0.012, -0.060, -0.095]
+    let bz: [f32; 6] = [0.305, 0.368, 0.434, 0.498, 0.554, 0.592]
+    let bw: [f32; 6] = [0.080, 0.088, 0.094, 0.092, 0.082, 0.068]
+    for i in 0u64..6u64 {
+        let reg_p = if i < 3u64 { RS_NECK_LOW } else { RS_NECK_HI }
+        parts.push(build_simple_box(s, "RattlerBelly_${i}", m.slate.mat, bw[i], 0.022, 0.044, 0.0, by[i], bz[i], 0.38, 0.0, 0.0, reg_p)?)
+    }
+
+    let sy: [f32; 8] = [-0.02, 0.05, 0.11, 0.16, 0.19, 0.17, 0.09, -0.05]
+    let sz: [f32; 8] = [0.625, 0.580, 0.515, 0.440, 0.365, 0.295, 0.245, 0.205]
+    let sx: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.07, -0.11]
+    let sr: [u32; 8] = [RS_HEAD, RS_NECK_HI, RS_NECK_HI, RS_NECK_HI, RS_NECK_LOW, RS_NECK_LOW, RS_COIL, RS_COIL]
+    for i in 0u64..8u64 {
+        let w = 0.088 - i.to_f32() * 0.003
+        parts.push(build_simple_box(s, "RattlerScalePlate_${i}", m.basalt.mat, w, 0.036, 0.054, sx[i], sy[i], sz[i], -0.45, 0.0, 0.0, sr[i])?)
+    }
+
+    for si in 0u64..2u64 {
+        let side = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "RattlerNeckArmorA_${tag}", m.basalt.mat, 0.030, 0.058, 0.072, side * 0.062f32, 0.085, 0.445, 0.22, side * 0.25f32, 0.0, RS_NECK_HI)?)
+        parts.push(build_simple_box(s, "RattlerNeckArmorB_${tag}", m.basalt.mat, 0.030, 0.056, 0.068, side * 0.060f32, 0.015, 0.525, 0.26, side * 0.25f32, 0.0, RS_NECK_HI)?)
+    }
+}
+
+fn build_rattlesnake_head(s: baku.Scene, m: RattlesnakeMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let skull_pts: Vec<[f32; 3]> = [
+        [0.0, -0.055, 0.618],
+        [0.0, -0.145, 0.632],
+        [0.0, -0.245, 0.618],
+        [0.0, -0.312, 0.602],
+    ]
+    parts.push(build_oriented_tube(s, "RattlerSkull", m.basalt.mat, skull_pts, [0.084, 0.098, 0.064, 0.032], [0.042, 0.044, 0.034, 0.020], 6u64, true, true, RS_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "RattlerCrownPlate", m.obsidian.mat, 0.096, 0.145, 0.024, 0.0, -0.165, 0.666, 0.10, 0.0, 0.0, RS_HEAD)?)
+
+    let jaw_pts: Vec<[f32; 3]> = [
+        [0.0, -0.085, 0.560],
+        [0.0, -0.178, 0.512],
+        [0.0, -0.268, 0.484],
+    ]
+    parts.push(build_oriented_tube(s, "RattlerJaw", m.obsidian.mat, jaw_pts, [0.062, 0.050, 0.026], [0.022, 0.018, 0.012], 6u64, true, true, RS_JAW, 0.0)?)
+    parts.push(build_simple_box(s, "RattlerMawBack", m.maw_dark.mat, 0.058, 0.068, 0.026, 0.0, -0.145, 0.556, 0.25, 0.0, 0.0, RS_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "RattlerCheek_${tag}", m.basalt.mat, 0.042, 0.098, 0.044, sx * 0.076f32, -0.118, 0.618, 0.08, sx * 0.22f32, -sx * 0.36f32, RS_HEAD)?)
+        parts.push(build_simple_box(s, "RattlerBrow_${tag}", m.obsidian.mat, 0.032, 0.092, 0.022, sx * 0.064f32, -0.174, 0.658, 0.14, sx * 0.34f32, -sx * 0.24f32, RS_HEAD)?)
+        parts.push(build_simple_box(s, "RattlerEye_${tag}", m.eye.mat, 0.028, 0.038, 0.022, sx * 0.064f32, -0.186, 0.632, 0.08, sx * 0.18f32, -sx * 0.28f32, RS_HEAD)?)
+
+        let f_root: [f32; 3] = [sx * 0.042f32, -0.262, 0.596]
+        let f_mid: [f32; 3] = [sx * 0.040f32, -0.284, 0.548]
+        let f_tip: [f32; 3] = [sx * 0.036f32, -0.272, 0.504]
+        parts.push(build_oriented_tube(s, "RattlerFangUpper_${tag}", m.bone.mat, [f_root, f_mid], [0.014, 0.010], [0.014, 0.010], 5u64, true, true, RS_HEAD, 0.0)?)
+        parts.push(build_spike(s, "RattlerFangBlood_${tag}", m.fang_blood.mat, f_mid, f_tip, 0.011, 0.010, 5u64, RS_HEAD)?)
+        parts.push(build_spike(s, "RattlerVenomDrip_${tag}", m.fang_blood.mat, [sx * 0.036f32, -0.272, 0.496], [sx * 0.036f32, -0.274, 0.452], 0.008, 0.008, 4u64, RS_HEAD)?)
+        parts.push(build_spike(s, "RattlerLowerTooth_${tag}", m.bone.mat, [sx * 0.028f32, -0.232, 0.496], [sx * 0.026f32, -0.238, 0.524], 0.007, 0.007, 4u64, RS_JAW)?)
+    }
+
+    let t_base: [f32; 3] = [0.0, -0.220, 0.514]
+    let t_mid: [f32; 3] = [0.0, -0.315, 0.498]
+    parts.push(build_oriented_tube(s, "RattlerTongueStem", m.fang_blood.mat, [t_base, t_mid], [0.010, 0.008], [0.005, 0.004], 4u64, true, true, RS_JAW, 0.0)?)
+    parts.push(build_spike(s, "RattlerTongueR", m.fang_blood.mat, t_mid, [-0.028, -0.375, 0.480], 0.006, 0.004, 4u64, RS_JAW)?)
+    parts.push(build_spike(s, "RattlerTongueL", m.fang_blood.mat, t_mid, [0.028, -0.375, 0.480], 0.006, 0.004, 4u64, RS_JAW)?)
+}
+
+pub fn build_rattlesnake_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_rattlesnake_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_rattlesnake_coils(s, m, mut parts)?
+    build_rattlesnake_neck(s, m, mut parts)?
+    build_rattlesnake_head(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt, m.obsidian, m.slate, m.bone, m.fang_blood, m.maw_dark, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_rattlesnake(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_rattlesnake_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "rattlesnake", true)?
+}
+
+pub fn rattlesnake_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "coil_mid", parent: 0, head: [0.000, 0.175, 0.000] },
+        JointDef { name: "neck_low", parent: 1, head: [0.000, 0.305, -0.140] },
+        JointDef { name: "neck_high", parent: 2, head: [0.000, 0.470, -0.085] },
+        JointDef { name: "head", parent: 3, head: [0.000, 0.615, 0.070] },
+        JointDef { name: "jaw", parent: 4, head: [0.000, 0.560, 0.085] },
+        JointDef { name: "rattle_base", parent: 0, head: [0.195, 0.095, -0.155] },
+        JointDef { name: "rattle_tip", parent: 6, head: [0.236, 0.335, -0.196] },
+    ]
+}
+
+pub fn rattlesnake_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == RS_BASE { return make_w1(0u32) }
+    if reg == RS_RAT_BASE {
+        let wr = 1.0 - smoothstep(0.06, 0.18, py)
+        return make_w2(6u32, 1.0 - wr * 0.65, 0u32, wr * 0.65)
+    }
+    if reg == RS_RAT_TIP {
+        let wb = (1.0 - smoothstep(0.32, 0.42, py)) * 0.40
+        return make_w2(7u32, 1.0 - wb, 6u32, wb)
+    }
+    if reg == RS_JAW { return make_w1(5u32) }
+    if reg == RS_HEAD { return make_w1(4u32) }
+    if reg == RS_NECK_HI {
+        let wh = smoothstep(0.55, 0.62, py) * 0.35
+        return make_w2(3u32, 1.0 - wh, 4u32, wh)
+    }
+    if reg == RS_NECK_LOW {
+        let wu = smoothstep(0.41, 0.52, py) * 0.72
+        let wl = (1.0 - smoothstep(0.27, 0.35, py)) * 0.42
+        return make_w3(2u32, max_f(0.15, 1.0 - wu - wl), 3u32, wu, 1u32, wl)
+    }
+    let wr = (1.0 - smoothstep(0.08, 0.18, py)) * 0.72
+    make_w2(1u32, 1.0 - wr, 0u32, wr)
+}
+
+pub fn eval_rattlesnake_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_coil = smoothstep(0.0, 0.28, t_norm) * (1.0 - smoothstep(0.30, 0.44, t_norm))
+        let w_strike = smoothstep(0.32, 0.50, t_norm) * (1.0 - smoothstep(0.72, 0.98, t_norm))
+        let buzz = std.f32.sin(t_norm * tau * 8.0f32)
+        let dy = 0.014 * w_coil + 0.024 * w_strike
+        let dz = -0.028 * w_coil + 0.072 * w_strike
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_coil + 0.06 * w_strike, 0.0, 0.0),
+            quat_euler_yxz(-0.28 * w_coil + 0.26 * w_strike, 0.0, 0.0),
+            quat_euler_yxz(-0.20 * w_coil + 0.18 * w_strike, 0.0, 0.0),
+            quat_euler_yxz(0.32 * w_coil - 0.52 * w_strike, 0.0, 0.0),
+            quat_euler_yxz(0.14 * w_coil + 0.52 * w_strike, 0.0, 0.0),
+            quat_euler_yxz(-0.14 * w_coil + 0.10 * w_strike, 0.0, 0.10 * buzz),
+            quat_euler_yxz(0.12 * buzz, 0.0, 0.28 * buzz),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s6 = std.f32.sin(ph * 6.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.02 * s1, 0.04 * s1, 0.03 * c1),
+        quat_euler_yxz(0.06 * c1, 0.10 * s1, 0.09 * s1),
+        quat_euler_yxz(-0.04 * c1, -0.06 * s1, -0.07 * c1),
+        quat_euler_yxz(-0.03 * s1, -0.08 * c1, -0.04 * s1),
+        quat_euler_yxz(0.05 + 0.05 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.0, 0.06 * s6),
+        quat_euler_yxz(0.05 * c1, 0.0, 0.18 * s6),
+    ]
+    PoseFrame { root_delta: [0.0, 0.006 * s1, 0.0], rots }
+}
