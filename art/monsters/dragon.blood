@@ -1,0 +1,762 @@
+use baku;
+
+const DR_PELVIS: u32 = 1u32;
+const DR_CHEST: u32 = 2u32;
+const DR_NECK: u32 = 3u32;
+const DR_HEAD: u32 = 4u32;
+const DR_JAW: u32 = 5u32;
+const DR_WING_R: u32 = 6u32;
+const DR_WING_R_TIP: u32 = 7u32;
+const DR_WING_L: u32 = 8u32;
+const DR_WING_L_TIP: u32 = 9u32;
+const DR_LEG_FR: u32 = 10u32;
+const DR_LEG_FL: u32 = 11u32;
+const DR_LEG_BR: u32 = 12u32;
+const DR_LEG_BL: u32 = 13u32;
+const DR_TAIL_BASE: u32 = 14u32;
+const DR_TAIL_TIP: u32 = 15u32;
+
+struct DragonMats {
+    pub obsidian: LookMat
+    pub belly_glow: LookMat
+    pub bone: LookMat
+    pub wing_mem: LookMat
+    pub fire_core: LookMat
+}
+
+fn create_dragon_mats(s: baku.Scene) -> DragonMats needs { baku.Baku } fails { baku.BaError } {
+    let obsidian = make_look_mat(s, LookMatSpec {
+        name: "DragonObsidian",
+        base_col: baku.srgb(0.115, 0.125, 0.155),
+        var_col: baku.srgb(0.205, 0.222, 0.268),
+        edge_col: baku.srgb(0.390, 0.430, 0.505),
+        ink_col: col_ink_deep(),
+        metallic: 0.18,
+        rough_min: 0.40,
+        rough_max: 0.64,
+        ao_dist: 0.15,
+        ao_strength: 0.94,
+        edge_radius: 0.012,
+        edge_strength: 0.50,
+        noise_scale: 24.0,
+        bump_strength: 0.32,
+        bump_dist: 0.005,
+        coat: 0.14,
+        fold_contrast: 0.30,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let belly_glow = make_look_mat(s, LookMatSpec {
+        name: "DragonBellyGlow",
+        base_col: baku.srgb(0.240, 0.032, 0.038),
+        var_col: baku.srgb(0.560, 0.055, 0.058),
+        edge_col: baku.srgb(0.850, 0.120, 0.100),
+        ink_col: col_ink_deep(),
+        metallic: 0.06,
+        rough_min: 0.36,
+        rough_max: 0.58,
+        ao_dist: 0.10,
+        ao_strength: 0.80,
+        edge_radius: 0.008,
+        edge_strength: 0.30,
+        noise_scale: 20.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        coat: 0.22,
+        fold_contrast: 0.0,
+        emit_col: [0.75, 0.022, 0.016],
+        emit_strength: 0.95,
+    })?
+
+    let bone = make_look_mat(s, LookMatSpec {
+        name: "DragonBone",
+        base_col: col_bone_shadow(),
+        var_col: col_bone_base(),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.36,
+        rough_max: 0.56,
+        ao_dist: 0.08,
+        ao_strength: 0.88,
+        edge_radius: 0.008,
+        edge_strength: 0.42,
+        noise_scale: 20.0,
+        bump_strength: 0.15,
+        bump_dist: 0.003,
+        coat: 0.12,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let wing_mem = make_look_mat(s, LookMatSpec {
+        name: "DragonWingMembrane",
+        base_col: baku.srgb(0.420, 0.052, 0.066),
+        var_col: baku.srgb(0.700, 0.095, 0.115),
+        edge_col: baku.srgb(0.860, 0.145, 0.155),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.42,
+        rough_max: 0.66,
+        ao_dist: 0.18,
+        ao_strength: 0.92,
+        edge_radius: 0.010,
+        edge_strength: 0.28,
+        noise_scale: 16.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        coat: 0.18,
+        fold_contrast: 0.46,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let fire_core = make_look_mat(s, LookMatSpec {
+        name: "DragonFireCore",
+        base_col: col_crimson_deep(),
+        var_col: col_crimson_mid(),
+        edge_col: col_crimson_core(),
+        ink_col: col_crimson_shadow(),
+        metallic: 0.0,
+        rough_min: 0.14,
+        rough_max: 0.26,
+        ao_dist: 0.05,
+        ao_strength: 0.30,
+        edge_radius: 0.006,
+        edge_strength: 0.30,
+        noise_scale: 16.0,
+        bump_strength: 0.06,
+        bump_dist: 0.002,
+        coat: 0.70,
+        fold_contrast: 0.0,
+        emit_col: [1.0, 0.032, 0.018],
+        emit_strength: 2.6,
+    })?
+
+    DragonMats { obsidian, belly_glow, bone, wing_mem, fire_core }
+}
+
+fn build_dragon_torso_neck(s: baku.Scene, m: DragonMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let body_pts: Vec<[f32; 3]> = [
+        [0.0, 0.30, 0.27],
+        [0.0, 0.16, 0.34],
+        [0.0, 0.01, 0.37],
+        [0.0, -0.14, 0.45],
+        [0.0, -0.26, 0.48],
+    ]
+    let body_rx: Vec<f32> = [0.098, 0.152, 0.132, 0.188, 0.138]
+    let body_ry: Vec<f32> = [0.102, 0.142, 0.125, 0.172, 0.128]
+    parts.push(build_oriented_tube(s, "DragonTorso", m.obsidian.mat, body_pts, body_rx, body_ry, 8u64, true, true, DR_CHEST, 16.0)?)
+
+    let scale_ys: [f32; 5] = [-0.23, -0.14, -0.04, 0.07, 0.18]
+    let scale_zs: [f32; 5] = [0.56, 0.57, 0.50, 0.46, 0.41]
+    let scale_ws: [f32; 5] = [0.22, 0.26, 0.21, 0.20, 0.16]
+    for i in 0u64..5u64 {
+        let reg_s = if i < 3u64 { DR_CHEST } else { DR_PELVIS }
+        parts.push(build_simple_box(
+            s,
+            "DragonBackPlate_${i}",
+            m.obsidian.mat,
+            scale_ws[i],
+            0.095,
+            0.044,
+            0.0,
+            scale_ys[i],
+            scale_zs[i],
+            0.22,
+            0.0,
+            0.0,
+            reg_s,
+        )?)
+    }
+
+    let rib_ys: [f32; 4] = [-0.21, -0.11, 0.01, 0.13]
+    let rib_zs: [f32; 4] = [0.34, 0.30, 0.26, 0.25]
+    let rib_ws: [f32; 4] = [0.16, 0.18, 0.14, 0.12]
+    for i in 0u64..4u64 {
+        let reg_r = if i < 2u64 { DR_CHEST } else { DR_PELVIS }
+        parts.push(build_simple_box(
+            s,
+            "DragonEmberCrack_${i}",
+            m.belly_glow.mat,
+            rib_ws[i] * 0.84,
+            0.068,
+            0.036,
+            0.0,
+            rib_ys[i],
+            rib_zs[i] + 0.008,
+            -0.24,
+            0.0,
+            0.0,
+            reg_r,
+        )?)
+        parts.push(build_simple_box(
+            s,
+            "DragonChestRib_${i}",
+            m.obsidian.mat,
+            rib_ws[i],
+            0.044,
+            0.032,
+            0.0,
+            rib_ys[i] - 0.022,
+            rib_zs[i] - 0.006,
+            -0.30,
+            0.0,
+            0.0,
+            reg_r,
+        )?)
+    }
+
+    let neck_pts: Vec<[f32; 3]> = [
+        [0.0, -0.22, 0.47],
+        [0.0, -0.32, 0.56],
+        [0.0, -0.40, 0.66],
+        [0.0, -0.46, 0.74],
+    ]
+    let neck_rx: Vec<f32> = [0.122, 0.102, 0.088, 0.078]
+    let neck_ry: Vec<f32> = [0.118, 0.098, 0.084, 0.074]
+    parts.push(build_oriented_tube(s, "DragonNeck", m.obsidian.mat, neck_pts, neck_rx, neck_ry, 8u64, true, true, DR_NECK, 16.0)?)
+
+    let nr_y: [f32; 3] = [-0.28, -0.36, -0.43]
+    let nr_z: [f32; 3] = [0.43, 0.52, 0.62]
+    for i in 0u64..3u64 {
+        parts.push(build_simple_box(
+            s,
+            "DragonThroatEmber_${i}",
+            m.belly_glow.mat,
+            0.088 - i.to_f32() * 0.012,
+            0.056,
+            0.038,
+            0.0,
+            nr_y[i],
+            nr_z[i],
+            -0.78,
+            0.0,
+            0.0,
+            DR_NECK,
+        )?)
+        parts.push(build_simple_box(
+            s,
+            "DragonThroatScale_${i}",
+            m.obsidian.mat,
+            0.102 - i.to_f32() * 0.012,
+            0.032,
+            0.030,
+            0.0,
+            nr_y[i] - 0.022,
+            nr_z[i] - 0.018,
+            -0.78,
+            0.0,
+            0.0,
+            DR_NECK,
+        )?)
+    }
+}
+
+fn build_dragon_head_and_jaw(s: baku.Scene, m: DragonMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let skull_pts: Vec<[f32; 3]> = [
+        [0.0, -0.41, 0.74],
+        [0.0, -0.52, 0.75],
+        [0.0, -0.63, 0.73],
+        [0.0, -0.72, 0.70],
+    ]
+    let skull_rx: Vec<f32> = [0.092, 0.084, 0.062, 0.038]
+    let skull_ry: Vec<f32> = [0.072, 0.062, 0.044, 0.028]
+    parts.push(build_oriented_tube(s, "DragonSkull", m.obsidian.mat, skull_pts, skull_rx, skull_ry, 6u64, true, true, DR_HEAD, 0.0)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_chamfered_box(
+            s,
+            "DragonBrow_${tag}",
+            m.obsidian.mat,
+            0.038,
+            0.105,
+            0.030,
+            sx * 0.062f32,
+            -0.53,
+            0.786,
+            0.18,
+            sx * 0.38f32,
+            -sx * 0.24f32,
+            0.006,
+            DR_HEAD,
+            0.5,
+        )?)
+        parts.push(build_chamfered_box(
+            s,
+            "DragonEye_${tag}",
+            m.fire_core.mat,
+            0.026,
+            0.040,
+            0.022,
+            sx * 0.060f32,
+            -0.555,
+            0.758,
+            0.10,
+            sx * 0.22f32,
+            -sx * 0.28f32,
+            0.005,
+            DR_HEAD,
+            0.5,
+        )?)
+
+        let h_pts: Vec<[f32; 3]> = [
+            [sx * 0.056f32, -0.45, 0.78],
+            [sx * 0.112f32, -0.34, 0.85],
+            [sx * 0.156f32, -0.21, 0.90],
+            [sx * 0.172f32, -0.09, 0.96],
+        ]
+        parts.push(build_oriented_tube(s, "DragonHornMain_${tag}", m.bone.mat, h_pts, [0.028, 0.022, 0.014, 0.003], [0.028, 0.022, 0.014, 0.003], 5u64, true, true, DR_HEAD, 0.0)?)
+
+        parts.push(build_spike(
+            s,
+            "DragonCheekHorn1_${tag}",
+            m.bone.mat,
+            [sx * 0.074f32, -0.45, 0.71],
+            [sx * 0.145f32, -0.33, 0.74],
+            0.018,
+            0.015,
+            4u64,
+            DR_HEAD,
+        )?)
+        parts.push(build_spike(
+            s,
+            "DragonCheekHorn2_${tag}",
+            m.bone.mat,
+            [sx * 0.070f32, -0.46, 0.67],
+            [sx * 0.125f32, -0.37, 0.66],
+            0.013,
+            0.012,
+            4u64,
+            DR_HEAD,
+        )?)
+    }
+
+    parts.push(build_spike(
+        s,
+        "DragonSnoutHorn",
+        m.bone.mat,
+        [0.0, -0.68, 0.73],
+        [0.0, -0.66, 0.80],
+        0.018,
+        0.014,
+        4u64,
+        DR_HEAD,
+    )?)
+
+    parts.push(build_chamfered_box(
+        s,
+        "DragonMawGlow",
+        m.fire_core.mat,
+        0.078,
+        0.165,
+        0.048,
+        0.0,
+        -0.57,
+        0.672,
+        0.12,
+        0.0,
+        0.0,
+        0.008,
+        DR_HEAD,
+        0.5,
+    )?)
+
+    let jaw_pts: Vec<[f32; 3]> = [
+        [0.0, -0.46, 0.65],
+        [0.0, -0.58, 0.60],
+        [0.0, -0.69, 0.58],
+    ]
+    parts.push(build_oriented_tube(s, "DragonJaw", m.obsidian.mat, jaw_pts, [0.068, 0.052, 0.034], [0.030, 0.024, 0.018], 6u64, true, true, DR_JAW, 0.0)?)
+    parts.push(build_spike(s, "DragonChinSpike", m.bone.mat, [0.0, -0.64, 0.565], [0.0, -0.61, 0.525], 0.012, 0.010, 4u64, DR_JAW)?)
+
+    let fang_x: [f32; 6] = [-0.042, 0.042, -0.024, 0.024, -0.050, 0.050]
+    let fang_y: [f32; 6] = [-0.66, -0.66, -0.70, -0.70, -0.59, -0.59]
+    for f in 0u64..6u64 {
+        let len_u = if f < 2u64 { 0.046f32 } else { 0.030f32 }
+        parts.push(build_spike(
+            s,
+            "DragonFangUp_${f}",
+            m.bone.mat,
+            [fang_x[f], fang_y[f], 0.692],
+            [fang_x[f] * 0.92f32, fang_y[f] - 0.008, 0.692 - len_u],
+            0.009,
+            0.008,
+            4u64,
+            DR_HEAD,
+        )?)
+    }
+    for f in 0u64..4u64 {
+        let len_l = if f < 2u64 { 0.040f32 } else { 0.026f32 }
+        parts.push(build_spike(
+            s,
+            "DragonFangLow_${f}",
+            m.bone.mat,
+            [fang_x[f] * 0.86f32, fang_y[f] + 0.020, 0.602],
+            [fang_x[f] * 0.82f32, fang_y[f] + 0.010, 0.602 + len_l],
+            0.008,
+            0.007,
+            4u64,
+            DR_JAW,
+        )?)
+    }
+}
+
+fn build_dragon_wing(s: baku.Scene, sx: f32, tag: str, m: DragonMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let reg_w = if sx < 0.0f32 { DR_WING_R } else { DR_WING_L }
+
+    let sh: [f32; 3] = [sx * 0.14f32, -0.06, 0.52]
+    let elb: [f32; 3] = [sx * 0.27f32, 0.06, 0.80]
+    let wrist: [f32; 3] = [sx * 0.40f32, 0.04, 1.07]
+
+    parts.push(build_oriented_tube(s, "DragonWingArm_${tag}", m.obsidian.mat, [sh, elb, wrist], [0.040, 0.032, 0.028], [0.034, 0.027, 0.024], 5u64, true, true, reg_w, 0.0)?)
+
+    parts.push(build_spike(
+        s,
+        "DragonWingClaw_${tag}",
+        m.bone.mat,
+        wrist,
+        [sx * 0.42f32, -0.07, 1.15],
+        0.018,
+        0.014,
+        4u64,
+        reg_w,
+    )?)
+
+    let f0_mid: [f32; 3] = [sx * 0.54f32, 0.14, 1.04]
+    let f0_tip: [f32; 3] = [sx * 0.62f32, 0.30, 0.87]
+
+    let f1_mid: [f32; 3] = [sx * 0.49f32, 0.19, 0.86]
+    let f1_tip: [f32; 3] = [sx * 0.54f32, 0.36, 0.62]
+
+    let f2_mid: [f32; 3] = [sx * 0.38f32, 0.19, 0.72]
+    let f2_tip: [f32; 3] = [sx * 0.40f32, 0.34, 0.47]
+
+    let root_back: [f32; 3] = [sx * 0.12f32, 0.20, 0.43]
+
+    parts.push(build_oriented_tube(s, "DragonWingF0_${tag}", m.obsidian.mat, [wrist, f0_mid, f0_tip], [0.022, 0.015, 0.005], [0.019, 0.013, 0.005], 4u64, true, true, reg_w, 0.0)?)
+    parts.push(build_oriented_tube(s, "DragonWingF1_${tag}", m.obsidian.mat, [wrist, f1_mid, f1_tip], [0.019, 0.013, 0.005], [0.017, 0.012, 0.005], 4u64, true, true, reg_w, 0.0)?)
+    parts.push(build_oriented_tube(s, "DragonWingF2_${tag}", m.obsidian.mat, [wrist, f2_mid, f2_tip], [0.017, 0.012, 0.005], [0.015, 0.011, 0.005], 4u64, true, true, reg_w, 0.0)?)
+
+    let sc0: [f32; 3] = [sx * 0.24f32, 0.18, 0.56]
+    let sc1: [f32; 3] = [sx * 0.48f32, 0.26, 0.64]
+    let sc2: [f32; 3] = [sx * 0.58f32, 0.27, 0.76]
+
+    let row0: Vec<[f32; 3]> = [sh, elb, wrist, f0_mid, f0_tip]
+    let row1: Vec<[f32; 3]> = [
+        v3_lerp(sh, root_back, 0.46),
+        v3_lerp(elb, f2_mid, 0.52),
+        f2_mid,
+        f1_mid,
+        sc2,
+    ]
+    let row2: Vec<[f32; 3]> = [root_back, sc0, f2_tip, sc1, f1_tip]
+
+    let outer: Vec<Vec<[f32; 3]>> = [row0, row1, row2]
+    let inner: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let p = outer[r][c]
+            irow.push([p[0] - sx * 0.006f32, p[1] + 0.013f32, p[2] - 0.006f32])
+        }
+        inner.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "DragonWingMem_${tag}", m.wing_mem.mat, outer, inner, reg_w, 16.0)?)
+}
+
+fn build_dragon_leg(
+    s: baku.Scene,
+    sx: f32,
+    front: bool,
+    tag: str,
+    m: DragonMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let reg = if front {
+        if sx < 0.0f32 { DR_LEG_FR } else { DR_LEG_FL }
+    } else {
+        if sx < 0.0f32 { DR_LEG_BR } else { DR_LEG_BL }
+    }
+
+    let hip: [f32; 3] = if front {
+        [sx * 0.155f32, -0.17, 0.39]
+    } else {
+        [sx * 0.150f32, 0.18, 0.32]
+    }
+    let knee: [f32; 3] = if front {
+        [sx * 0.235f32, -0.13, 0.23]
+    } else {
+        [sx * 0.225f32, 0.27, 0.20]
+    }
+    let ankle: [f32; 3] = if front {
+        [sx * 0.220f32, -0.23, 0.072]
+    } else {
+        [sx * 0.215f32, 0.16, 0.068]
+    }
+    let foot: [f32; 3] = if front {
+        [sx * 0.220f32, -0.275, 0.030]
+    } else {
+        [sx * 0.215f32, 0.105, 0.028]
+    }
+
+    let r0 = if front { 0.082f32 } else { 0.092f32 }
+    parts.push(build_oriented_tube(
+        s,
+        "DragonLeg_${tag}",
+        m.obsidian.mat,
+        [hip, knee, ankle, foot],
+        [r0, 0.058, 0.044, 0.054],
+        [r0 * 0.96, 0.056, 0.042, 0.032],
+        6u64,
+        true,
+        true,
+        reg,
+        14.0,
+    )?)
+
+    parts.push(build_spike(
+        s,
+        "DragonLegSpur_${tag}",
+        m.bone.mat,
+        knee,
+        [knee[0] + sx * 0.045, knee[1] + 0.042, knee[2] + 0.028],
+        0.014,
+        0.012,
+        4u64,
+        reg,
+    )?)
+
+    let toe_dx: [f32; 3] = [-0.038, 0.0, 0.038]
+    let toe_dy: [f32; 3] = [-0.072, -0.092, -0.072]
+    for t in 0u64..3u64 {
+        let bpt: [f32; 3] = [foot[0] + toe_dx[t] * 0.55, foot[1] - 0.018, 0.026]
+        let tpt: [f32; 3] = [foot[0] + toe_dx[t] + sx * 0.012, foot[1] + toe_dy[t], 0.001]
+        parts.push(build_spike(s, "DragonClaw_${tag}_${t}", m.bone.mat, bpt, tpt, 0.016, 0.014, 4u64, reg)?)
+    }
+}
+
+fn build_dragon_tail_and_spines(s: baku.Scene, m: DragonMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tail_pts: Vec<[f32; 3]> = [
+        [0.00, 0.25, 0.28],
+        [0.04, 0.39, 0.22],
+        [0.14, 0.52, 0.16],
+        [0.26, 0.58, 0.12],
+        [0.36, 0.52, 0.16],
+    ]
+    let tail_r: Vec<f32> = [0.090, 0.068, 0.048, 0.030, 0.014]
+    parts.push(build_oriented_tube(s, "DragonTail", m.obsidian.mat, tail_pts, tail_r, tail_r, 6u64, true, true, DR_TAIL_BASE, 16.0)?)
+
+    parts.push(build_spike(
+        s,
+        "DragonTailSpade",
+        m.bone.mat,
+        [0.33, 0.54, 0.15],
+        [0.44, 0.46, 0.22],
+        0.032,
+        0.014,
+        4u64,
+        DR_TAIL_TIP,
+    )?)
+
+    let sp_x: [f32; 11] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.08, 0.18, 0.28]
+    let sp_y: [f32; 11] = [-0.42, -0.35, -0.26, -0.15, -0.04, 0.08, 0.20, 0.33, 0.45, 0.55, 0.56]
+    let sp_z: [f32; 11] = [0.76, 0.68, 0.58, 0.58, 0.51, 0.47, 0.40, 0.29, 0.21, 0.15, 0.13]
+    let sp_h: [f32; 11] = [0.070, 0.088, 0.105, 0.118, 0.106, 0.094, 0.082, 0.072, 0.064, 0.056, 0.048]
+    let sp_r: [u32; 11] = [DR_NECK, DR_NECK, DR_CHEST, DR_CHEST, DR_CHEST, DR_PELVIS, DR_PELVIS, DR_TAIL_BASE, DR_TAIL_BASE, DR_TAIL_TIP, DR_TAIL_TIP]
+    for i in 0u64..11u64 {
+        let base: [f32; 3] = [sp_x[i], sp_y[i], sp_z[i]]
+        let tip: [f32; 3] = [sp_x[i], sp_y[i] + sp_h[i] * 0.48, sp_z[i] + sp_h[i]]
+        parts.push(build_spike(s, "DragonSpine_${i}", m.bone.mat, base, tip, 0.015, 0.025, 4u64, sp_r[i])?)
+    }
+}
+
+pub fn build_dragon_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_dragon_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_dragon_torso_neck(s, m, mut parts)?
+    build_dragon_head_and_jaw(s, m, mut parts)?
+    build_dragon_wing(s, -1.0f32, "R", m, mut parts)?
+    build_dragon_wing(s, 1.0f32, "L", m, mut parts)?
+    build_dragon_leg(s, -1.0f32, true, "FR", m, mut parts)?
+    build_dragon_leg(s, 1.0f32, true, "FL", m, mut parts)?
+    build_dragon_leg(s, -1.0f32, false, "BR", m, mut parts)?
+    build_dragon_leg(s, 1.0f32, false, "BL", m, mut parts)?
+    build_dragon_tail_and_spines(s, m, mut parts)?
+
+    let hero = parts[0]
+    let rest: Vec<baku.Obj> = []
+    for i in 1u64..parts.len() {
+        rest.push(parts[i])
+    }
+    let _ = hero.join(rest)?
+    let _ = hero.recalc_normals(false)?
+
+    let b = hero.bounds()?
+    let dz = -b.min[2]
+    let _ = hero.move_by(0.0, 0.0, dz)?
+
+    let mats: Vec<LookMat> = [m.obsidian, m.belly_glow, m.bone, m.wing_mem, m.fire_core]
+    (hero, mats)
+}
+
+pub fn bake_dragon(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_dragon_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "dragon", true)?
+}
+
+pub fn dragon_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.340, -0.150] },
+        JointDef { name: "chest", parent: 1, head: [0.000, 0.450, 0.130] },
+        JointDef { name: "neck", parent: 2, head: [0.000, 0.560, 0.310] },
+        JointDef { name: "head", parent: 3, head: [0.000, 0.735, 0.470] },
+        JointDef { name: "jaw", parent: 4, head: [0.000, 0.650, 0.500] },
+        JointDef { name: "wing_r", parent: 2, head: [-0.140, 0.520, 0.060] },
+        JointDef { name: "wing_r_tip", parent: 6, head: [-0.400, 1.070, -0.040] },
+        JointDef { name: "wing_l", parent: 2, head: [0.140, 0.520, 0.060] },
+        JointDef { name: "wing_l_tip", parent: 8, head: [0.400, 1.070, -0.040] },
+        JointDef { name: "leg_fr", parent: 2, head: [-0.155, 0.390, 0.170] },
+        JointDef { name: "leg_fl", parent: 2, head: [0.155, 0.390, 0.170] },
+        JointDef { name: "leg_br", parent: 1, head: [-0.150, 0.320, -0.180] },
+        JointDef { name: "leg_bl", parent: 1, head: [0.150, 0.320, -0.180] },
+        JointDef { name: "tail_base", parent: 1, head: [0.000, 0.280, -0.250] },
+        JointDef { name: "tail_tip", parent: 14, head: [0.140, 0.160, -0.520] },
+    ]
+}
+
+pub fn dragon_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = g
+    if reg == DR_JAW {
+        return make_w1(5u32)
+    }
+    if reg == DR_HEAD {
+        return make_w1(4u32)
+    }
+    if reg == DR_NECK {
+        let wh = smoothstep(0.38, 0.50, pz) * 0.42
+        let wc = (1.0 - smoothstep(0.20, 0.33, pz)) * 0.45
+        return make_w3(3u32, max_f(0.2, 1.0 - wh - wc), 4u32, wh, 2u32, wc)
+    }
+    if reg == DR_WING_R || reg == DR_WING_R_TIP {
+        let ax = abs_f(px)
+        let wt = smoothstep(0.34, 0.52, ax) * 0.88
+        let wc = (1.0 - smoothstep(0.11, 0.20, ax)) * 0.36
+        return make_w3(6u32, max_f(0.10, 1.0 - wt - wc), 7u32, wt, 2u32, wc)
+    }
+    if reg == DR_WING_L || reg == DR_WING_L_TIP {
+        let ax = abs_f(px)
+        let wt = smoothstep(0.34, 0.52, ax) * 0.88
+        let wc = (1.0 - smoothstep(0.11, 0.20, ax)) * 0.36
+        return make_w3(8u32, max_f(0.10, 1.0 - wt - wc), 9u32, wt, 2u32, wc)
+    }
+    if reg == DR_LEG_FR {
+        let wc = smoothstep(0.32, 0.42, py) * 0.35
+        return make_w2(10u32, 1.0 - wc, 2u32, wc)
+    }
+    if reg == DR_LEG_FL {
+        let wc = smoothstep(0.32, 0.42, py) * 0.35
+        return make_w2(11u32, 1.0 - wc, 2u32, wc)
+    }
+    if reg == DR_LEG_BR {
+        let wp = smoothstep(0.25, 0.35, py) * 0.35
+        return make_w2(12u32, 1.0 - wp, 1u32, wp)
+    }
+    if reg == DR_LEG_BL {
+        let wp = smoothstep(0.25, 0.35, py) * 0.35
+        return make_w2(13u32, 1.0 - wp, 1u32, wp)
+    }
+    if reg == DR_TAIL_TIP {
+        return make_w1(15u32)
+    }
+    if reg == DR_TAIL_BASE {
+        let wt = smoothstep(-0.44, -0.58, pz) * 0.85
+        let wp = smoothstep(-0.30, -0.20, pz) * 0.40
+        return make_w3(14u32, max_f(0.15, 1.0 - wt - wp), 15u32, wt, 1u32, wp)
+    }
+    if reg == DR_PELVIS {
+        let wc = smoothstep(-0.08, 0.12, pz) * 0.45
+        return make_w2(1u32, 1.0 - wc, 2u32, wc)
+    }
+    let wp = (1.0 - smoothstep(-0.08, 0.14, pz)) * 0.80
+    make_w2(2u32, 1.0 - wp, 1u32, wp)
+}
+
+pub fn eval_dragon_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_rear = smoothstep(0.00, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.56, t_norm))
+        let w_fire = smoothstep(0.34, 0.52, t_norm) * (1.0 - smoothstep(0.72, 0.98, t_norm))
+
+        let dy = 0.060 * w_rear + 0.022 * w_fire
+        let dz = -0.040 * w_rear + 0.050 * w_fire
+
+        let pelv_rx = -0.20 * w_rear - 0.05 * w_fire
+        let chest_rx = -0.24 * w_rear + 0.12 * w_fire
+        let neck_rx = -0.18 * w_rear + 0.20 * w_fire
+        let head_rx = 0.14 * w_rear - 0.16 * w_fire
+        let jaw_rx = 0.20 * w_rear + 0.50 * w_fire
+
+        let wr_rz = 0.22 * w_rear - 0.14 * w_fire
+        let wr_ry = -0.24 * w_rear + 0.26 * w_fire
+        let wrt_rz = 0.16 * w_rear - 0.10 * w_fire
+
+        let wl_rz = -0.22 * w_rear + 0.14 * w_fire
+        let wl_ry = 0.24 * w_rear - 0.26 * w_fire
+        let wlt_rz = -0.16 * w_rear + 0.10 * w_fire
+
+        let fr_rx = 0.38 * w_rear - 0.10 * w_fire
+        let br_rx = 0.18 * w_rear + 0.05 * w_fire
+        let tb_rx = 0.14 * w_rear - 0.22 * w_fire
+        let tt_rx = 0.18 * w_rear - 0.28 * w_fire
+
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(pelv_rx, 0.0, 0.0),
+            quat_euler_yxz(chest_rx, 0.04 * w_fire, 0.0),
+            quat_euler_yxz(neck_rx, -0.04 * w_fire, 0.0),
+            quat_euler_yxz(head_rx, 0.0, 0.0),
+            quat_euler_yxz(jaw_rx, 0.0, 0.0),
+            quat_euler_yxz(-0.10 * w_rear, wr_ry, wr_rz),
+            quat_euler_yxz(0.0, -0.14 * w_fire, wrt_rz),
+            quat_euler_yxz(-0.10 * w_rear, wl_ry, wl_rz),
+            quat_euler_yxz(0.0, 0.14 * w_fire, wlt_rz),
+            quat_euler_yxz(fr_rx, 0.0, -0.06 * w_rear),
+            quat_euler_yxz(fr_rx, 0.0, 0.06 * w_rear),
+            quat_euler_yxz(br_rx, 0.0, 0.0),
+            quat_euler_yxz(br_rx, 0.0, 0.0),
+            quat_euler_yxz(tb_rx, 0.14 * w_fire, 0.0),
+            quat_euler_yxz(tt_rx, 0.20 * w_fire, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.020 * s1, 0.025 * c1, 0.0),
+        quat_euler_yxz(-0.042 * s1, -0.020 * c1, 0.0),
+        quat_euler_yxz(0.038 * s1, 0.070 * c1, 0.0),
+        quat_euler_yxz(-0.024 * s1, 0.055 * s1, 0.018 * c1),
+        quat_euler_yxz(0.07 + 0.070 * s2, 0.0, 0.0),
+        quat_euler_yxz(0.0, -0.05 * s1, 0.07 * s1),
+        quat_euler_yxz(0.0, -0.04 * c1, 0.06 * c1),
+        quat_euler_yxz(0.0, 0.05 * s1, -0.07 * s1),
+        quat_euler_yxz(0.0, 0.04 * c1, -0.06 * c1),
+        quat_euler_yxz(0.028 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.028 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.04 * c1, 0.14 * s1, 0.0),
+        quat_euler_yxz(0.06 * s1, 0.20 * c1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.014 * s1, 0.0], rots }
+}

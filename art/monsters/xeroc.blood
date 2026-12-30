@@ -1,0 +1,444 @@
+use baku;
+
+const XE_BODY: u32 = 1u32;
+const XE_LID: u32 = 2u32;
+const XE_TONGUE_BASE: u32 = 3u32;
+const XE_TONGUE_MID: u32 = 4u32;
+const XE_TONGUE_TIP: u32 = 5u32;
+
+struct XerocMats {
+    pub basalt: LookMat
+    pub iron: LookMat
+    pub bone: LookMat
+    pub gum: LookMat
+    pub tongue: LookMat
+    pub maw_glow: LookMat
+}
+
+fn create_xeroc_mats(s: baku.Scene) -> XerocMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_look_mat(s, LookMatSpec {
+        name: "XerocBasalt",
+        base_col: baku.srgb(0.115, 0.122, 0.148),
+        var_col: baku.srgb(0.205, 0.218, 0.252),
+        edge_col: baku.srgb(0.365, 0.392, 0.445),
+        ink_col: col_ink_deep(),
+        metallic: 0.08,
+        rough_min: 0.62,
+        rough_max: 0.86,
+        ao_dist: 0.14,
+        ao_strength: 0.94,
+        edge_radius: 0.012,
+        edge_strength: 0.44,
+        noise_scale: 18.0,
+        bump_strength: 0.32,
+        bump_dist: 0.005,
+        coat: 0.0,
+        fold_contrast: 0.20,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let iron = make_look_mat(s, LookMatSpec {
+        name: "XerocIron",
+        base_col: col_iron_dark(),
+        var_col: col_iron_light(),
+        edge_col: baku.srgb(0.560, 0.508, 0.470),
+        ink_col: col_ink_deep(),
+        metallic: 0.68,
+        rough_min: 0.34,
+        rough_max: 0.56,
+        ao_dist: 0.10,
+        ao_strength: 0.92,
+        edge_radius: 0.010,
+        edge_strength: 0.54,
+        noise_scale: 24.0,
+        bump_strength: 0.26,
+        bump_dist: 0.004,
+        coat: 0.0,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let bone = make_look_mat(s, LookMatSpec {
+        name: "XerocBoneTeeth",
+        base_col: col_bone_base(),
+        var_col: col_bone_hi(),
+        edge_col: baku.srgb(0.985, 0.968, 0.930),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.32,
+        rough_max: 0.50,
+        ao_dist: 0.07,
+        ao_strength: 0.86,
+        edge_radius: 0.007,
+        edge_strength: 0.38,
+        noise_scale: 22.0,
+        bump_strength: 0.10,
+        bump_dist: 0.002,
+        coat: 0.24,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let gum = make_look_mat(s, LookMatSpec {
+        name: "XerocGum",
+        base_col: baku.srgb(0.160, 0.018, 0.024),
+        var_col: baku.srgb(0.360, 0.036, 0.044),
+        edge_col: baku.srgb(0.580, 0.070, 0.078),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.22,
+        rough_max: 0.38,
+        ao_dist: 0.10,
+        ao_strength: 0.92,
+        edge_radius: 0.008,
+        edge_strength: 0.24,
+        noise_scale: 18.0,
+        bump_strength: 0.18,
+        bump_dist: 0.003,
+        coat: 0.85,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let tongue = make_look_mat(s, LookMatSpec {
+        name: "XerocTongue",
+        base_col: baku.srgb(0.680, 0.055, 0.078),
+        var_col: baku.srgb(0.900, 0.118, 0.135),
+        edge_col: baku.srgb(0.980, 0.240, 0.220),
+        ink_col: col_crimson_shadow(),
+        metallic: 0.0,
+        rough_min: 0.09,
+        rough_max: 0.20,
+        ao_dist: 0.09,
+        ao_strength: 0.78,
+        edge_radius: 0.009,
+        edge_strength: 0.32,
+        noise_scale: 16.0,
+        bump_strength: 0.14,
+        bump_dist: 0.003,
+        coat: 1.0,
+        fold_contrast: 0.0,
+        emit_col: [0.35, 0.012, 0.010],
+        emit_strength: 0.25,
+    })?
+
+    let maw_glow = make_look_mat(s, LookMatSpec {
+        name: "XerocMawGlow",
+        base_col: col_crimson_deep(),
+        var_col: col_crimson_mid(),
+        edge_col: col_crimson_core(),
+        ink_col: col_crimson_shadow(),
+        metallic: 0.0,
+        rough_min: 0.16,
+        rough_max: 0.30,
+        ao_dist: 0.08,
+        ao_strength: 0.45,
+        edge_radius: 0.008,
+        edge_strength: 0.24,
+        noise_scale: 14.0,
+        bump_strength: 0.10,
+        bump_dist: 0.002,
+        coat: 0.85,
+        fold_contrast: 0.0,
+        emit_col: [0.95, 0.028, 0.016],
+        emit_strength: 2.1,
+    })?
+
+    XerocMats { basalt, iron, bone, gum, tongue, maw_glow }
+}
+
+fn lid_xform(pt: [f32; 3], open_rad: f32) -> [f32; 3] {
+    let hy = 0.200f32
+    let hz = 0.335f32
+    let dy = pt[1] - hy
+    let dz = pt[2] - hz
+    let c = std.f32.cos(open_rad)
+    let sn = std.f32.sin(open_rad)
+    [pt[0], hy + dy * c - dz * sn, hz + dy * sn + dz * c]
+}
+
+fn build_xeroc_base(s: baku.Scene, m: XerocMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_chamfered_box(s, "XerocFloor", m.basalt.mat, 0.56, 0.42, 0.09, 0.0, 0.0, 0.045, 0.0, 0.0, 0.0, 0.014, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocFrontWall", m.basalt.mat, 0.55, 0.075, 0.265, 0.0, -0.172, 0.195, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocBackWall", m.basalt.mat, 0.55, 0.075, 0.265, 0.0, 0.172, 0.195, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocSideR", m.basalt.mat, 0.075, 0.39, 0.265, -0.242, 0.0, 0.195, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocSideL", m.basalt.mat, 0.075, 0.39, 0.265, 0.242, 0.0, 0.195, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+
+    parts.push(build_chamfered_box(s, "XerocGumRimF", m.gum.mat, 0.48, 0.068, 0.068, 0.0, -0.165, 0.296, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocGumRimR", m.gum.mat, 0.068, 0.32, 0.068, -0.228, -0.02, 0.296, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocGumRimL", m.gum.mat, 0.068, 0.32, 0.068, 0.228, -0.02, 0.296, 0.0, 0.0, 0.0, 0.012, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocMawBed", m.gum.mat, 0.44, 0.28, 0.12, 0.0, 0.01, 0.205, 0.0, 0.0, 0.0, 0.014, XE_BODY, 0.5)?)
+    parts.push(build_chamfered_box(s, "XerocMawCore", m.maw_glow.mat, 0.32, 0.11, 0.16, 0.0, 0.095, 0.270, 0.28, 0.0, 0.0, 0.024, XE_BODY, 0.5)?)
+
+    parts.push(build_simple_box(s, "XerocBotTrimF", m.iron.mat, 0.59, 0.044, 0.056, 0.0, -0.200, 0.028, 0.0, 0.0, 0.0, XE_BODY)?)
+    parts.push(build_simple_box(s, "XerocBotTrimB", m.iron.mat, 0.59, 0.044, 0.056, 0.0, 0.200, 0.028, 0.0, 0.0, 0.0, XE_BODY)?)
+    parts.push(build_simple_box(s, "XerocBotTrimR", m.iron.mat, 0.044, 0.44, 0.056, -0.275, 0.0, 0.028, 0.0, 0.0, 0.0, XE_BODY)?)
+    parts.push(build_simple_box(s, "XerocBotTrimL", m.iron.mat, 0.044, 0.44, 0.056, 0.275, 0.0, 0.028, 0.0, 0.0, 0.0, XE_BODY)?)
+
+    parts.push(build_simple_box(s, "XerocRimF", m.iron.mat, 0.59, 0.036, 0.042, 0.0, -0.204, 0.315, 0.0, 0.0, 0.0, XE_BODY)?)
+    parts.push(build_simple_box(s, "XerocRimR", m.iron.mat, 0.036, 0.44, 0.042, -0.276, 0.0, 0.315, 0.0, 0.0, 0.0, XE_BODY)?)
+    parts.push(build_simple_box(s, "XerocRimL", m.iron.mat, 0.036, 0.44, 0.042, 0.276, 0.0, 0.315, 0.0, 0.0, 0.0, XE_BODY)?)
+
+    let strap_x: [f32; 4] = [-0.268, -0.138, 0.138, 0.268]
+    for i in 0u64..4u64 {
+        let sx = strap_x[i]
+        let w = if i == 0u64 || i == 3u64 { 0.052f32 } else { 0.044f32 }
+        parts.push(build_simple_box(s, "XerocStrapF_${i}", m.iron.mat, w, 0.026, 0.315, sx, -0.214, 0.168, 0.0, 0.0, 0.0, XE_BODY)?)
+        parts.push(build_simple_box(s, "XerocStrapB_${i}", m.iron.mat, w, 0.026, 0.315, sx, 0.214, 0.168, 0.0, 0.0, 0.0, XE_BODY)?)
+        parts.push(build_simple_box(s, "XerocRivetF1_${i}", m.iron.mat, 0.022, 0.020, 0.022, sx, -0.228, 0.088, 0.0, 0.0, 0.0, XE_BODY)?)
+        parts.push(build_simple_box(s, "XerocRivetF2_${i}", m.iron.mat, 0.022, 0.020, 0.022, sx, -0.228, 0.258, 0.0, 0.0, 0.0, XE_BODY)?)
+    }
+
+    parts.push(build_chamfered_box(s, "XerocLockPlate", m.iron.mat, 0.125, 0.042, 0.128, 0.02, -0.220, 0.192, 0.0, 0.0, 0.0, 0.008, XE_BODY, 0.5)?)
+    parts.push(build_simple_box(s, "XerocKeyhole", m.basalt.mat, 0.020, 0.018, 0.042, 0.02, -0.238, 0.188, 0.0, 0.0, 0.0, XE_BODY)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "XerocHandle_${tag}", m.iron.mat, 0.032, 0.155, 0.040, sx * 0.296f32, 0.0, 0.185, 0.0, 0.0, 0.0, XE_BODY)?)
+    }
+
+    let l_fx: [f32; 7] = [-0.215, -0.145, -0.072, 0.005, 0.076, 0.146, 0.215]
+    let l_fh: [f32; 7] = [0.102, 0.068, 0.082, 0.062, 0.084, 0.066, 0.104]
+    let l_lean: [f32; 7] = [0.014, -0.008, 0.006, 0.0, -0.008, 0.008, -0.014]
+    for i in 0u64..7u64 {
+        let bpt: [f32; 3] = [l_fx[i], -0.172, 0.312]
+        let tpt: [f32; 3] = [l_fx[i] + l_lean[i], -0.154, 0.312 + l_fh[i]]
+        parts.push(build_spike(s, "XerocToothLowF_${i}", m.bone.mat, bpt, tpt, 0.020, 0.018, 4u64, XE_BODY)?)
+    }
+    let side_y: [f32; 3] = [-0.11, -0.02, 0.07]
+    for i in 0u64..3u64 {
+        for si in 0u64..2u64 {
+            let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+            let tag = if si == 0u64 { "R" } else { "L" }
+            let h = if i == 0u64 { 0.086f32 } else if i == 1u64 { 0.068f32 } else { 0.056f32 }
+            parts.push(build_spike(
+                s,
+                "XerocToothLowS_${tag}_${i}",
+                m.bone.mat,
+                [sx * 0.232f32, side_y[i], 0.312],
+                [sx * 0.208f32, side_y[i], 0.312 + h],
+                0.018,
+                0.017,
+                4u64,
+                XE_BODY,
+            )?)
+        }
+    }
+}
+
+fn build_xeroc_lid(s: baku.Scene, m: XerocMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let open_rad = -0.82f32
+    let xs: [f32; 4] = [-0.278, -0.228, 0.228, 0.278]
+    let arch_y: [f32; 5] = [-0.205, -0.135, 0.000, 0.135, 0.205]
+    let arch_z: [f32; 5] = [0.340, 0.448, 0.492, 0.448, 0.340]
+
+    let lid_o: Vec<Vec<[f32; 3]>> = []
+    let lid_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..4u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let p_out = lid_xform([xs[r], arch_y[c], arch_z[c]], open_rad)
+            let p_in = lid_xform([xs[r] * 0.90f32, arch_y[c] * 0.84f32, max_f(0.342, arch_z[c] - 0.056)], open_rad)
+            orow.push(p_out)
+            irow.push(p_in)
+        }
+        lid_o.push(orow)
+        lid_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "XerocLidVault", m.basalt.mat, lid_o, lid_i, XE_LID, 0.0)?)
+
+    let gum_o: Vec<Vec<[f32; 3]>> = []
+    let gum_i: Vec<Vec<[f32; 3]>> = []
+    let gxs: [f32; 2] = [-0.228, 0.228]
+    for r in 0u64..2u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            orow.push(lid_xform([gxs[r], arch_y[c] * 0.82f32, max_f(0.344, arch_z[c] - 0.058)], open_rad))
+            irow.push(lid_xform([gxs[r], arch_y[c] * 0.78f32, max_f(0.342, arch_z[c] - 0.072)], open_rad))
+        }
+        gum_o.push(orow)
+        gum_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "XerocPalateGum", m.gum.mat, gum_o, gum_i, XE_LID, 0.0)?)
+
+    let glow_o: Vec<Vec<[f32; 3]>> = []
+    let glow_i: Vec<Vec<[f32; 3]>> = []
+    let pxs: [f32; 2] = [-0.145, 0.145]
+    let py_sub: [f32; 3] = [0.02, 0.10, 0.16]
+    let pz_sub: [f32; 3] = [0.405, 0.395, 0.355]
+    for r in 0u64..2u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..3u64 {
+            orow.push(lid_xform([pxs[r], py_sub[c], pz_sub[c]], open_rad))
+            irow.push(lid_xform([pxs[r], py_sub[c], pz_sub[c] - 0.018], open_rad))
+        }
+        glow_o.push(orow)
+        glow_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "XerocPalateGlow", m.maw_glow.mat, glow_o, glow_i, XE_LID, 0.0)?)
+
+    let band_x: [f32; 4] = [-0.264, -0.138, 0.138, 0.264]
+    for b in 0u64..4u64 {
+        let bx = band_x[b]
+        let bw = if b == 0u64 || b == 3u64 { 0.026f32 } else { 0.022f32 }
+        let bo: Vec<Vec<[f32; 3]>> = []
+        let bi: Vec<Vec<[f32; 3]>> = []
+        let bxs: [f32; 2] = [bx - bw, bx + bw]
+        for r in 0u64..2u64 {
+            let orow: Vec<[f32; 3]> = []
+            let irow: Vec<[f32; 3]> = []
+            for c in 0u64..5u64 {
+                orow.push(lid_xform([bxs[r], arch_y[c] * 1.07f32, arch_z[c] + 0.020], open_rad))
+                irow.push(lid_xform([bxs[r], arch_y[c] * 0.99f32, arch_z[c] - 0.006], open_rad))
+            }
+            bo.push(orow)
+            bi.push(irow)
+        }
+        parts.push(build_thick_sheet(s, "XerocLidBand_${b}", m.iron.mat, bo, bi, XE_LID, 0.0)?)
+    }
+
+    let u_fx: [f32; 7] = [-0.215, -0.145, -0.072, 0.005, 0.076, 0.146, 0.215]
+    let u_fh: [f32; 7] = [0.112, 0.074, 0.094, 0.072, 0.096, 0.072, 0.114]
+    let u_lean: [f32; 7] = [0.015, -0.008, 0.006, 0.0, -0.006, 0.008, -0.015]
+    for i in 0u64..7u64 {
+        let bpt = lid_xform([u_fx[i], -0.175, 0.344], open_rad)
+        let tpt = lid_xform([u_fx[i] + u_lean[i], -0.155, 0.344 - u_fh[i]], open_rad)
+        parts.push(build_spike(s, "XerocToothUpF_${i}", m.bone.mat, bpt, tpt, 0.021, 0.019, 4u64, XE_LID)?)
+    }
+    let side_y: [f32; 3] = [-0.11, -0.02, 0.07]
+    for i in 0u64..3u64 {
+        for si in 0u64..2u64 {
+            let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+            let tag = if si == 0u64 { "R" } else { "L" }
+            let h = if i == 0u64 { 0.092f32 } else if i == 1u64 { 0.072f32 } else { 0.058f32 }
+            let bpt = lid_xform([sx * 0.232f32, side_y[i], 0.344], open_rad)
+            let tpt = lid_xform([sx * 0.208f32, side_y[i], 0.344 - h], open_rad)
+            parts.push(build_spike(s, "XerocToothUpS_${tag}_${i}", m.bone.mat, bpt, tpt, 0.018, 0.018, 4u64, XE_LID)?)
+        }
+    }
+}
+
+fn build_xeroc_tongue(s: baku.Scene, m: XerocMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let t_pts: Vec<[f32; 3]> = [
+        [0.00, 0.06, 0.255],
+        [-0.02, -0.03, 0.295],
+        [-0.06, -0.13, 0.328],
+        [-0.10, -0.22, 0.315],
+        [-0.13, -0.28, 0.265],
+        [-0.14, -0.32, 0.195],
+        [-0.11, -0.35, 0.135],
+        [-0.06, -0.37, 0.120],
+        [-0.02, -0.36, 0.155],
+    ]
+    let t_rx: Vec<f32> = [0.078, 0.072, 0.062, 0.054, 0.048, 0.040, 0.030, 0.020, 0.009]
+    let t_ry: Vec<f32> = [0.038, 0.034, 0.030, 0.026, 0.023, 0.020, 0.017, 0.013, 0.007]
+    parts.push(build_oriented_tube(s, "XerocTongue", m.tongue.mat, t_pts, t_rx, t_ry, 8u64, true, true, XE_TONGUE_BASE, 32.0)?)
+}
+
+pub fn build_xeroc_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_xeroc_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_xeroc_base(s, m, mut parts)?
+    build_xeroc_lid(s, m, mut parts)?
+    build_xeroc_tongue(s, m, mut parts)?
+
+    let hero = parts[0]
+    let rest: Vec<baku.Obj> = []
+    for i in 1u64..parts.len() {
+        rest.push(parts[i])
+    }
+    let _ = hero.join(rest)?
+    let _ = hero.recalc_normals(false)?
+
+    let b = hero.bounds()?
+    let dz = -b.min[2]
+    let _ = hero.move_by(0.0, 0.0, dz)?
+
+    let mats: Vec<LookMat> = [m.basalt, m.iron, m.bone, m.gum, m.tongue, m.maw_glow]
+    (hero, mats)
+}
+
+pub fn bake_xeroc(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_xeroc_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "xeroc", true)?
+}
+
+pub fn xeroc_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.160, 0.000] },
+        JointDef { name: "lid", parent: 1, head: [0.000, 0.335, -0.200] },
+        JointDef { name: "tongue_base", parent: 1, head: [-0.020, 0.280, 0.030] },
+        JointDef { name: "tongue_mid", parent: 3, head: [-0.100, 0.310, 0.220] },
+        JointDef { name: "tongue_tip", parent: 4, head: [-0.120, 0.180, 0.330] },
+    ]
+}
+
+pub fn xeroc_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = py
+    let _ = g
+    if reg == XE_LID {
+        return make_w1(2u32)
+    }
+    if reg == XE_TONGUE_BASE || reg == XE_TONGUE_MID || reg == XE_TONGUE_TIP {
+        let wt = smoothstep(0.25, 0.34, pz) * 0.90
+        let wm = smoothstep(0.10, 0.25, pz) * (1.0 - wt)
+        let wb = max_f(0.05, 1.0 - wt - wm)
+        return make_w3(3u32, wb, 4u32, wm, 5u32, wt)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_xeroc_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "chomp" {
+        let w_open = smoothstep(0.00, 0.30, t_norm) * (1.0 - smoothstep(0.32, 0.50, t_norm))
+        let w_snap = smoothstep(0.42, 0.58, t_norm) * (1.0 - smoothstep(0.72, 0.98, t_norm))
+
+        let dy = 0.032 * w_open + 0.068 * w_snap
+        let dz = -0.025 * w_open + 0.055 * w_snap
+
+        let body_rx = -0.15 * w_open + 0.10 * w_snap
+        let lid_rx = -0.34 * w_open + 0.44 * w_snap
+
+        let tb_rx = -0.18 * w_open + 0.22 * w_snap
+        let tm_rx = -0.32 * w_open + 0.26 * w_snap
+        let tm_ry = 0.24 * w_open - 0.32 * w_snap
+        let tt_rx = -0.26 * w_open + 0.34 * w_snap
+        let tt_ry = 0.38 * w_open - 0.46 * w_snap
+
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(body_rx, 0.0, 0.0),
+            quat_euler_yxz(lid_rx, 0.0, 0.0),
+            quat_euler_yxz(tb_rx, 0.0, 0.0),
+            quat_euler_yxz(tm_rx, tm_ry, 0.0),
+            quat_euler_yxz(tt_rx, tt_ry, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.025 * s1, 0.020 * c1, 0.0),
+        quat_euler_yxz(-0.110 * s1 + 0.03, 0.0, 0.0),
+        quat_euler_yxz(0.080 * s1, 0.120 * c1, 0.0),
+        quat_euler_yxz(0.140 * c1, 0.220 * s1, 0.0),
+        quat_euler_yxz(0.180 * s2, 0.280 * c1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.008 * (0.5 + 0.5 * s1), 0.0], rots }
+}

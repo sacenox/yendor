@@ -1,0 +1,428 @@
+use baku;
+
+const PH_PUDDLE: u32 = 0u32;
+const PH_BODY: u32 = 1u32;
+const PH_HEAD: u32 = 2u32;
+const PH_ARM_R: u32 = 3u32;
+const PH_ARM_L: u32 = 4u32;
+const PH_HEM_F: u32 = 5u32;
+const PH_HEM_B: u32 = 6u32;
+
+struct PhantomMats {
+    pub shroud: LookMat
+    pub shroud_inner: LookMat
+    pub ink_void: LookMat
+    pub puddle: LookMat
+}
+
+fn create_phantom_mats(s: baku.Scene) -> PhantomMats needs { baku.Baku } fails { baku.BaError } {
+    let shroud = make_look_mat(s, LookMatSpec {
+        name: "PhantomShroud",
+        base_col: baku.srgb(0.845, 0.830, 0.795),
+        var_col: baku.srgb(0.958, 0.942, 0.908),
+        edge_col: baku.srgb(0.992, 0.985, 0.962),
+        ink_col: baku.srgb(0.075, 0.088, 0.118),
+        metallic: 0.0,
+        rough_min: 0.56,
+        rough_max: 0.78,
+        ao_dist: 0.20,
+        ao_strength: 0.96,
+        edge_radius: 0.012,
+        edge_strength: 0.36,
+        noise_scale: 14.0,
+        bump_strength: 0.16,
+        bump_dist: 0.004,
+        coat: 0.0,
+        fold_contrast: 0.48,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let shroud_inner = make_look_mat(s, LookMatSpec {
+        name: "PhantomInner",
+        base_col: baku.srgb(0.140, 0.162, 0.205),
+        var_col: baku.srgb(0.240, 0.270, 0.325),
+        edge_col: baku.srgb(0.400, 0.435, 0.490),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.78,
+        rough_max: 0.95,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.010,
+        edge_strength: 0.16,
+        noise_scale: 16.0,
+        bump_strength: 0.14,
+        bump_dist: 0.003,
+        coat: 0.0,
+        fold_contrast: 0.30,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let ink_void = make_look_mat(s, LookMatSpec {
+        name: "PhantomInkVoid",
+        base_col: col_ink_deep(),
+        var_col: col_ink_deep(),
+        edge_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.96,
+        rough_max: 0.99,
+        ao_dist: 0.06,
+        ao_strength: 0.98,
+        edge_radius: 0.004,
+        edge_strength: 0.0,
+        noise_scale: 12.0,
+        bump_strength: 0.01,
+        bump_dist: 0.001,
+        coat: 0.0,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    let puddle = make_look_mat(s, LookMatSpec {
+        name: "PhantomPuddle",
+        base_col: col_ink_deep(),
+        var_col: baku.srgb(0.022, 0.024, 0.032),
+        edge_col: col_ink_deep(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.90,
+        rough_max: 0.98,
+        ao_dist: 0.06,
+        ao_strength: 0.96,
+        edge_radius: 0.004,
+        edge_strength: 0.0,
+        noise_scale: 18.0,
+        bump_strength: 0.02,
+        bump_dist: 0.001,
+        coat: 0.0,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+
+    PhantomMats { shroud, shroud_inner, ink_void, puddle }
+}
+
+fn build_phantom_puddle(s: baku.Scene, m: PhantomMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let ns = 16u64
+    let tau = 6.2831853f32
+    let r_bot: Vec<[f32; 3]> = []
+    let r_top: Vec<[f32; 3]> = []
+    for k in 0u64..ns {
+        let a = tau * k.to_f32() / ns.to_f32()
+        let wave = 0.210f32
+            + 0.044f32 * std.f32.sin(a * 3.0 + 0.5)
+            + 0.028f32 * std.f32.cos(a * 5.0 - 0.8)
+            + 0.016f32 * std.f32.sin(a * 7.0 + 1.2)
+        let rx = wave * 1.10f32
+        let ry = wave * 0.92f32
+        let px = rx * std.f32.cos(a)
+        let py = ry * std.f32.sin(a) + 0.020f32
+        r_bot.push([px, py, 0.000])
+        r_top.push([px * 0.94f32, py * 0.94f32, 0.005])
+    }
+    parts.push(build_loft(s, "PhantomPuddleMain", m.puddle.mat, [r_bot, r_top], true, true, PH_PUDDLE, 0.0)?)
+
+    let drops: [[f32; 3]; 4] = [
+        [-0.25, -0.12, 0.036],
+        [0.24, 0.15, 0.040],
+        [0.14, -0.21, 0.028],
+        [-0.18, 0.20, 0.032],
+    ]
+    for d in 0u64..4u64 {
+        let db: Vec<[f32; 3]> = []
+        let dt: Vec<[f32; 3]> = []
+        let dr = drops[d][2]
+        for k in 0u64..6u64 {
+            let a = tau * k.to_f32() / 6.0f32
+            let px = drops[d][0] + dr * std.f32.cos(a)
+            let py = drops[d][1] + dr * std.f32.sin(a)
+            db.push([px, py, 0.000])
+            dt.push([drops[d][0] + dr * 0.85 * std.f32.cos(a), drops[d][1] + dr * 0.85 * std.f32.sin(a), 0.004])
+        }
+        parts.push(build_loft(s, "PhantomDrop_${d}", m.puddle.mat, [db, dt], true, true, PH_PUDDLE, 0.0)?)
+    }
+}
+
+fn build_phantom_shroud(s: baku.Scene, m: PhantomMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let ns = 18u64
+    let nr = 9u64
+    let tau = 6.2831853f32
+    let z_lvls: [f32; 9] = [0.155, 0.265, 0.375, 0.485, 0.595, 0.695, 0.785, 0.875, 0.945]
+    let rx_lvls: [f32; 9] = [0.225, 0.210, 0.194, 0.182, 0.175, 0.156, 0.118, 0.088, 0.022]
+    let ry_lvls: [f32; 9] = [0.195, 0.182, 0.168, 0.154, 0.145, 0.132, 0.114, 0.094, 0.024]
+    let y_off: [f32; 9] = [0.115, 0.078, 0.046, 0.020, 0.002, -0.010, -0.014, -0.004, 0.032]
+    let pleat_amp: [f32; 9] = [0.048, 0.040, 0.032, 0.024, 0.018, 0.014, 0.010, 0.006, 0.002]
+
+    let outer_rings: Vec<Vec<[f32; 3]>> = []
+    let inner_rings: Vec<Vec<[f32; 3]>> = []
+
+    for r in 0u64..nr {
+        let oring: Vec<[f32; 3]> = []
+        let iring: Vec<[f32; 3]> = []
+        for k in 0u64..ns {
+            let a = tau * k.to_f32() / ns.to_f32()
+            let ca = std.f32.cos(a)
+            let sa = std.f32.sin(a)
+            let fl = pleat_amp[r] * std.f32.sin(a * 7.0 + 0.35)
+                + pleat_amp[r] * 0.45 * std.f32.cos(a * 4.0 - 0.5)
+            let rr_x = max_f(0.014, rx_lvls[r] + fl)
+            let rr_y = max_f(0.014, ry_lvls[r] + fl)
+            let px = ca * rr_x
+            let py = y_off[r] + sa * rr_y
+            let ragged = if r == 0u64 {
+                0.046f32 * std.f32.sin(a * 5.0 + 0.6) + 0.028f32 * std.f32.cos(a * 3.0)
+            } else if r == 1u64 {
+                0.020f32 * std.f32.sin(a * 5.0 + 0.6)
+            } else {
+                0.0f32
+            }
+            let pz = z_lvls[r] + ragged
+            oring.push([px, py, pz])
+            iring.push([px * 0.84f32, y_off[r] + sa * rr_y * 0.84f32, pz + 0.008])
+        }
+        outer_rings.push(oring)
+        inner_rings.push(iring)
+    }
+
+    parts.push(build_loft(s, "PhantomShroudOuter", m.shroud.mat, outer_rings, false, true, PH_BODY, 32.0)?)
+
+    let bot_inner: Vec<Vec<[f32; 3]>> = [inner_rings[3].clone(), inner_rings[2].clone(), inner_rings[1].clone(), inner_rings[0].clone()]
+    parts.push(build_loft(s, "PhantomShroudInner", m.shroud_inner.mat, bot_inner, true, false, PH_BODY, 24.0)?)
+
+    let wisp_ang: [f32; 6] = [0.22, 1.15, 2.15, 3.30, 4.45, 5.45]
+    let wisp_len: [f32; 6] = [0.125, 0.145, 0.135, 0.120, 0.110, 0.115]
+    for w in 0u64..6u64 {
+        let a = wisp_ang[w]
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let base: [f32; 3] = [ca * 0.195f32, 0.095 + sa * 0.175f32, 0.230]
+        let mid: [f32; 3] = [ca * 0.228f32, 0.135 + sa * 0.198f32, 0.230 - wisp_len[w] * 0.52]
+        let tip: [f32; 3] = [ca * 0.252f32, 0.185 + sa * 0.215f32, max_f(0.112, 0.230 - wisp_len[w])]
+        let reg_w = if sa < 0.0f32 { PH_HEM_F } else { PH_HEM_B }
+        parts.push(build_oriented_tube(s, "PhantomWisp_${w}", m.shroud.mat, [base, mid, tip], [0.038, 0.022, 0.004], [0.016, 0.011, 0.004], 4u64, true, true, reg_w, 0.0)?)
+    }
+}
+
+fn build_phantom_face_and_hood(s: baku.Scene, m: PhantomMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let cowl_o: Vec<Vec<[f32; 3]>> = []
+    let cowl_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..9u64 {
+            let u = (c.to_f32() / 8.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.15f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.115, 0.098, t)
+            let rz = lerp_f(0.116, 0.098, t)
+            let peak = if ca > 0.0f32 { ca * ca * 0.045f32 } else { 0.0f32 }
+            let px = sa * rx
+            let pz = 0.808 + ca * rz + peak
+            let py = lerp_f(-0.148, -0.092, t) + (1.0f32 - ca) * 0.022f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.86f32, py + 0.018f32, pz - 0.008f32 * ca])
+        }
+        cowl_o.push(orow)
+        cowl_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "PhantomCowlRim", m.shroud.mat, cowl_o, cowl_i, PH_HEAD, 26.0)?)
+
+    let mask_o: Vec<Vec<[f32; 3]>> = []
+    let mask_i: Vec<Vec<[f32; 3]>> = []
+    let mzs: [f32; 5] = [0.715, 0.758, 0.806, 0.850, 0.878]
+    let mws: [f32; 5] = [0.068, 0.084, 0.088, 0.074, 0.042]
+    let mys: [f32; 5] = [-0.128, -0.140, -0.145, -0.136, -0.118]
+    for r in 0u64..5u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let u = (c.to_f32() / 4.0f32) * 2.0f32 - 1.0f32
+            let au = abs_f(u)
+            let px = u * mws[r]
+            let py = mys[r] + au * au * 0.036f32
+            orow.push([px, py, mzs[r]])
+            irow.push([px * 0.88f32, py + 0.018f32, mzs[r]])
+        }
+        mask_o.push(orow)
+        mask_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "PhantomFaceVeil", m.shroud.mat, mask_o, mask_i, PH_HEAD, 22.0)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let e_pts: Vec<[f32; 3]> = [
+            [sx * 0.027f32, -0.144, 0.852],
+            [sx * 0.032f32, -0.149, 0.826],
+            [sx * 0.026f32, -0.145, 0.798],
+        ]
+        parts.push(build_oriented_tube(s, "PhantomEye_${tag}", m.ink_void.mat, e_pts, [0.008, 0.016, 0.007], [0.008, 0.012, 0.006], 6u64, true, true, PH_HEAD, 18.0)?)
+    }
+
+    let m_pts: Vec<[f32; 3]> = [
+        [0.0, -0.147, 0.796],
+        [0.0, -0.150, 0.764],
+        [0.0, -0.141, 0.728],
+    ]
+    parts.push(build_oriented_tube(s, "PhantomMouthVoid", m.ink_void.mat, m_pts, [0.013, 0.024, 0.011], [0.010, 0.014, 0.008], 6u64, true, true, PH_HEAD, 18.0)?)
+}
+
+fn build_phantom_arm(s: baku.Scene, sx: f32, tag: str, m: PhantomMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let reg = if sx < 0.0f32 { PH_ARM_R } else { PH_ARM_L }
+
+    let arm_pts: Vec<[f32; 3]> = [
+        [sx * 0.110f32, -0.01, 0.685],
+        [sx * 0.210f32, -0.09, 0.650],
+        [sx * 0.275f32, -0.18, 0.605],
+        [sx * 0.305f32, -0.25, 0.568],
+    ]
+    parts.push(build_oriented_tube(s, "PhantomArm_${tag}", m.shroud.mat, arm_pts, [0.074, 0.062, 0.048, 0.036], [0.080, 0.068, 0.050, 0.026], 7u64, true, true, reg, 26.0)?)
+
+    let d_top: Vec<[f32; 3]> = [
+        [sx * 0.130f32, -0.01, 0.640],
+        [sx * 0.205f32, -0.08, 0.605],
+        [sx * 0.270f32, -0.17, 0.570],
+    ]
+    let d_mid: Vec<[f32; 3]> = [
+        [sx * 0.160f32, 0.03, 0.495],
+        [sx * 0.228f32, -0.04, 0.440],
+        [sx * 0.280f32, -0.12, 0.470],
+    ]
+    let d_bot: Vec<[f32; 3]> = [
+        [sx * 0.185f32, 0.07, 0.380],
+        [sx * 0.245f32, 0.01, 0.320],
+        [sx * 0.295f32, -0.08, 0.385],
+    ]
+    let do_grid: Vec<Vec<[f32; 3]>> = [d_top, d_mid, d_bot]
+    let di_grid: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..3u64 {
+            let p = do_grid[r][c]
+            irow.push([p[0] - sx * 0.012f32, p[1] + 0.018f32, p[2]])
+        }
+        di_grid.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "PhantomSleeveDrape_${tag}", m.shroud.mat, do_grid, di_grid, reg, 24.0)?)
+
+    let palm: [f32; 3] = [sx * 0.305f32, -0.252, 0.566]
+    let f_off_x: [f32; 4] = [-0.022, -0.006, 0.012, 0.026]
+    let f_off_y: [f32; 4] = [-0.056, -0.072, -0.066, -0.046]
+    let f_off_z: [f32; 4] = [-0.068, -0.080, -0.074, -0.056]
+    for f in 0u64..4u64 {
+        let bpt: [f32; 3] = [palm[0] + sx * f_off_x[f] * 0.45, palm[1] - 0.008, palm[2] - 0.005]
+        let mid: [f32; 3] = [palm[0] + sx * (0.018 + f_off_x[f] * 0.8), palm[1] + f_off_y[f] * 0.58, palm[2] + f_off_z[f] * 0.42]
+        let tip: [f32; 3] = [palm[0] + sx * (0.020 + f_off_x[f]), palm[1] + f_off_y[f], palm[2] + f_off_z[f]]
+        parts.push(build_oriented_tube(s, "PhantomFinger_${tag}_${f}", m.shroud.mat, [bpt, mid, tip], [0.009, 0.006, 0.002], [0.008, 0.006, 0.002], 4u64, true, true, reg, 12.0)?)
+    }
+}
+
+pub fn build_phantom_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_phantom_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_phantom_puddle(s, m, mut parts)?
+    build_phantom_shroud(s, m, mut parts)?
+    build_phantom_face_and_hood(s, m, mut parts)?
+    build_phantom_arm(s, -1.0f32, "R", m, mut parts)?
+    build_phantom_arm(s, 1.0f32, "L", m, mut parts)?
+
+    let hero = parts[0]
+    let rest: Vec<baku.Obj> = []
+    for i in 1u64..parts.len() {
+        rest.push(parts[i])
+    }
+    let _ = hero.join(rest)?
+    let _ = hero.recalc_normals(false)?
+
+    let b = hero.bounds()?
+    let dz = -b.min[2]
+    let _ = hero.move_by(0.0, 0.0, dz)?
+
+    let mats: Vec<LookMat> = [m.shroud, m.shroud_inner, m.ink_void, m.puddle]
+    (hero, mats)
+}
+
+pub fn bake_phantom(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_phantom_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "phantom", false)?
+}
+
+pub fn phantom_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.520, 0.000] },
+        JointDef { name: "head", parent: 1, head: [0.000, 0.780, 0.015] },
+        JointDef { name: "arm_r", parent: 1, head: [-0.130, 0.675, 0.015] },
+        JointDef { name: "arm_l", parent: 1, head: [0.130, 0.675, 0.015] },
+        JointDef { name: "hem_front", parent: 1, head: [0.000, 0.340, 0.060] },
+        JointDef { name: "hem_back", parent: 1, head: [0.000, 0.320, -0.120] },
+    ]
+}
+
+pub fn phantom_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = g
+    if reg == PH_PUDDLE || py < 0.04f32 {
+        return make_w1(0u32)
+    }
+    if reg == PH_HEAD {
+        let wb = (1.0 - smoothstep(0.70, 0.78, py)) * 0.30
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == PH_ARM_R {
+        let wb = (1.0 - smoothstep(0.11, 0.21, abs_f(px))) * 0.42
+        return make_w2(3u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == PH_ARM_L {
+        let wb = (1.0 - smoothstep(0.11, 0.21, abs_f(px))) * 0.42
+        return make_w2(4u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == PH_HEM_F {
+        return make_w2(5u32, 0.85, 1u32, 0.15)
+    }
+    if reg == PH_HEM_B {
+        return make_w2(6u32, 0.85, 1u32, 0.15)
+    }
+    if py > 0.75f32 {
+        let wh = smoothstep(0.75, 0.85, py) * 0.85
+        return make_w2(2u32, wh, 1u32, 1.0 - wh)
+    }
+    if py < 0.42f32 {
+        let whem = (1.0 - smoothstep(0.18, 0.42, py)) * 0.85
+        if pz >= 0.0f32 {
+            return make_w2(5u32, whem, 1u32, 1.0 - whem)
+        }
+        return make_w2(6u32, whem, 1u32, 1.0 - whem)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_phantom_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let _ = clip
+    let tau = 6.2831853f32
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+
+    let dx = 0.024 * c1
+    let dy = 0.042 * s1 + 0.008 * s2
+    let dz = 0.014 * s1
+
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.050 * s1, 0.065 * c1, -0.050 * c1),
+        quat_euler_yxz(-0.045 * c1, 0.080 * s1, 0.060 * s1),
+        quat_euler_yxz(-0.120 * s1 - 0.05, 0.075 * c1, -0.090 * c1),
+        quat_euler_yxz(0.120 * s1 - 0.05, -0.075 * c1, 0.090 * c1),
+        quat_euler_yxz(0.110 * c1, 0.0, 0.100 * s1),
+        quat_euler_yxz(0.150 * s1 + 0.05, 0.0, 0.115 * c1),
+    ]
+    PoseFrame { root_delta: [dx, dy, dz], rots }
+}
