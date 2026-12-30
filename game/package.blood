@@ -1,0 +1,8 @@
+Package {
+    name: "yendor"
+    src: "."
+    entry: "yendor"
+    caps: []
+    test_caps: [.Fs]
+    ffi: Ffi { symbols: ["yendor_*"] }
+}

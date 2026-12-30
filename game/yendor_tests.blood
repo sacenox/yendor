@@ -1,0 +1,14 @@
+namespace yendor
+
+test "step advances elapsed time and emits clear command" {
+    let s = State { elapsed: 0.0, width: 0, height: 0 }
+    s.init()
+    let cmd: [u32; 8] = [0; 8]
+    let written = s.step(0.016, 1280, 720, mut cmd)
+    assert written == 6
+    assert cmd[0] == CMD_CLEAR
+    assert cmd[1] == 4
+    assert s.width == 1280
+    assert s.height == 720
+    assert s.elapsed > 0.015
+}

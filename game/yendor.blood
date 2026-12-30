@@ -1,0 +1,51 @@
+namespace yendor
+
+pub const CMD_CLEAR: u32 = 1
+pub const CMD_BUFFER_WORDS: u32 = 64
+
+@repr(C)
+pub struct State {
+    pub elapsed: f32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub fn State.init(mut s: State) {
+    s.elapsed = 0.0
+    s.width = 1280
+    s.height = 720
+}
+
+pub fn State.step(mut s: State, dt: f32, width: u32, height: u32, mut cmd: [u32]) -> u32 {
+    s.elapsed = s.elapsed + dt
+    s.width = width
+    s.height = height
+    if cmd.len < 6 { return 0 }
+    cmd[0] = CMD_CLEAR
+    cmd[1] = 4
+    cmd[2] = 0x08
+    cmd[3] = 0x09
+    cmd[4] = 0x0c
+    cmd[5] = 0xff
+    6
+}
+
+@export("yendor_state_bytes")
+pub fn state_bytes() -> u32 {
+    std.mem.size_of<State>().to_u32()
+}
+
+@export("yendor_cmd_capacity")
+pub fn cmd_capacity() -> u32 {
+    CMD_BUFFER_WORDS
+}
+
+@export("yendor_init")
+pub fn init(mut s: State) {
+    s.init()
+}
+
+@export("yendor_step")
+pub fn step(mut s: State, dt: f32, width: u32, height: u32, mut cmd: [u32]) -> u32 {
+    s.step(dt, width, height, mut cmd)
+}

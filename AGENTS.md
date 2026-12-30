@@ -28,7 +28,7 @@ Yendor is the second Blood-stack game (after `../droplets`), chosen to stress th
 | Project | Useful for |
 | --- | --- |
 | https://github.com/Davidslv/rogue (cloned locally at `/tmp/rogue`) | Rogue 5.4.4 C source (BSD 3-Clause) — authoritative mechanics, formulas, monster table, items, and dungeon generation oracle. |
-| `../droplets` | Prior Blood-stack game: `scripts/art.sh` sandboxed Baku art delegation, `scripts/baku.sh`, `scripts/build.sh` WASM `-O3 --lto full` build, `scripts/bench.sh` iGPU benchmarking, Blood audio/GLB tools, and Baku rigging/export patterns. |
+| `../droplets` | Prior Blood-stack game: `scripts/baku.sh`, `scripts/build.sh` WASM `-O3 --lto full` build, `scripts/bench.sh` iGPU benchmarking, Blood audio/GLB tools, and Baku rigging/export patterns. |
 
 ## Concept art
 
@@ -41,10 +41,10 @@ Yendor is the second Blood-stack game (after `../droplets`), chosen to stress th
 
 ## Roadmap
 
-1. **Tooling & scaffold:** Port `build.sh` (`-O3 --lto full` WASM), `serve.sh`, `shots.sh`, `bench.sh`, and `art.sh` from `../droplets`.
+1. **Tooling & scaffold:** Port `build.sh` (`-O3 --lto full` WASM), `serve.sh`, `shots.sh`, and `bench.sh` from `../droplets`.
 2. **Metrics gym & render-command seam:** Minimal greybox 80×22 floor (3×3 rooms, corridors, doors, stairs, Rodney, 3 monster size-class blockouts, floor items, stub console band) running on the real Blood-to-GPU render-command stream (camera, dynamic lights, instanced/skinned draws, dynamic dungeon mesh upload, and in-engine atlas/MSDF text & UI quads). Lock tile proportions, wall height, camera framing above the HUD, 3-state FOV lighting contrast, and turn/input pacing (step slide, bump, hold-to-run, queuing/interruption).
 3. **Golden-set art (contract proof):** Full production models, rigs, and animations for a representative slice—modular dungeon kit + 2 traps, Rodney with weapon/armor sockets, 3 archetype monsters (`B` Bat, `H` Hobgoblin, `D` Dragon), 1 item per category, and the core HUD hardware (`05-ui-hud.png`)—verified live in the gym for readability, bone/texture budgets, and iGPU frame time.
 4. **Game sim vertical slice:** Faithful Rogue 5.4.4 simulation in Blood verified against `/tmp/rogue`, starting on a dedicated dev level (lit room, dark room, corridor, secret door, traps, all item types, stairs, golden-set monsters) and extending to real 9-room procedural floors, FOV, combat, hunger, traps, item identification, full keyboard + mouse controls, headless Blood rule tests, and typed audio event IDs emitted into the command stream (silent until Phase 7).
-5. **Batch content production:** Scale out remaining assets via `scripts/art.sh` against the proven contracts—remaining 23 monsters (A–Z, verified on a monster-gallery dev floor), remaining weapons/armors/items/traps, and remaining diegetic UI screens (`06` Adventurer's Case, `07` targeting/inspect polish, `17` Title, `15` Known, `16` Help, `19` Options, `08` Tombstone, `18` Victory).
+5. **Batch content production:** Scale out remaining assets in Blood/Baku against the proven contracts—remaining 23 monsters (A–Z, verified on a monster-gallery dev floor), remaining weapons/armors/items/traps, and remaining diegetic UI screens (`06` Adventurer's Case, `07` targeting/inspect polish, `17` Title, `15` Known, `16` Help, `19` Options, `08` Tombstone, `18` Victory).
 6. **Assembly, full roster mechanics & perf pass:** Wire all 26 monsters' special behaviors, full 26-floor progression and Amulet ascent, Top Ten persistence, combat/magic VFX, and a 1080p Intel UHD 770 iGPU 60fps benchmark pass from a clean release start.
 7. **Sound:** Author SFX and dungeon ambience and bind them to the audio events emitted by Blood.
