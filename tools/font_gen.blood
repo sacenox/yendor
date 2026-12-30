@@ -1,0 +1,579 @@
+namespace tools
+
+@derive(Copy)
+priv struct Seg {
+    pub x0: f64
+    pub y0: f64
+    pub x1: f64
+    pub y1: f64
+}
+
+@derive(Copy)
+priv struct FontTables {
+    pub units_per_em: f64
+    pub ascent: f64
+    pub descent: f64
+    pub index_to_loc_fmt: u16
+    pub num_glyphs: u16
+    pub num_hmetrics: u16
+    pub cmap_off: u64
+    pub loca_off: u64
+    pub glyf_off: u64
+    pub hmtx_off: u64
+}
+
+priv fn u16_be(b: [u8], off: u64) -> u16 {
+    ((b[off].to_u16() << 8) | b[off + 1].to_u16())
+}
+
+priv fn i16_be(b: [u8], off: u64) -> i16 {
+    let v = u16_be(b, off).to_i32()
+    if v >= 32768 { (v - 65536).to_i16() } else { v.to_i16() }
+}
+
+priv fn u32_be(b: [u8], off: u64) -> u32 {
+    (b[off].to_u32() << 24)
+        | (b[off + 1].to_u32() << 16)
+        | (b[off + 2].to_u32() << 8)
+        | b[off + 3].to_u32()
+}
+
+priv fn tag_eq(b: [u8], off: u64, t: str) -> bool {
+    b[off] == t.byte(0)
+        && b[off + 1] == t.byte(1)
+        && b[off + 2] == t.byte(2)
+        && b[off + 3] == t.byte(3)
+}
+
+priv fn parse_tables(b: [u8]) -> FontTables {
+    let num_tables = u16_be(b, 4).to_u64()
+    let head_off: u64 = 0
+    let maxp_off: u64 = 0
+    let hhea_off: u64 = 0
+    let hmtx_off: u64 = 0
+    let cmap_off: u64 = 0
+    let loca_off: u64 = 0
+    let glyf_off: u64 = 0
+
+    for i in 0u64..num_tables {
+        let rec = 12 + i * 16
+        let off = u32_be(b, rec + 8).to_u64()
+        if tag_eq(b, rec, "head") { head_off = off }
+        else if tag_eq(b, rec, "maxp") { maxp_off = off }
+        else if tag_eq(b, rec, "hhea") { hhea_off = off }
+        else if tag_eq(b, rec, "hmtx") { hmtx_off = off }
+        else if tag_eq(b, rec, "cmap") { cmap_off = off }
+        else if tag_eq(b, rec, "loca") { loca_off = off }
+        else if tag_eq(b, rec, "glyf") { glyf_off = off }
+    }
+
+    FontTables {
+        units_per_em: u16_be(b, head_off + 18).to_f64(),
+        ascent: i16_be(b, hhea_off + 4).to_f64(),
+        descent: i16_be(b, hhea_off + 6).to_f64(),
+        index_to_loc_fmt: u16_be(b, head_off + 50),
+        num_glyphs: u16_be(b, maxp_off + 4),
+        num_hmetrics: u16_be(b, hhea_off + 34),
+        cmap_off,
+        loca_off,
+        glyf_off,
+        hmtx_off,
+    }
+}
+
+priv fn cmap_lookup(b: [u8], cmap_off: u64, ch: u16) -> u16 {
+    let sub_count = u16_be(b, cmap_off + 2).to_u64()
+    let sub_off: u64 = 0
+    for i in 0u64..sub_count {
+        let rec = cmap_off + 4 + i * 8
+        let pid = u16_be(b, rec)
+        let eid = u16_be(b, rec + 2)
+        let off = cmap_off + u32_be(b, rec + 4).to_u64()
+        let fmt = u16_be(b, off)
+        if fmt == 4 && ((pid == 3 && eid == 1) || pid == 0) {
+            sub_off = off
+            if pid == 3 && eid == 1 { break }
+        }
+    }
+    if sub_off == 0 { return 0 }
+    let seg_count_x2 = u16_be(b, sub_off + 6).to_u64()
+    let seg_count = seg_count_x2 / 2
+    let end_base = sub_off + 14
+    let start_base = end_base + seg_count_x2 + 2
+    let delta_base = start_base + seg_count_x2
+    let range_base = delta_base + seg_count_x2
+
+    for i in 0u64..seg_count {
+        let end_c = u16_be(b, end_base + i * 2)
+        let start_c = u16_be(b, start_base + i * 2)
+        if ch >= start_c && ch <= end_c {
+            let delta = i16_be(b, delta_base + i * 2).to_i32()
+            let roff_pos = range_base + i * 2
+            let roff = u16_be(b, roff_pos).to_u64()
+            if roff == 0 {
+                return ((ch.to_i32() + delta) & 65535).to_u16()
+            } else {
+                let gpos = roff_pos + roff + (ch - start_c).to_u64() * 2
+                let gid = u16_be(b, gpos)
+                if gid == 0 { return 0 }
+                return ((gid.to_i32() + delta) & 65535).to_u16()
+            }
+        }
+    }
+    0
+}
+
+priv fn glyph_offset_len(b: [u8], ft: FontTables, gid: u16) -> (u64, u64) {
+    let g = gid.to_u64()
+    if ft.index_to_loc_fmt == 0 {
+        let o0 = u16_be(b, ft.loca_off + g * 2).to_u64() * 2
+        let o1 = u16_be(b, ft.loca_off + (g + 1) * 2).to_u64() * 2
+        (ft.glyf_off + o0, if o1 > o0 { o1 - o0 } else { 0 })
+    } else {
+        let o0 = u32_be(b, ft.loca_off + g * 4).to_u64()
+        let o1 = u32_be(b, ft.loca_off + (g + 1) * 4).to_u64()
+        (ft.glyf_off + o0, if o1 > o0 { o1 - o0 } else { 0 })
+    }
+}
+
+priv fn glyph_advance(b: [u8], ft: FontTables, gid: u16) -> f64 {
+    let idx = if gid < ft.num_hmetrics { gid.to_u64() } else { (ft.num_hmetrics - 1).to_u64() }
+    u16_be(b, ft.hmtx_off + idx * 4).to_f64()
+}
+
+priv fn push_quad_bezier(mut segs: Vec<Seg>, x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64) {
+    let steps: u64 = 10
+    let px = x0
+    let py = y0
+    for i in 1u64..=steps {
+        let t = i.to_f64() / steps.to_f64()
+        let mt = 1.0 - t
+        let nx = mt * mt * x0 + 2.0 * mt * t * cx + t * t * x1
+        let ny = mt * mt * y0 + 2.0 * mt * t * cy + t * t * y1
+        segs.push(Seg { x0: px, y0: py, x1: nx, y1: ny })
+        px = nx
+        py = ny
+    }
+}
+
+priv fn collect_glyph_segs(b: [u8], ft: FontTables, gid: u16, tx: f64, ty: f64, mut segs: Vec<Seg>, depth: u32) {
+    if depth > 4 { return }
+    let (goff, glen) = glyph_offset_len(b, ft, gid)
+    if glen == 0 { return }
+    let num_contours = i16_be(b, goff)
+    if num_contours == 0 { return }
+
+    if num_contours < 0 {
+        let pos = goff + 10
+        while true {
+            let flags = u16_be(b, pos)
+            let comp_gid = u16_be(b, pos + 2)
+            pos += 4
+            let dx: f64 = 0.0
+            let dy: f64 = 0.0
+            if (flags & 1) != 0 {
+                if (flags & 2) != 0 {
+                    dx = i16_be(b, pos).to_f64()
+                    dy = i16_be(b, pos + 2).to_f64()
+                }
+                pos += 4
+            } else {
+                if (flags & 2) != 0 {
+                    let bx = b[pos].to_i32()
+                    let by = b[pos + 1].to_i32()
+                    dx = (if bx >= 128 { bx - 256 } else { bx }).to_f64()
+                    dy = (if by >= 128 { by - 256 } else { by }).to_f64()
+                }
+                pos += 2
+            }
+            if (flags & 8) != 0 { pos += 2 }
+            else if (flags & 64) != 0 { pos += 4 }
+            else if (flags & 128) != 0 { pos += 8 }
+            collect_glyph_segs(b, ft, comp_gid, tx + dx, ty + dy, mut segs, depth + 1)
+            if (flags & 32) == 0 { break }
+        }
+        return
+    }
+
+    let nc = num_contours.to_u64()
+    let end_pts: Vec<u64> = []
+    for i in 0u64..nc {
+        end_pts.push(u16_be(b, goff + 10 + i * 2).to_u64())
+    }
+    let num_pts = end_pts[nc - 1] + 1
+    let inst_len = u16_be(b, goff + 10 + nc * 2).to_u64()
+    let pos = goff + 12 + nc * 2 + inst_len
+
+    let flags: Vec<u8> = []
+    while flags.len() < num_pts {
+        let f = b[pos]
+        pos += 1
+        flags.push(f)
+        if (f & 8) != 0 {
+            let rep = b[pos].to_u64()
+            pos += 1
+            for _ in 0u64..rep {
+                flags.push(f)
+            }
+        }
+    }
+
+    let xs: Vec<f64> = []
+    let cx: i32 = 0
+    for i in 0u64..num_pts {
+        let f = flags[i]
+        if (f & 2) != 0 {
+            let d = b[pos].to_i32()
+            pos += 1
+            if (f & 16) != 0 { cx += d } else { cx -= d }
+        } else if (f & 16) == 0 {
+            cx += i16_be(b, pos).to_i32()
+            pos += 2
+        }
+        xs.push(cx.to_f64() + tx)
+    }
+
+    let ys: Vec<f64> = []
+    let cy: i32 = 0
+    for i in 0u64..num_pts {
+        let f = flags[i]
+        if (f & 4) != 0 {
+            let d = b[pos].to_i32()
+            pos += 1
+            if (f & 32) != 0 { cy += d } else { cy -= d }
+        } else if (f & 32) == 0 {
+            cy += i16_be(b, pos).to_i32()
+            pos += 2
+        }
+        ys.push(cy.to_f64() + ty)
+    }
+
+    let start: u64 = 0
+    for c in 0u64..nc {
+        let end_i = end_pts[c]
+        let cnt = end_i - start + 1
+        if cnt >= 2 {
+            let pts_x: Vec<f64> = []
+            let pts_y: Vec<f64> = []
+            let pts_on: Vec<bool> = []
+            for k in 0u64..cnt {
+                let idx = start + k
+                pts_x.push(xs[idx])
+                pts_y.push(ys[idx])
+                pts_on.push((flags[idx] & 1) != 0)
+            }
+
+            let cur_x: f64 = 0.0
+            let cur_y: f64 = 0.0
+            let first_idx: u64 = 0
+            if pts_on[0] {
+                cur_x = pts_x[0]
+                cur_y = pts_y[0]
+                first_idx = 1
+            } else if pts_on[cnt - 1] {
+                cur_x = pts_x[cnt - 1]
+                cur_y = pts_y[cnt - 1]
+                first_idx = 0
+            } else {
+                cur_x = (pts_x[0] + pts_x[cnt - 1]) * 0.5
+                cur_y = (pts_y[0] + pts_y[cnt - 1]) * 0.5
+                first_idx = 0
+            }
+            let init_x = cur_x
+            let init_y = cur_y
+
+            let step: u64 = 0
+            let total_steps = if pts_on[0] { cnt - 1 } else { cnt }
+            let idx = first_idx
+            while step < total_steps {
+                let p_idx = idx % cnt
+                if pts_on[p_idx] {
+                    segs.push(Seg { x0: cur_x, y0: cur_y, x1: pts_x[p_idx], y1: pts_y[p_idx] })
+                    cur_x = pts_x[p_idx]
+                    cur_y = pts_y[p_idx]
+                    idx += 1
+                    step += 1
+                } else {
+                    let ctrl_x = pts_x[p_idx]
+                    let ctrl_y = pts_y[p_idx]
+                    let next_idx = (idx + 1) % cnt
+                    if step + 1 >= total_steps {
+                        push_quad_bezier(mut segs, cur_x, cur_y, ctrl_x, ctrl_y, init_x, init_y)
+                        cur_x = init_x
+                        cur_y = init_y
+                        idx += 1
+                        step += 1
+                    } else if pts_on[next_idx] {
+                        push_quad_bezier(mut segs, cur_x, cur_y, ctrl_x, ctrl_y, pts_x[next_idx], pts_y[next_idx])
+                        cur_x = pts_x[next_idx]
+                        cur_y = pts_y[next_idx]
+                        idx += 2
+                        step += 2
+                    } else {
+                        let mid_x = (ctrl_x + pts_x[next_idx]) * 0.5
+                        let mid_y = (ctrl_y + pts_y[next_idx]) * 0.5
+                        push_quad_bezier(mut segs, cur_x, cur_y, ctrl_x, ctrl_y, mid_x, mid_y)
+                        cur_x = mid_x
+                        cur_y = mid_y
+                        idx += 1
+                        step += 1
+                    }
+                }
+            }
+            if (cur_x - init_x).abs() > 1e-6 || (cur_y - init_y).abs() > 1e-6 {
+                segs.push(Seg { x0: cur_x, y0: cur_y, x1: init_x, y1: init_y })
+            }
+        }
+        start = end_i + 1
+    }
+}
+
+priv fn point_seg_dist2(px: f64, py: f64, s: Seg) -> f64 {
+    let dx = s.x1 - s.x0
+    let dy = s.y1 - s.y0
+    let l2 = dx * dx + dy * dy
+    if l2 <= 1e-12 {
+        let ex = px - s.x0
+        let ey = py - s.y0
+        return ex * ex + ey * ey
+    }
+    let t = std.f64.clamp(((px - s.x0) * dx + (py - s.y0) * dy) / l2, 0.0, 1.0)
+    let cx = s.x0 + t * dx
+    let cy = s.y0 + t * dy
+    let ex = px - cx
+    let ey = py - cy
+    ex * ex + ey * ey
+}
+
+priv fn point_winding(px: f64, py: f64, segs: [Seg]) -> i32 {
+    let wn: i32 = 0
+    for i in 0u64..segs.len {
+        let s = segs[i]
+        if s.y0 <= py {
+            if s.y1 > py {
+                let cross = (s.x1 - s.x0) * (py - s.y0) - (px - s.x0) * (s.y1 - s.y0)
+                if cross > 0.0 { wn += 1 }
+            }
+        } else {
+            if s.y1 <= py {
+                let cross = (s.x1 - s.x0) * (py - s.y0) - (px - s.x0) * (s.y1 - s.y0)
+                if cross < 0.0 { wn -= 1 }
+            }
+        }
+    }
+    wn
+}
+
+priv fn crc32_bytes(data: [u8]) -> u32 {
+    let crc: u32 = 0xFFFFFFFF
+    for i in 0u64..data.len {
+        crc = crc ^ data[i].to_u32()
+        for _ in 0u32..8u32 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB88320
+            } else {
+                crc = crc >> 1
+            }
+        }
+    }
+    crc ^ 0xFFFFFFFF
+}
+
+priv fn adler32_bytes(data: [u8]) -> u32 {
+    let s1: u32 = 1
+    let s2: u32 = 0
+    for i in 0u64..data.len {
+        s1 = (s1 + data[i].to_u32()) % 65521
+        s2 = (s2 + s1) % 65521
+    }
+    (s2 << 16) | s1
+}
+
+priv fn push_png_chunk(mut out: std.bytes.Bytes, tag: str, payload: [u8]) {
+    out.push_u32_be(payload.len.to_u32())
+    let crc_buf = std.bytes.Bytes.with_capacity(4 + payload.len)
+    crc_buf.push_str(tag)
+    crc_buf.push_bytes(payload)
+    let crc = crc32_bytes(crc_buf.view_of())
+    out.push_bytes(crc_buf.view_of())
+    out.push_u32_be(crc)
+}
+
+priv fn encode_gray_png(w: u32, h: u32, pixels: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity((w * h + 1024).to_u64())
+    let sig: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+    out.push_bytes(sig)
+
+    let ihdr = std.bytes.Bytes.with_capacity(13)
+    ihdr.push_u32_be(w)
+    ihdr.push_u32_be(h)
+    ihdr.push_byte(8)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    push_png_chunk(mut out, "IHDR", ihdr.view_of())
+
+    let row_bytes = w.to_u64()
+    let raw = std.bytes.Bytes.with_capacity(h.to_u64() * (row_bytes + 1))
+    for y in 0u64..h.to_u64() {
+        raw.push_byte(0)
+        for x in 0u64..row_bytes {
+            raw.push_byte(pixels[y * row_bytes + x])
+        }
+    }
+    let raw_slice = raw.view_of()
+
+    let zbuf = std.bytes.Bytes.with_capacity(raw_slice.len + 256)
+    zbuf.push_byte(0x78)
+    zbuf.push_byte(0x01)
+    let off: u64 = 0
+    while off < raw_slice.len {
+        let rem = raw_slice.len - off
+        let blk = if rem > 65535 { 65535u64 } else { rem }
+        let last: u8 = if off + blk >= raw_slice.len { 1 } else { 0 }
+        zbuf.push_byte(last)
+        let len16 = blk.to_u16()
+        let nlen16 = len16 ^ 0xFFFF
+        zbuf.push_u16_le(len16)
+        zbuf.push_u16_le(nlen16)
+        for k in 0u64..blk {
+            zbuf.push_byte(raw_slice[off + k])
+        }
+        off += blk
+    }
+    zbuf.push_u32_be(adler32_bytes(raw_slice))
+    push_png_chunk(mut out, "IDAT", zbuf.view_of())
+
+    let empty: [u8; 0] = []
+    push_png_chunk(mut out, "IEND", empty)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn fmt_f32(v: f64) -> str {
+    let neg = v < 0.0
+    let av = if neg { -v } else { v }
+    let scaled = std.f64.round(av * 10000.0).to_u64()
+    let whole = scaled / 10000
+    let frac = scaled % 10000
+    let s = if neg && scaled > 0 { "-" } else { "" }
+    let out = "$s$whole."
+    if frac < 10 { out.push("000") }
+    else if frac < 100 { out.push("00") }
+    else if frac < 1000 { out.push("0") }
+    out.push("$frac")
+    out
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let font_path = "/usr/share/fonts/TTF/OpenSans-SemiBold.ttf"
+        let ttf = std.sys.Fs.read(font_path)?
+        let ft = parse_tables(ttf)
+
+        let atlas_w: u32 = 512
+        let atlas_h: u32 = 192
+        let cell: u32 = 32
+        let cols: u32 = 16
+        let spread: f64 = 4.5
+        let pad: f64 = 5.0
+        let em_px: f64 = 20.0
+        let scale = em_px / ft.units_per_em
+        let baseline_y = 24.5
+
+        let pixels = Vec.filled<u8>((atlas_w * atlas_h).to_u64(), 0u8)
+        let advances: Vec<f64> = []
+        let x_offs: Vec<f64> = []
+
+        for code in 32u32..=126u32 {
+            let idx = code - 32
+            let col = idx % cols
+            let row = idx / cols
+            let gid = cmap_lookup(ttf, ft.cmap_off, code.to_u16())
+            let adv_em = glyph_advance(ttf, ft, gid) / ft.units_per_em
+            let segs: Vec<Seg> = []
+            if code != 32 {
+                collect_glyph_segs(ttf, ft, gid, 0.0, 0.0, mut segs, 0)
+            }
+
+            let min_x: f64 = 1e9
+            let max_x: f64 = -1e9
+            for s in segs {
+                if s.x0 < min_x { min_x = s.x0 }
+                if s.x1 < min_x { min_x = s.x1 }
+                if s.x0 > max_x { max_x = s.x0 }
+                if s.x1 > max_x { max_x = s.x1 }
+            }
+
+            let ox_px: f64 = pad
+            if segs.len() > 0 {
+                let gw_px = (max_x - min_x) * scale
+                let avail = cell.to_f64() - pad * 2.0
+                let left_pad = if gw_px < avail { (avail - gw_px) * 0.5 + pad } else { pad }
+                ox_px = left_pad - min_x * scale
+                let scaled_segs: Vec<Seg> = []
+                for s in segs {
+                    scaled_segs.push(Seg {
+                        x0: s.x0 * scale + ox_px,
+                        y0: baseline_y - s.y0 * scale,
+                        x1: s.x1 * scale + ox_px,
+                        y1: baseline_y - s.y1 * scale,
+                    })
+                }
+                let cx0 = col * cell
+                let cy0 = row * cell
+                for py in 0u32..cell {
+                    let fy = py.to_f64() + 0.5
+                    for px in 0u32..cell {
+                        let fx = px.to_f64() + 0.5
+                        let best_d2: f64 = 1e9
+                        for s in scaled_segs {
+                            let d2 = point_seg_dist2(fx, fy, s)
+                            if d2 < best_d2 { best_d2 = d2 }
+                        }
+                        let dist = best_d2.sqrt()
+                        let wn = point_winding(fx, fy, scaled_segs)
+                        let sdist = if wn != 0 { dist } else { -dist }
+                        let v = std.f64.clamp(0.5 + sdist / (spread * 2.0), 0.0, 1.0)
+                        let byte = std.f64.round(v * 255.0).to_u8()
+                        let out_i = ((cy0 + py) * atlas_w + (cx0 + px)).to_u64()
+                        pixels[out_i] = byte
+                    }
+                }
+            }
+            advances.push(adv_em)
+            x_offs.push(-ox_px / em_px)
+        }
+
+        std.sys.Fs.make_dir_all("web/textures")?
+        let png = encode_gray_png(atlas_w, atlas_h, pixels)
+        std.sys.Fs.write("web/textures/font-sdf.png", png)?
+
+        let code_out = "namespace yendor\n\n"
+        code_out.push("pub const SDF_ATLAS_W: f32 = 512.0\n")
+        code_out.push("pub const SDF_ATLAS_H: f32 = 192.0\n")
+        code_out.push("pub const SDF_CELL_PX: f32 = 32.0\n")
+        code_out.push("pub const SDF_EM_PX: f32 = 20.0\n")
+        code_out.push("pub const SDF_BASE_Y: f32 = 24.5\n\n")
+        code_out.push("pub fn glyph_advance_em(ch: u8) -> f32 {\n    if ch < 32 || ch > 126 { return 0.50 }\n    let tbl: [f32; 95] = [\n")
+        for i in 0u64..95u64 {
+            if i % 8 == 0 { code_out.push("        ") }
+            code_out.push(fmt_f32(advances[i]))
+            code_out.push(", ")
+            if i % 8 == 7 || i == 94 { code_out.push("\n") }
+        }
+        code_out.push("    ]\n    tbl[(ch - 32).to_u64()]\n}\n\n")
+        code_out.push("pub fn glyph_offset_x_em(ch: u8) -> f32 {\n    if ch < 32 || ch > 126 { return -0.25 }\n    let tbl: [f32; 95] = [\n")
+        for i in 0u64..95u64 {
+            if i % 8 == 0 { code_out.push("        ") }
+            code_out.push(fmt_f32(x_offs[i]))
+            code_out.push(", ")
+            if i % 8 == 7 || i == 94 { code_out.push("\n") }
+        }
+        code_out.push("    ]\n    tbl[(ch - 32).to_u64()]\n}\n")
+
+        std.sys.write_text("game/font_metrics.blood", code_out)?
+        std.sys.Stdio.write_out("Generated web/textures/font-sdf.png and game/font_metrics.blood\n")?
+        0
+    }
+}
