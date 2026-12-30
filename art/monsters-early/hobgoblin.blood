@@ -1,0 +1,276 @@
+use baku;
+
+const HB_PELVIS: u32 = 1u32;
+const HB_TORSO: u32 = 2u32;
+const HB_HEAD: u32 = 3u32;
+const HB_ARM_R: u32 = 4u32;
+const HB_HAND_R: u32 = 5u32;
+const HB_ARM_L: u32 = 6u32;
+const HB_CLUB: u32 = 7u32;
+const HB_LEG_R: u32 = 8u32;
+const HB_LEG_L: u32 = 9u32;
+
+struct HobgoblinMats {
+    pub skin: LookMat
+    pub iron: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub eye: LookMat
+}
+
+fn create_hobgoblin_mats(s: baku.Scene) -> HobgoblinMats needs { baku.Baku } fails { baku.BaError } {
+    let skin = make_look_mat(s, LookMatSpec {
+        name: "HobgoblinSkin",
+        base_col: baku.srgb(0.185, 0.205, 0.238),
+        var_col: baku.srgb(0.275, 0.298, 0.340),
+        edge_col: baku.srgb(0.435, 0.468, 0.520),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.54,
+        rough_max: 0.78,
+        ao_dist: 0.12,
+        ao_strength: 0.94,
+        edge_radius: 0.010,
+        edge_strength: 0.44,
+        noise_scale: 24.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        coat: 0.02,
+        fold_contrast: 0.28,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let iron = make_iron_mat(s, "HobgoblinIron")?
+    let obsidian = make_obsidian_mat(s, "HobgoblinObsidian")?
+    let bone = make_bone_mat(s, "HobgoblinBone")?
+    let eye = make_crimson_eye_mat(s, "HobgoblinEye", 2.4)?
+    HobgoblinMats { skin, iron, obsidian, bone, eye }
+}
+
+fn build_hobgoblin_legs_torso(s: baku.Scene, m: HobgoblinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { HB_LEG_R } else { HB_LEG_L }
+        let hip: [f32; 3] = [sx * 0.115f32, 0.01, 0.360]
+        let knee: [f32; 3] = [sx * 0.158f32, -0.032, 0.210]
+        let ankle: [f32; 3] = [sx * 0.148f32, 0.012, 0.068]
+        parts.push(build_oriented_tube(s, "HobThigh_${tag}", m.skin.mat, [hip, knee], [0.078, 0.064], [0.074, 0.062], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "HobGreave_${tag}", m.iron.mat, [knee, ankle], [0.066, 0.056], [0.068, 0.058], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "HobBoot_${tag}", m.iron.mat, [[sx * 0.148f32, 0.062, 0.034], [sx * 0.154f32, -0.025, 0.042], [sx * 0.168f32, -0.115, 0.028]], [0.056, 0.066, 0.048], [0.034, 0.042, 0.028], 6u64, true, true, reg, 0.0)?)
+    }
+
+    let pelv_pts: Vec<[f32; 3]> = [
+        [0.0, 0.01, 0.330],
+        [0.0, 0.00, 0.405],
+        [0.0, -0.01, 0.455],
+    ]
+    parts.push(build_oriented_tube(s, "HobPelvis", m.obsidian.mat, pelv_pts, [0.132, 0.155, 0.136], [0.092, 0.108, 0.096], 6u64, true, true, HB_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobBelt", m.iron.mat, [[0.0, 0.0, 0.395], [0.0, 0.0, 0.445]], [0.162, 0.158], [0.118, 0.114], 8u64, true, true, HB_PELVIS, 0.0)?)
+    parts.push(build_simple_box(s, "HobBuckle", m.iron.mat, 0.078, 0.038, 0.068, 0.0, -0.118, 0.420, 0.0, 0.0, 0.0, HB_PELVIS)?)
+
+    parts.push(build_blade_feather(s, "HobTatterC", m.obsidian.mat, [0.0, -0.102, 0.395], [0.0, -0.135, 0.195], 0.092, 0.014, HB_PELVIS)?)
+    parts.push(build_blade_feather(s, "HobTatterR", m.obsidian.mat, [-0.068, -0.096, 0.390], [-0.098, -0.120, 0.235], 0.064, 0.012, HB_PELVIS)?)
+    parts.push(build_blade_feather(s, "HobTatterL", m.obsidian.mat, [0.068, -0.096, 0.390], [0.098, -0.120, 0.235], 0.064, 0.012, HB_PELVIS)?)
+    parts.push(build_blade_feather(s, "HobTatterB", m.obsidian.mat, [0.0, 0.098, 0.395], [0.0, 0.132, 0.215], 0.112, 0.014, HB_PELVIS)?)
+
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.01, 0.435],
+        [0.0, -0.015, 0.545],
+        [0.0, -0.025, 0.655],
+        [0.0, 0.005, 0.700],
+    ]
+    parts.push(build_oriented_tube(s, "HobTorso", m.skin.mat, torso_pts, [0.136, 0.192, 0.208, 0.125], [0.104, 0.136, 0.132, 0.095], 8u64, true, true, HB_TORSO, 0.0)?)
+
+    parts.push(build_simple_box(s, "HobStrapA", m.iron.mat, 0.042, 0.280, 0.265, 0.0, -0.018, 0.550, 0.0, 0.56, 0.0, HB_TORSO)?)
+    parts.push(build_simple_box(s, "HobStrapB", m.iron.mat, 0.042, 0.280, 0.265, 0.0, -0.018, 0.550, 0.0, -0.56, 0.0, HB_TORSO)?)
+    parts.push(build_simple_box(s, "HobChestClasp", m.iron.mat, 0.064, 0.036, 0.064, 0.0, -0.145, 0.558, 0.0, 0.0, 0.0, HB_TORSO)?)
+
+    let pr_pts: Vec<[f32; 3]> = [
+        [-0.175, -0.01, 0.688],
+        [-0.245, -0.01, 0.642],
+        [-0.295, -0.01, 0.545],
+    ]
+    parts.push(build_oriented_tube(s, "HobPauldronR", m.iron.mat, pr_pts, [0.072, 0.112, 0.088], [0.082, 0.118, 0.095], 6u64, true, true, HB_ARM_R, 0.0)?)
+    parts.push(build_spike(s, "HobPauldSpikeA", m.bone.mat, [-0.238, -0.01, 0.695], [-0.325, -0.01, 0.790], 0.019, 0.017, 4u64, HB_ARM_R)?)
+    parts.push(build_spike(s, "HobPauldSpikeB", m.bone.mat, [-0.235, -0.065, 0.675], [-0.312, -0.108, 0.748], 0.015, 0.014, 4u64, HB_ARM_R)?)
+    parts.push(build_spike(s, "HobPauldSpikeC", m.bone.mat, [-0.235, 0.055, 0.675], [-0.312, 0.098, 0.748], 0.015, 0.014, 4u64, HB_ARM_R)?)
+
+    let pl_pts: Vec<[f32; 3]> = [
+        [0.175, -0.01, 0.672],
+        [0.235, -0.01, 0.625],
+        [0.270, -0.01, 0.558],
+    ]
+    parts.push(build_oriented_tube(s, "HobPauldronL", m.iron.mat, pl_pts, [0.058, 0.088, 0.072], [0.068, 0.095, 0.078], 6u64, true, true, HB_ARM_L, 0.0)?)
+    parts.push(build_spike(s, "HobPauldSpikeL", m.bone.mat, [0.235, -0.01, 0.672], [0.300, -0.01, 0.745], 0.015, 0.013, 4u64, HB_ARM_L)?)
+}
+
+fn build_hobgoblin_head(s: baku.Scene, m: HobgoblinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.032, 0.665],
+        [0.0, -0.058, 0.720],
+        [0.0, -0.052, 0.785],
+        [0.0, -0.030, 0.818],
+    ]
+    parts.push(build_oriented_tube(s, "HobSkull", m.skin.mat, head_pts, [0.068, 0.086, 0.076, 0.042], [0.074, 0.094, 0.080, 0.046], 6u64, true, true, HB_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobJaw", m.skin.mat, [[0.0, -0.055, 0.676], [0.0, -0.125, 0.674]], [0.068, 0.052], [0.034, 0.028], 6u64, true, true, HB_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "HobSnout", m.skin.mat, 0.044, 0.048, 0.032, 0.0, -0.128, 0.724, 0.14, 0.0, 0.0, HB_HEAD)?)
+    parts.push(build_simple_box(s, "HobMaw", m.obsidian.mat, 0.076, 0.032, 0.022, 0.0, -0.126, 0.692, 0.0, 0.0, 0.0, HB_HEAD)?)
+
+    let hc_pts: Vec<[f32; 3]> = [
+        [0.0, -0.055, 0.795],
+        [0.0, -0.088, 0.845],
+        [0.0, -0.112, 0.885],
+    ]
+    parts.push(build_oriented_tube(s, "HobHornCenter", m.bone.mat, hc_pts, [0.022, 0.015, 0.003], [0.022, 0.015, 0.003], 5u64, true, true, HB_HEAD, 0.0)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let h_pts: Vec<[f32; 3]> = [
+            [sx * 0.048f32, -0.058, 0.788],
+            [sx * 0.090f32, -0.080, 0.835],
+            [sx * 0.106f32, -0.108, 0.872],
+        ]
+        parts.push(build_oriented_tube(s, "HobHornSide_${tag}", m.bone.mat, h_pts, [0.019, 0.013, 0.003], [0.019, 0.013, 0.003], 5u64, true, true, HB_HEAD, 0.0)?)
+        parts.push(build_blade_feather(s, "HobEar_${tag}", m.skin.mat, [sx * 0.072f32, -0.040, 0.736], [sx * 0.165f32, -0.008, 0.778], 0.032, 0.012, HB_HEAD)?)
+        parts.push(build_simple_box(s, "HobBrow_${tag}", m.skin.mat, 0.044, 0.036, 0.020, sx * 0.036f32, -0.132, 0.758, 0.14, sx * 0.28f32, -sx * 0.26f32, HB_HEAD)?)
+        parts.push(build_simple_box(s, "HobEye_${tag}", m.eye.mat, 0.022, 0.018, 0.014, sx * 0.034f32, -0.134, 0.740, 0.08, sx * 0.22f32, -sx * 0.22f32, HB_HEAD)?)
+        parts.push(build_spike(s, "HobTusk_${tag}", m.bone.mat, [sx * 0.038f32, -0.128, 0.680], [sx * 0.046f32, -0.148, 0.722], 0.010, 0.009, 4u64, HB_HEAD)?)
+    }
+}
+
+fn build_hobgoblin_arms_club(s: baku.Scene, m: HobgoblinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.215, -0.01, 0.605]
+    let r_elb: [f32; 3] = [-0.265, -0.055, 0.465]
+    let r_hand: [f32; 3] = [-0.145, -0.175, 0.425]
+    parts.push(build_oriented_tube(s, "HobArmR", m.skin.mat, [r_sh, r_elb], [0.066, 0.056], [0.064, 0.054], 6u64, true, true, HB_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobForeR", m.iron.mat, [r_elb, r_hand], [0.060, 0.052], [0.058, 0.050], 6u64, true, true, HB_HAND_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobFistR", m.skin.mat, [v3_lerp(r_elb, r_hand, 0.82), r_hand], [0.044, 0.042], [0.042, 0.040], 6u64, true, true, HB_HAND_R, 0.0)?)
+
+    let l_sh: [f32; 3] = [0.210, -0.01, 0.605]
+    let l_elb: [f32; 3] = [0.260, -0.055, 0.485]
+    let l_hand: [f32; 3] = [0.115, -0.195, 0.488]
+    parts.push(build_oriented_tube(s, "HobArmL", m.skin.mat, [l_sh, l_elb], [0.066, 0.056], [0.064, 0.054], 6u64, true, true, HB_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobForeL", m.iron.mat, [l_elb, l_hand], [0.060, 0.052], [0.058, 0.050], 6u64, true, true, HB_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobFistL", m.skin.mat, [v3_lerp(l_elb, l_hand, 0.82), l_hand], [0.044, 0.042], [0.042, 0.040], 6u64, true, true, HB_CLUB, 0.0)?)
+
+    let c_pom: [f32; 3] = [-0.265, -0.165, 0.388]
+    let c_mid: [f32; 3] = [0.020, -0.188, 0.462]
+    let c_neck: [f32; 3] = [0.175, -0.205, 0.508]
+    let c_head: [f32; 3] = [0.365, -0.232, 0.568]
+    let c_tip: [f32; 3] = [0.425, -0.242, 0.588]
+    parts.push(build_oriented_tube(s, "HobClubShaft", m.iron.mat, [c_pom, c_mid, c_neck], [0.032, 0.025, 0.030], [0.032, 0.025, 0.030], 6u64, true, true, HB_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobClubHead", m.obsidian.mat, [c_neck, c_head, c_tip], [0.048, 0.078, 0.052], [0.048, 0.078, 0.052], 6u64, true, true, HB_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "HobClubBand", m.iron.mat, [v3_lerp(c_neck, c_head, 0.32), v3_lerp(c_neck, c_head, 0.52)], [0.070, 0.080], [0.070, 0.080], 6u64, true, true, HB_CLUB, 0.0)?)
+
+    let dirs: [[f32; 3]; 4] = [
+        [0.0, -1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [-0.25, 0.0, 0.96],
+        [0.25, 0.0, -0.96],
+    ]
+    for r in 0u64..2u64 {
+        let cen = v3_lerp(c_neck, c_head, if r == 0u64 { 0.45 } else { 0.85 })
+        for d in 0u64..4u64 {
+            let dir = dirs[d]
+            let bpt = v3_add(cen, v3_scale(dir, 0.060))
+            let tpt = v3_add(cen, v3_scale(dir, 0.128))
+            parts.push(build_spike(s, "HobClubSpike_${r}_${d}", m.bone.mat, bpt, tpt, 0.017, 0.015, 4u64, HB_CLUB)?)
+        }
+    }
+    parts.push(build_spike(s, "HobClubEndSpike", m.bone.mat, c_tip, [0.488, -0.252, 0.610], 0.019, 0.019, 4u64, HB_CLUB)?)
+}
+
+pub fn build_hobgoblin_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_hobgoblin_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_hobgoblin_legs_torso(s, m, mut parts)?
+    build_hobgoblin_head(s, m, mut parts)?
+    build_hobgoblin_arms_club(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.skin, m.iron, m.obsidian, m.bone, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_hobgoblin(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_hobgoblin_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "hobgoblin", true)?
+}
+
+pub fn hobgoblin_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.375, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.480, 0.005] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.680, 0.035] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.215, 0.605, 0.010] },
+        JointDef { name: "hand_r", parent: 4, head: [-0.265, 0.465, 0.055] },
+        JointDef { name: "arm_l", parent: 2, head: [0.210, 0.605, 0.010] },
+        JointDef { name: "club", parent: 6, head: [0.115, 0.488, 0.195] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.115, 0.360, -0.010] },
+        JointDef { name: "leg_l", parent: 1, head: [0.115, 0.360, -0.010] },
+    ]
+}
+
+pub fn hobgoblin_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == HB_HEAD { return make_w1(3u32) }
+    if reg == HB_ARM_R { return make_w1(4u32) }
+    if reg == HB_HAND_R { return make_w1(5u32) }
+    if reg == HB_ARM_L { return make_w1(6u32) }
+    if reg == HB_CLUB { return make_w1(7u32) }
+    if reg == HB_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == HB_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == HB_TORSO {
+        let wp = (1.0 - smoothstep(0.42, 0.50, py)) * 0.45
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_hobgoblin_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_smash = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.020 * w_wind - 0.014 * w_smash
+        let dz = -0.030 * w_wind + 0.055 * w_smash
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.12 * w_smash, -0.18 * w_wind + 0.22 * w_smash, 0.0),
+            quat_euler_yxz(-0.14 * w_wind + 0.22 * w_smash, -0.26 * w_wind + 0.34 * w_smash, 0.0),
+            quat_euler_yxz(0.10 * w_wind - 0.12 * w_smash, 0.20 * w_wind - 0.24 * w_smash, 0.0),
+            quat_euler_yxz(-0.45 * w_wind + 0.35 * w_smash, 0.15 * w_smash, 0.18 * w_wind),
+            quat_euler_yxz(-0.22 * w_wind + 0.28 * w_smash, 0.0, 0.0),
+            quat_euler_yxz(-0.72 * w_wind + 0.52 * w_smash, -0.15 * w_wind + 0.25 * w_smash, -0.22 * w_wind),
+            quat_euler_yxz(-0.32 * w_wind + 0.44 * w_smash, 0.0, -0.26 * w_wind + 0.34 * w_smash),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_smash, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.08 * w_smash, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.02 * s1, 0.03 * c1, 0.0),
+        quat_euler_yxz(-0.04 * s1, -0.04 * c1, 0.0),
+        quat_euler_yxz(0.04 * s1, 0.08 * c1, 0.02 * s1),
+        quat_euler_yxz(0.05 * s1, 0.0, 0.03 * c1),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.06 * s1, 0.04 * c1, -0.03 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.0, 0.05 * c1),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

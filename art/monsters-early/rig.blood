@@ -1,0 +1,1045 @@
+use baku;
+
+pub struct JointDef {
+    pub name: str
+    pub parent: i32
+    pub head: [f32; 3]
+}
+
+pub struct PoseFrame {
+    pub root_delta: [f32; 3]
+    pub rots: Vec<[f32; 4]>
+}
+
+pub struct ClipSpec {
+    pub name: str
+    pub frames: u32
+    pub fps: u32
+    pub loop_clip: bool
+}
+
+pub struct SkinWeight {
+    pub j0: u8
+    pub j1: u8
+    pub j2: u8
+    pub j3: u8
+    pub w0: f32
+    pub w1: f32
+    pub w2: f32
+    pub w3: f32
+}
+
+pub fn make_w1(j0: u32) -> SkinWeight {
+    SkinWeight { j0: j0.to_u8(), j1: 0u8, j2: 0u8, j3: 0u8, w0: 1.0, w1: 0.0, w2: 0.0, w3: 0.0 }
+}
+
+pub fn make_w2(j0: u32, w0: f32, j1: u32, w1: f32) -> SkinWeight {
+    let s = w0 + w1
+    let a = if s > 1e-6f32 { w0 / s } else { 1.0 }
+    let b = 1.0 - a
+    SkinWeight { j0: j0.to_u8(), j1: j1.to_u8(), j2: 0u8, j3: 0u8, w0: a, w1: b, w2: 0.0, w3: 0.0 }
+}
+
+pub fn make_w3(j0: u32, w0: f32, j1: u32, w1: f32, j2: u32, w2: f32) -> SkinWeight {
+    let s = w0 + w1 + w2
+    if s <= 1e-6f32 {
+        return make_w1(j0)
+    }
+    let a = w0 / s
+    let b = w1 / s
+    let c = max_f(0.0, 1.0 - a - b)
+    SkinWeight { j0: j0.to_u8(), j1: j1.to_u8(), j2: j2.to_u8(), j3: 0u8, w0: a, w1: b, w2: c, w3: 0.0 }
+}
+
+pub fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+pub fn quat_norm(q: [f32; 4]) -> [f32; 4] {
+    let l = std.f32.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+    if l > 1e-7f32 {
+        [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
+    } else {
+        [0.0, 0.0, 0.0, 1.0]
+    }
+}
+
+pub fn quat_euler_yxz(rx: f32, ry: f32, rz: f32) -> [f32; 4] {
+    let hx = rx * 0.5f32
+    let hy = ry * 0.5f32
+    let hz = rz * 0.5f32
+    let qx: [f32; 4] = [std.f32.sin(hx), 0.0, 0.0, std.f32.cos(hx)]
+    let qy: [f32; 4] = [0.0, std.f32.sin(hy), 0.0, std.f32.cos(hy)]
+    let qz: [f32; 4] = [0.0, 0.0, std.f32.sin(hz), std.f32.cos(hz)]
+    quat_norm(quat_mul(quat_mul(qy, qx), qz))
+}
+
+pub fn push_u16_le(mut out: Vec<u8>, v: u16) {
+    out.push((v & 255u16).to_u8())
+    out.push(((v >> 8) & 255u16).to_u8())
+}
+
+pub fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255u32).to_u8())
+    out.push(((v >> 8) & 255u32).to_u8())
+    out.push(((v >> 16) & 255u32).to_u8())
+    out.push(((v >> 24) & 255u32).to_u8())
+}
+
+pub fn push_f32_le(mut out: Vec<u8>, v: f32) {
+    push_u32_le(mut out, v.to_bits())
+}
+
+pub fn pad4(mut out: Vec<u8>, fill: u8) {
+    while (out.len() & 3u64) != 0u64 {
+        out.push(fill)
+    }
+}
+
+pub fn read_u32_le(b: [u8], off: u64) -> u32 {
+    (b[off].to_u32())
+        | (b[off + 1u64].to_u32() << 8)
+        | (b[off + 2u64].to_u32() << 16)
+        | (b[off + 3u64].to_u32() << 24)
+}
+
+pub fn read_u16_le(b: [u8], off: u64) -> u32 {
+    (b[off].to_u32()) | (b[off + 1u64].to_u32() << 8)
+}
+
+pub fn read_f32_le(b: [u8], off: u64) -> f32 {
+    f32.from_bits(read_u32_le(b, off))
+}
+
+pub fn slice_copy(src: [u8], off: u64, len: u64, mut dst: Vec<u8>) {
+    for i in 0u64..len {
+        dst.push(src[off + i])
+    }
+}
+
+pub fn find_substr(hay: [u8], start: u64, needle: str) -> i64 {
+    let nlen = needle.len()
+    if nlen == 0u64 || start + nlen > hay.len() { return -1 }
+    let limit = hay.len() - nlen + 1u64
+    for i in start..limit {
+        let ok = true
+        for j in 0u64..nlen {
+            if hay[i + j] != needle.byte(j) {
+                ok = false
+                break
+            }
+        }
+        if ok { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn parse_u64_after(hay: [u8], start: u64, key: str) -> u64 {
+    let p = find_substr(hay, start, key)
+    if p < 0 { return 0u64 }
+    let idx = p.to_u64() + key.len()
+    while idx < hay.len() && (hay[idx] < 48u8 || hay[idx] > 57u8) {
+        idx = idx + 1u64
+    }
+    let val = 0u64
+    while idx < hay.len() && hay[idx] >= 48u8 && hay[idx] <= 57u8 {
+        val = val * 10u64 + (hay[idx] - 48u8).to_u64()
+        idx = idx + 1u64
+    }
+    val
+}
+
+pub struct BvSpan {
+    pub offset: u64
+    pub length: u64
+}
+
+pub fn parse_buffer_views(json_bytes: [u8]) -> Vec<BvSpan> {
+    let out: Vec<BvSpan> = []
+    let p = find_substr(json_bytes, 0u64, "\"bufferViews\":[")
+    if p < 0 { return out }
+    let cur = p.to_u64() + 15u64
+    while cur < json_bytes.len() && json_bytes[cur] != 93u8 {
+        if json_bytes[cur] == 123u8 {
+            let end_b = cur
+            while end_b < json_bytes.len() && json_bytes[end_b] != 125u8 {
+                end_b = end_b + 1u64
+            }
+            let sub: Vec<u8> = []
+            for k in cur..(end_b + 1u64) { sub.push(json_bytes[k]) }
+            let blen = parse_u64_after(sub, 0u64, "\"byteLength\":")
+            let boff = parse_u64_after(sub, 0u64, "\"byteOffset\":")
+            out.push(BvSpan { offset: boff, length: blen })
+            cur = end_b + 1u64
+        } else {
+            cur = cur + 1u64
+        }
+    }
+    out
+}
+
+pub struct AccInfo {
+    pub bv: u64
+    pub comp_type: u64
+    pub count: u64
+}
+
+pub fn parse_accessors(json_bytes: [u8]) -> Vec<AccInfo> {
+    let out: Vec<AccInfo> = []
+    let p = find_substr(json_bytes, 0u64, "\"accessors\":[")
+    if p < 0 { return out }
+    let cur = p.to_u64() + 13u64
+    while cur < json_bytes.len() && json_bytes[cur] != 93u8 {
+        if json_bytes[cur] == 123u8 {
+            let depth = 0i32
+            let end_b = cur
+            while end_b < json_bytes.len() {
+                if json_bytes[end_b] == 123u8 { depth = depth + 1 }
+                else if json_bytes[end_b] == 125u8 {
+                    depth = depth - 1
+                    if depth == 0 { break }
+                }
+                end_b = end_b + 1u64
+            }
+            let sub: Vec<u8> = []
+            for k in cur..(end_b + 1u64) { sub.push(json_bytes[k]) }
+            let bv = parse_u64_after(sub, 0u64, "\"bufferView\":")
+            let ct = parse_u64_after(sub, 0u64, "\"componentType\":")
+            let cnt = parse_u64_after(sub, 0u64, "\"count\":")
+            out.push(AccInfo { bv, comp_type: ct, count: cnt })
+            cur = end_b + 1u64
+        } else {
+            cur = cur + 1u64
+        }
+    }
+    out
+}
+
+pub fn fmt_f(v: f32) -> str {
+    let neg = v < 0.0f32
+    let av = if neg { -v } else { v }
+    let scaled = (av * 100000.0f32 + 0.5f32).to_i64()
+    if scaled == 0 {
+        return "0.0"
+    }
+    let whole = scaled / 100000
+    let frac = scaled % 100000
+    let fstr = "${frac}"
+    while fstr.len() < 5u64 {
+        fstr = "0${fstr}"
+    }
+    if neg { "-${whole}.${fstr}" } else { "${whole}.${fstr}" }
+}
+
+struct AnimMeta {
+    pub name: str
+    pub frames: u32
+    pub fps: u32
+    pub loop_clip: bool
+    pub time_acc: u32
+    pub trans_acc: u32
+    pub rot_accs: Vec<u32>
+}
+
+fn append_bv(mut bv_json: str, mut bv_n: u32, off: u64, len: u64, target: u32) -> u32 {
+    let id = bv_n
+    if bv_n > 0u32 { bv_json.push(",") }
+    if target > 0u32 {
+        bv_json.push("{\"buffer\":0,\"byteLength\":${len},\"byteOffset\":${off},\"target\":${target}}")
+    } else {
+        bv_json.push("{\"buffer\":0,\"byteLength\":${len},\"byteOffset\":${off}}")
+    }
+    bv_n = bv_n + 1u32
+    id
+}
+
+pub fn monster_joints(name: str) -> Vec<JointDef> {
+    if name == "kestrel" {
+        kestrel_joints()
+    } else if name == "emu" {
+        emu_joints()
+    } else if name == "bat" {
+        bat_joints()
+    } else if name == "snake" {
+        snake_joints()
+    } else if name == "hobgoblin" {
+        hobgoblin_joints()
+    } else {
+        ice_joints()
+    }
+}
+
+pub fn monster_clips(name: str) -> Vec<ClipSpec> {
+    let _ = name
+    [
+        ClipSpec { name: "idle", frames: 48u32, fps: 24u32, loop_clip: true },
+        ClipSpec { name: "attack", frames: 24u32, fps: 24u32, loop_clip: false },
+    ]
+}
+
+pub fn monster_has_emit(name: str) -> bool {
+    let _ = name
+    true
+}
+
+fn eval_monster_pose(name: str, clip: str, t_norm: f32) -> PoseFrame {
+    if name == "kestrel" {
+        eval_kestrel_pose(clip, t_norm)
+    } else if name == "emu" {
+        eval_emu_pose(clip, t_norm)
+    } else if name == "bat" {
+        eval_bat_pose(clip, t_norm)
+    } else if name == "snake" {
+        eval_snake_pose(clip, t_norm)
+    } else if name == "hobgoblin" {
+        eval_hobgoblin_pose(clip, t_norm)
+    } else {
+        eval_ice_pose(clip, t_norm)
+    }
+}
+
+fn eval_monster_weight(name: str, px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    if name == "kestrel" {
+        kestrel_weight(px, py, pz, reg, g)
+    } else if name == "emu" {
+        emu_weight(px, py, pz, reg, g)
+    } else if name == "bat" {
+        bat_weight(px, py, pz, reg, g)
+    } else if name == "snake" {
+        snake_weight(px, py, pz, reg, g)
+    } else if name == "hobgoblin" {
+        hobgoblin_weight(px, py, pz, reg, g)
+    } else {
+        ice_weight(px, py, pz, reg, g)
+    }
+}
+
+pub fn assemble_monster_glb(s: baku.Scene, name: str) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let _ = s.current_frame()?
+    let raw = try { std.sys.Fs.read("build/monsters-early-${name}-static.glb")? } catch { _ => [] }
+    if raw.len() < 28u64 {
+        let _ = s.object("ERR_MISSING_STATIC_${name}")?
+    }
+
+    let jlen = read_u32_le(raw, 12u64).to_u64()
+    let jbytes: Vec<u8> = []
+    for i in 0u64..jlen { jbytes.push(raw[20u64 + i]) }
+    let bin_off = 20u64 + jlen + 8u64
+    let bvs = parse_buffer_views(jbytes)
+    let accs = parse_accessors(jbytes)
+
+    let p_mesh = find_substr(jbytes, 0u64, "\"primitives\":[")
+    let mesh_off = if p_mesh >= 0 { p_mesh.to_u64() } else { 0u64 }
+
+    let acc_pos = parse_u64_after(jbytes, mesh_off, "\"POSITION\":")
+    let acc_nrm = parse_u64_after(jbytes, mesh_off, "\"NORMAL\":")
+    let acc_uv = parse_u64_after(jbytes, mesh_off, "\"TEXCOORD_0\":")
+    let acc_tan = parse_u64_after(jbytes, mesh_off, "\"TANGENT\":")
+    let acc_col = parse_u64_after(jbytes, mesh_off, "\"COLOR_0\":")
+    let acc_idx = parse_u64_after(jbytes, mesh_off, "\"indices\":")
+
+    let pos_bv = bvs[accs[acc_pos].bv]
+    let nrm_bv = bvs[accs[acc_nrm].bv]
+    let uv_bv = bvs[accs[acc_uv].bv]
+    let tan_bv = bvs[accs[acc_tan].bv]
+    let col_bv = bvs[accs[acc_col].bv]
+    let idx_bv = bvs[accs[acc_idx].bv]
+    let idx_ct = accs[acc_idx].comp_type
+    let col_ct = accs[acc_col].comp_type
+
+    let vcount = accs[acc_pos].count
+    let icount = accs[acc_idx].count
+
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+
+    let joints_buf: Vec<u8> = []
+    let weights_buf: Vec<u8> = []
+
+    for v in 0u64..vcount {
+        let po = bin_off + pos_bv.offset + v * 12u64
+        let px = read_f32_le(raw, po)
+        let py = read_f32_le(raw, po + 4u64)
+        let pz = read_f32_le(raw, po + 8u64)
+        if px < min_x { min_x = px }
+        if px > max_x { max_x = px }
+        if py < min_y { min_y = py }
+        if py > max_y { max_y = py }
+        if pz < min_z { min_z = pz }
+        if pz > max_z { max_z = pz }
+
+        let cr = 0.0f32
+        let cg = 0.0f32
+        if col_ct == 5126u64 {
+            let co = bin_off + col_bv.offset + v * 16u64
+            cr = read_f32_le(raw, co)
+            cg = read_f32_le(raw, co + 4u64)
+        } else if col_ct == 5123u64 {
+            let co = bin_off + col_bv.offset + v * 8u64
+            cr = read_u16_le(raw, co).to_f32() / 65535.0f32
+            cg = read_u16_le(raw, co + 2u64).to_f32() / 65535.0f32
+        } else {
+            let co = bin_off + col_bv.offset + v * 4u64
+            cr = raw[co].to_f32() / 255.0f32
+            cg = raw[co + 1u64].to_f32() / 255.0f32
+        }
+        let reg_i = (cr * 16.0f32 + 0.5f32).to_i32()
+        let reg = if reg_i < 0 { 0u32 } else if reg_i > 16 { 16u32 } else { reg_i.to_u32() }
+
+        let sw = eval_monster_weight(name, px, py, pz, reg, cg)
+        joints_buf.push(sw.j0)
+        joints_buf.push(sw.j1)
+        joints_buf.push(sw.j2)
+        joints_buf.push(sw.j3)
+        push_f32_le(mut weights_buf, sw.w0)
+        push_f32_le(mut weights_buf, sw.w1)
+        push_f32_le(mut weights_buf, sw.w2)
+        push_f32_le(mut weights_buf, sw.w3)
+    }
+
+    let idx16_buf: Vec<u8> = []
+    for k in 0u64..icount {
+        let vi = if idx_ct == 5125u64 {
+            read_u32_le(raw, bin_off + idx_bv.offset + k * 4u64)
+        } else {
+            read_u16_le(raw, bin_off + idx_bv.offset + k * 2u64)
+        }
+        push_u16_le(mut idx16_buf, vi.to_u16())
+    }
+
+    let img_col = try { std.sys.Fs.read("build/tex/early_${name}_basecolor.jpg")? } catch { _ => [] }
+    let img_orm = try { std.sys.Fs.read("build/tex/early_${name}_orm.png")? } catch { _ => [] }
+    let img_nrm = try { std.sys.Fs.read("build/tex/early_${name}_normal_opt.png")? } catch { _ => [] }
+    let has_emit = monster_has_emit(name)
+    let img_emi = if has_emit {
+        try { std.sys.Fs.read("build/tex/early_${name}_emissive.jpg")? } catch { _ => [] }
+    } else {
+        []
+    }
+
+    if img_col.len() == 0u64 || img_orm.len() == 0u64 || img_nrm.len() == 0u64 {
+        let _ = s.object("ERR_MISSING_TEX_${name}")?
+    }
+    if has_emit && img_emi.len() == 0u64 {
+        let _ = s.object("ERR_MISSING_EMIT_TEX_${name}")?
+    }
+
+    let bin: Vec<u8> = []
+    let bv_json = ""
+    let acc_json = ""
+    let bv_n = 0u32
+    let acc_n = 0u32
+
+    let off_pos = bin.len()
+    slice_copy(raw, bin_off + pos_bv.offset, pos_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_pos = append_bv(mut bv_json, mut bv_n, off_pos, pos_bv.length, 34962u32)
+
+    let off_nrm = bin.len()
+    slice_copy(raw, bin_off + nrm_bv.offset, nrm_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_nrm = append_bv(mut bv_json, mut bv_n, off_nrm, nrm_bv.length, 34962u32)
+
+    let off_uv = bin.len()
+    slice_copy(raw, bin_off + uv_bv.offset, uv_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_uv = append_bv(mut bv_json, mut bv_n, off_uv, uv_bv.length, 34962u32)
+
+    let off_tan = bin.len()
+    slice_copy(raw, bin_off + tan_bv.offset, tan_bv.length, mut bin)
+    pad4(mut bin, 0u8)
+    let bv_tan = append_bv(mut bv_json, mut bv_n, off_tan, tan_bv.length, 34962u32)
+
+    let off_jnt = bin.len()
+    for b in joints_buf { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_jnt = append_bv(mut bv_json, mut bv_n, off_jnt, joints_buf.len(), 34962u32)
+
+    let off_wgt = bin.len()
+    for b in weights_buf { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_wgt = append_bv(mut bv_json, mut bv_n, off_wgt, weights_buf.len(), 34962u32)
+
+    let off_idx = bin.len()
+    for b in idx16_buf { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_idx = append_bv(mut bv_json, mut bv_n, off_idx, idx16_buf.len(), 34963u32)
+
+    let off_i0 = bin.len()
+    for b in img_col { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_i0 = append_bv(mut bv_json, mut bv_n, off_i0, img_col.len(), 0u32)
+
+    let off_i1 = bin.len()
+    for b in img_orm { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_i1 = append_bv(mut bv_json, mut bv_n, off_i1, img_orm.len(), 0u32)
+
+    let off_i2 = bin.len()
+    for b in img_nrm { bin.push(b) }
+    pad4(mut bin, 0u8)
+    let bv_i2 = append_bv(mut bv_json, mut bv_n, off_i2, img_nrm.len(), 0u32)
+
+    let bv_i3 = 0u32
+    if has_emit {
+        let off_i3 = bin.len()
+        for b in img_emi { bin.push(b) }
+        pad4(mut bin, 0u8)
+        bv_i3 = append_bv(mut bv_json, mut bv_n, off_i3, img_emi.len(), 0u32)
+    }
+
+    let jdefs = monster_joints(name)
+    let nj = jdefs.len()
+
+    let off_ibm = bin.len()
+    for j in 0u64..nj {
+        let h = jdefs[j].head
+        let m16: [f32; 16] = [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            -h[0], -h[1], -h[2], 1.0,
+        ]
+        for k in 0u64..16u64 {
+            push_f32_le(mut bin, m16[k])
+        }
+    }
+    let bv_ibm = append_bv(mut bv_json, mut bv_n, off_ibm, nj * 64u64, 0u32)
+
+    acc_json.push("{\"bufferView\":${bv_pos},\"componentType\":5126,\"count\":${vcount},\"max\":[${fmt_f(max_x)},${fmt_f(max_y)},${fmt_f(max_z)}],\"min\":[${fmt_f(min_x)},${fmt_f(min_y)},${fmt_f(min_z)}],\"type\":\"VEC3\"}")
+    acc_json.push(",{\"bufferView\":${bv_nrm},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC3\"}")
+    acc_json.push(",{\"bufferView\":${bv_uv},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC2\"}")
+    acc_json.push(",{\"bufferView\":${bv_tan},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC4\"}")
+    acc_json.push(",{\"bufferView\":${bv_jnt},\"componentType\":5121,\"count\":${vcount},\"type\":\"VEC4\"}")
+    acc_json.push(",{\"bufferView\":${bv_wgt},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC4\"}")
+    acc_json.push(",{\"bufferView\":${bv_idx},\"componentType\":5123,\"count\":${icount},\"type\":\"SCALAR\"}")
+    acc_json.push(",{\"bufferView\":${bv_ibm},\"componentType\":5126,\"count\":${nj},\"type\":\"MAT4\"}")
+    acc_n = 8u32
+
+    let clips = monster_clips(name)
+    let anims_meta: Vec<AnimMeta> = []
+    let bone1_rest = jdefs[1].head
+
+    for ci in 0u64..clips.len() {
+        let cs = clips[ci]
+        let nf = cs.frames
+        let nkeys = (nf + 1u32).to_u64()
+        let dur = nf.to_f32() / cs.fps.to_f32()
+
+        let off_t = bin.len()
+        for f in 0u64..nkeys {
+            let ts = f.to_f32() / cs.fps.to_f32()
+            push_f32_le(mut bin, ts)
+        }
+        let bv_t = append_bv(mut bv_json, mut bv_n, off_t, nkeys * 4u64, 0u32)
+        let time_acc = acc_n
+        acc_json.push(",{\"bufferView\":${bv_t},\"componentType\":5126,\"count\":${nkeys},\"max\":[${fmt_f(dur)}],\"min\":[0.0],\"type\":\"SCALAR\"}")
+        acc_n = acc_n + 1u32
+
+        let frames_eval: Vec<PoseFrame> = []
+        for f in 0u64..nkeys {
+            let tn = f.to_f32() / nf.to_f32()
+            frames_eval.push(eval_monster_pose(name, cs.name, tn))
+        }
+
+        let off_tr = bin.len()
+        for f in 0u64..nkeys {
+            let d = frames_eval[f].root_delta
+            push_f32_le(mut bin, bone1_rest[0] + d[0])
+            push_f32_le(mut bin, bone1_rest[1] + d[1])
+            push_f32_le(mut bin, bone1_rest[2] + d[2])
+        }
+        let bv_tr = append_bv(mut bv_json, mut bv_n, off_tr, nkeys * 12u64, 0u32)
+        let trans_acc = acc_n
+        acc_json.push(",{\"bufferView\":${bv_tr},\"componentType\":5126,\"count\":${nkeys},\"type\":\"VEC3\"}")
+        acc_n = acc_n + 1u32
+
+        let rot_accs: Vec<u32> = []
+        for j in 1u64..nj {
+            let off_r = bin.len()
+            for f in 0u64..nkeys {
+                let q = frames_eval[f].rots[j]
+                push_f32_le(mut bin, q[0])
+                push_f32_le(mut bin, q[1])
+                push_f32_le(mut bin, q[2])
+                push_f32_le(mut bin, q[3])
+            }
+            let bv_r = append_bv(mut bv_json, mut bv_n, off_r, nkeys * 16u64, 0u32)
+            let racc = acc_n
+            acc_json.push(",{\"bufferView\":${bv_r},\"componentType\":5126,\"count\":${nkeys},\"type\":\"VEC4\"}")
+            acc_n = acc_n + 1u32
+            rot_accs.push(racc)
+        }
+
+        anims_meta.push(AnimMeta {
+            name: cs.name.clone(),
+            frames: nf,
+            fps: cs.fps,
+            loop_clip: cs.loop_clip,
+            time_acc,
+            trans_acc,
+            rot_accs,
+        })
+    }
+
+    pad4(mut bin, 0u8)
+
+    let nodes_json = "{\"mesh\":0,\"name\":\"${name}_mesh\",\"skin\":0}"
+    for j in 0u64..nj {
+        let jd = jdefs[j]
+        let phead: [f32; 3] = if jd.parent < 0 { [0.0, 0.0, 0.0] } else { jdefs[jd.parent.to_u64()].head }
+        let lx = jd.head[0] - phead[0]
+        let ly = jd.head[1] - phead[1]
+        let lz = jd.head[2] - phead[2]
+        let kids: Vec<u64> = []
+        for c in 0u64..nj {
+            if jdefs[c].parent == j.to_i32() {
+                kids.push(c + 1u64)
+            }
+        }
+        nodes_json.push(",{")
+        if kids.len() > 0u64 {
+            nodes_json.push("\"children\":[")
+            for k in 0u64..kids.len() {
+                if k > 0u64 { nodes_json.push(",") }
+                nodes_json.push("${kids[k]}")
+            }
+            nodes_json.push("],")
+        }
+        nodes_json.push("\"name\":\"${jd.name}\",\"rotation\":[0.0,0.0,0.0,1.0],\"translation\":[${fmt_f(lx)},${fmt_f(ly)},${fmt_f(lz)}]}")
+    }
+
+    let skin_joints = ""
+    for j in 0u64..nj {
+        if j > 0u64 { skin_joints.push(",") }
+        skin_joints.push("${j + 1u64}")
+    }
+
+    let anims_json = ""
+    for ci in 0u64..anims_meta.len() {
+        let am = anims_meta[ci]
+        if ci > 0u64 { anims_json.push(",") }
+        anims_json.push("{\"channels\":[")
+        anims_json.push("{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"translation\"}}")
+        for r_i in 0u64..am.rot_accs.len() {
+            let node_id = r_i + 2u64
+            let samp_id = r_i + 1u64
+            anims_json.push(",{\"sampler\":${samp_id},\"target\":{\"node\":${node_id},\"path\":\"rotation\"}}")
+        }
+        anims_json.push("],\"name\":\"${am.name}\",\"samplers\":[")
+        anims_json.push("{\"input\":${am.time_acc},\"interpolation\":\"LINEAR\",\"output\":${am.trans_acc}}")
+        for r_i in 0u64..am.rot_accs.len() {
+            let racc = am.rot_accs[r_i]
+            anims_json.push(",{\"input\":${am.time_acc},\"interpolation\":\"LINEAR\",\"output\":${racc}}")
+        }
+        anims_json.push("]}")
+    }
+
+    let full_json = "{"
+    full_json.push("\"accessors\":[${acc_json}]")
+    full_json.push(",\"animations\":[${anims_json}]")
+    full_json.push(",\"asset\":{\"generator\":\"baku-blood-monsters-early\",\"version\":\"2.0\"}")
+    full_json.push(",\"bufferViews\":[${bv_json}]")
+    full_json.push(",\"buffers\":[{\"byteLength\":${bin.len()}}]")
+    if has_emit {
+        full_json.push(",\"extensionsUsed\":[\"KHR_materials_emissive_strength\"]")
+        full_json.push(",\"images\":[{\"bufferView\":${bv_i0},\"mimeType\":\"image/jpeg\"},{\"bufferView\":${bv_i1},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i2},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i3},\"mimeType\":\"image/jpeg\"}]")
+        full_json.push(",\"materials\":[{\"doubleSided\":true,\"emissiveFactor\":[1.0,1.0,1.0],\"emissiveTexture\":{\"index\":3},\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":2.2}},\"name\":\"early_${name}_PBR\",\"normalTexture\":{\"index\":2,\"scale\":1.0},\"occlusionTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":1.0,\"metallicRoughnessTexture\":{\"index\":1},\"roughnessFactor\":1.0}}]")
+    } else {
+        full_json.push(",\"images\":[{\"bufferView\":${bv_i0},\"mimeType\":\"image/jpeg\"},{\"bufferView\":${bv_i1},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i2},\"mimeType\":\"image/png\"}]")
+        full_json.push(",\"materials\":[{\"doubleSided\":true,\"name\":\"early_${name}_PBR\",\"normalTexture\":{\"index\":2,\"scale\":1.0},\"occlusionTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":1.0,\"metallicRoughnessTexture\":{\"index\":1},\"roughnessFactor\":1.0}}]")
+    }
+    full_json.push(",\"meshes\":[{\"name\":\"${name}\",\"primitives\":[{\"attributes\":{\"JOINTS_0\":4,\"NORMAL\":1,\"POSITION\":0,\"TANGENT\":3,\"TEXCOORD_0\":2,\"WEIGHTS_0\":5},\"indices\":6,\"material\":0}]}]")
+    full_json.push(",\"nodes\":[${nodes_json}]")
+    full_json.push(",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}]")
+    full_json.push(",\"scene\":0,\"scenes\":[{\"nodes\":[0,1]}]")
+    full_json.push(",\"skins\":[{\"inverseBindMatrices\":7,\"joints\":[${skin_joints}],\"name\":\"${name}_rig\",\"skeleton\":1}]")
+    if has_emit {
+        full_json.push(",\"textures\":[{\"sampler\":0,\"source\":0},{\"sampler\":0,\"source\":1},{\"sampler\":0,\"source\":2},{\"sampler\":0,\"source\":3}]")
+    } else {
+        full_json.push(",\"textures\":[{\"sampler\":0,\"source\":0},{\"sampler\":0,\"source\":1},{\"sampler\":0,\"source\":2}]")
+    }
+    full_json.push("}")
+
+    let json_chunk: Vec<u8> = []
+    for i in 0u64..full_json.len() {
+        json_chunk.push(full_json.byte(i))
+    }
+    pad4(mut json_chunk, 32u8)
+
+    let total_len = (12u64 + 8u64 + json_chunk.len() + 8u64 + bin.len()).to_u32()
+    let glb: Vec<u8> = []
+    push_u32_le(mut glb, 1179937895u32)
+    push_u32_le(mut glb, 2u32)
+    push_u32_le(mut glb, total_len)
+    push_u32_le(mut glb, json_chunk.len().to_u32())
+    push_u32_le(mut glb, 1313821514u32)
+    for b in json_chunk { glb.push(b) }
+    push_u32_le(mut glb, bin.len().to_u32())
+    push_u32_le(mut glb, 5130562u32)
+    for b in bin { glb.push(b) }
+
+    let _ = try { std.sys.Fs.write("web/models/monsters-early-${name}.glb", glb)? } catch { _ => () }
+    let _ = try {
+        std.sys.Stdio.write_out("${name}_RIGGED glb_bytes=${total_len} verts=${vcount} tris=${icount / 3u64} bones=${nj} y_up=[${fmt_f(min_y)},${fmt_f(max_y)}]\n")?
+    } catch { _ => () }
+}
+
+fn format_monster_rig_entry(name: str) -> str {
+    let jdefs = monster_joints(name)
+    let nj = jdefs.len()
+    let clips = monster_clips(name)
+
+    let out = "  \"${name}\": {\n"
+    out.push("    \"asset\": \"monsters-early-${name}\",\n")
+    out.push("    \"up_axis\": \"Y\",\n")
+    out.push("    \"forward_axis\": \"+Z\",\n")
+    out.push("    \"bone_count\": ${nj},\n")
+    out.push("    \"joint_names\": [")
+    for j in 0u64..nj {
+        if j > 0u64 { out.push(", ") }
+        out.push("\"${jdefs[j].name}\"")
+    }
+    out.push("],\n")
+    out.push("    \"parents\": [")
+    for j in 0u64..nj {
+        if j > 0u64 { out.push(", ") }
+        out.push("${jdefs[j].parent}")
+    }
+    out.push("],\n")
+    out.push("    \"rest_heads\": [\n")
+    for j in 0u64..nj {
+        let h = jdefs[j].head
+        let comma = if j + 1u64 < nj { "," } else { "" }
+        out.push("      [${fmt_f(h[0])}, ${fmt_f(h[1])}, ${fmt_f(h[2])}]${comma}\n")
+    }
+    out.push("    ],\n")
+    out.push("    \"joints\": [\n")
+    for j in 0u64..nj {
+        let jd = jdefs[j]
+        let h = jd.head
+        let comma = if j + 1u64 < nj { "," } else { "" }
+        out.push("      {\"index\": ${j}, \"name\": \"${jd.name}\", \"parent\": ${jd.parent}, \"rest_head\": [${fmt_f(h[0])}, ${fmt_f(h[1])}, ${fmt_f(h[2])}]}${comma}\n")
+    }
+    out.push("    ],\n")
+    out.push("    \"animations\": [\n")
+    for ci in 0u64..clips.len() {
+        let cs = clips[ci]
+        let dur = cs.frames.to_f32() / cs.fps.to_f32()
+        let lstr = if cs.loop_clip { "true" } else { "false" }
+        let comma = if ci + 1u64 < clips.len() { "," } else { "" }
+        out.push("      {\"name\": \"${cs.name}\", \"duration\": ${fmt_f(dur)}, \"frames\": ${cs.frames}, \"fps\": ${cs.fps}, \"loop\": ${lstr}}${comma}\n")
+    }
+    out.push("    ]\n")
+    out.push("  }")
+    out
+}
+
+pub fn write_all_rigs_json(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.current_frame()?
+    let js = "{\n"
+    js.push("  \"asset\": \"monsters-early\",\n")
+    js.push("  \"up_axis\": \"Y\",\n")
+    js.push("  \"forward_axis\": \"+Z\",\n")
+    js.push(format_monster_rig_entry("kestrel"))
+    js.push(",\n")
+    js.push(format_monster_rig_entry("emu"))
+    js.push(",\n")
+    js.push(format_monster_rig_entry("bat"))
+    js.push(",\n")
+    js.push(format_monster_rig_entry("snake"))
+    js.push(",\n")
+    js.push(format_monster_rig_entry("hobgoblin"))
+    js.push(",\n")
+    js.push(format_monster_rig_entry("ice"))
+    js.push("\n}\n")
+    let _ = try { std.sys.write_text("art/monsters-early/rigs.json", js)? } catch { _ => () }
+}
+
+fn mat4_from_tr(t: [f32; 3], q: [f32; 4]) -> [f32; 16] {
+    let x = q[0]
+    let y = q[1]
+    let z = q[2]
+    let w = q[3]
+    let xx = x * x
+    let yy = y * y
+    let zz = z * z
+    let xy = x * y
+    let xz = x * z
+    let yz = y * z
+    let wx = w * x
+    let wy = w * y
+    let wz = w * z
+    [
+        1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz),       2.0 * (xz - wy),       0.0,
+        2.0 * (xy - wz),       1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx),       0.0,
+        2.0 * (xz + wy),       2.0 * (yz - wx),       1.0 - 2.0 * (xx + yy), 0.0,
+        t[0],                  t[1],                  t[2],                  1.0,
+    ]
+}
+
+fn mat4_mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
+    let out: [f32; 16] = [0.0; 16]
+    for col in 0u64..4u64 {
+        for row in 0u64..4u64 {
+            let sum = 0.0f32
+            for k in 0u64..4u64 {
+                sum = sum + a[k * 4u64 + row] * b[col * 4u64 + k]
+            }
+            out[col * 4u64 + row] = sum
+        }
+    }
+    out
+}
+
+fn mat4_mul_pt(m: [f32; 16], p: [f32; 3]) -> [f32; 3] {
+    [
+        m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+        m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+        m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+    ]
+}
+
+fn mat4_mul_dir(m: [f32; 16], d: [f32; 3]) -> [f32; 3] {
+    [
+        m[0] * d[0] + m[4] * d[1] + m[8] * d[2],
+        m[1] * d[0] + m[5] * d[1] + m[9] * d[2],
+        m[2] * d[0] + m[6] * d[1] + m[10] * d[2],
+    ]
+}
+
+pub fn eval_monster_pose_snapshot(
+    name: str,
+    glb_path: str,
+    clip_idx: u64,
+    key_idx: u64,
+    out_path: str,
+) -> (f32, f32) needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(glb_path)? } catch { _ => [] }
+    if raw.len() < 28u64 { return (0.0, 0.0) }
+    let jlen = read_u32_le(raw, 12u64).to_u64()
+    let jbytes: Vec<u8> = []
+    for i in 0u64..jlen { jbytes.push(raw[20u64 + i]) }
+    let bin_off = 20u64 + jlen + 8u64
+    let bvs = parse_buffer_views(jbytes)
+
+    let has_emit = monster_has_emit(name)
+    let pos_bv = bvs[0]
+    let nrm_bv = bvs[1]
+    let uv_bv = bvs[2]
+    let tan_bv = bvs[3]
+    let jnt_bv = bvs[4]
+    let wgt_bv = bvs[5]
+    let idx_bv = bvs[6]
+    let img0_bv = bvs[7]
+    let img1_bv = bvs[8]
+    let img2_bv = bvs[9]
+    let img3_bv = if has_emit { bvs[10] } else { bvs[9] }
+    let ibm_idx = if has_emit { 11u64 } else { 10u64 }
+    let ibm_bv = bvs[ibm_idx]
+
+    let jdefs = monster_joints(name)
+    let nj = jdefs.len()
+    let clip_stride = nj + 1u64
+    let clip_base = ibm_idx + 1u64 + clip_idx * clip_stride
+    let tr_bv = bvs[clip_base + 1u64]
+
+    let world_m: Vec<[f32; 16]> = []
+    let skin_m: Vec<[f32; 16]> = []
+
+    for j in 0u64..nj {
+        let jd = jdefs[j]
+        let phead: [f32; 3] = if jd.parent < 0 { [0.0, 0.0, 0.0] } else { jdefs[jd.parent.to_u64()].head }
+        let loc_t: [f32; 3] = if j == 1u64 {
+            let o = bin_off + tr_bv.offset + key_idx * 12u64
+            [read_f32_le(raw, o), read_f32_le(raw, o + 4u64), read_f32_le(raw, o + 8u64)]
+        } else {
+            [jd.head[0] - phead[0], jd.head[1] - phead[1], jd.head[2] - phead[2]]
+        }
+        let loc_q: [f32; 4] = if j == 0u64 {
+            [0.0, 0.0, 0.0, 1.0]
+        } else {
+            let rbv = bvs[clip_base + 2u64 + (j - 1u64)]
+            let o = bin_off + rbv.offset + key_idx * 16u64
+            [
+                read_f32_le(raw, o),
+                read_f32_le(raw, o + 4u64),
+                read_f32_le(raw, o + 8u64),
+                read_f32_le(raw, o + 12u64),
+            ]
+        }
+        let lm = mat4_from_tr(loc_t, loc_q)
+        let wm = if jd.parent < 0 { lm } else { mat4_mul(world_m[jd.parent.to_u64()], lm) }
+        world_m.push(wm)
+
+        let ibm: [f32; 16] = [0.0; 16]
+        let io = bin_off + ibm_bv.offset + j * 64u64
+        for k in 0u64..16u64 {
+            ibm[k] = read_f32_le(raw, io + k * 4u64)
+        }
+        skin_m.push(mat4_mul(wm, ibm))
+    }
+
+    let vcount = pos_bv.length / 12u64
+    let icount = idx_bv.length / 2u64
+    let new_pos: Vec<u8> = []
+    let new_nrm: Vec<u8> = []
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+
+    for v in 0u64..vcount {
+        let po = bin_off + pos_bv.offset + v * 12u64
+        let no = bin_off + nrm_bv.offset + v * 12u64
+        let jo = bin_off + jnt_bv.offset + v * 4u64
+        let wo = bin_off + wgt_bv.offset + v * 16u64
+        let p: [f32; 3] = [read_f32_le(raw, po), read_f32_le(raw, po + 4u64), read_f32_le(raw, po + 8u64)]
+        let n: [f32; 3] = [read_f32_le(raw, no), read_f32_le(raw, no + 4u64), read_f32_le(raw, no + 8u64)]
+
+        let spx = 0.0f32
+        let spy = 0.0f32
+        let spz = 0.0f32
+        let snx = 0.0f32
+        let sny = 0.0f32
+        let snz = 0.0f32
+
+        for k in 0u64..4u64 {
+            let w = read_f32_le(raw, wo + k * 4u64)
+            if w > 1e-6f32 {
+                let ji = raw[jo + k].to_u64()
+                let tp = mat4_mul_pt(skin_m[ji], p)
+                let tn = mat4_mul_dir(skin_m[ji], n)
+                spx = spx + w * tp[0]
+                spy = spy + w * tp[1]
+                spz = spz + w * tp[2]
+                snx = snx + w * tn[0]
+                sny = sny + w * tn[1]
+                snz = snz + w * tn[2]
+            }
+        }
+        let nn = v3_norm([snx, sny, snz])
+        if spx < min_x { min_x = spx }
+        if spx > max_x { max_x = spx }
+        if spy < min_y { min_y = spy }
+        if spy > max_y { max_y = spy }
+        if spz < min_z { min_z = spz }
+        if spz > max_z { max_z = spz }
+
+        push_f32_le(mut new_pos, spx)
+        push_f32_le(mut new_pos, spy)
+        push_f32_le(mut new_pos, spz)
+        push_f32_le(mut new_nrm, nn[0])
+        push_f32_le(mut new_nrm, nn[1])
+        push_f32_le(mut new_nrm, nn[2])
+    }
+
+    if out_path.len() > 0u64 {
+        let bin: Vec<u8> = []
+        let bv_json = ""
+        let bv_n = 0u32
+
+        let off_p = bin.len()
+        for b in new_pos { bin.push(b) }
+        pad4(mut bin, 0u8)
+        let bv_p = append_bv(mut bv_json, mut bv_n, off_p, new_pos.len(), 34962u32)
+
+        let off_n = bin.len()
+        for b in new_nrm { bin.push(b) }
+        pad4(mut bin, 0u8)
+        let bv_nrm = append_bv(mut bv_json, mut bv_n, off_n, new_nrm.len(), 34962u32)
+
+        let off_uv = bin.len()
+        slice_copy(raw, bin_off + uv_bv.offset, uv_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_uv = append_bv(mut bv_json, mut bv_n, off_uv, uv_bv.length, 34962u32)
+
+        let off_t = bin.len()
+        slice_copy(raw, bin_off + tan_bv.offset, tan_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_t = append_bv(mut bv_json, mut bv_n, off_t, tan_bv.length, 34962u32)
+
+        let off_i = bin.len()
+        slice_copy(raw, bin_off + idx_bv.offset, idx_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_i = append_bv(mut bv_json, mut bv_n, off_i, idx_bv.length, 34963u32)
+
+        let off_i0 = bin.len()
+        slice_copy(raw, bin_off + img0_bv.offset, img0_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_i0 = append_bv(mut bv_json, mut bv_n, off_i0, img0_bv.length, 0u32)
+
+        let off_i1 = bin.len()
+        slice_copy(raw, bin_off + img1_bv.offset, img1_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_i1 = append_bv(mut bv_json, mut bv_n, off_i1, img1_bv.length, 0u32)
+
+        let off_i2 = bin.len()
+        slice_copy(raw, bin_off + img2_bv.offset, img2_bv.length, mut bin)
+        pad4(mut bin, 0u8)
+        let bv_i2 = append_bv(mut bv_json, mut bv_n, off_i2, img2_bv.length, 0u32)
+
+        let bv_i3 = 0u32
+        if has_emit {
+            let off_i3 = bin.len()
+            slice_copy(raw, bin_off + img3_bv.offset, img3_bv.length, mut bin)
+            pad4(mut bin, 0u8)
+            bv_i3 = append_bv(mut bv_json, mut bv_n, off_i3, img3_bv.length, 0u32)
+        }
+
+        let js = "{\"accessors\":["
+        js.push("{\"bufferView\":${bv_p},\"componentType\":5126,\"count\":${vcount},\"max\":[${fmt_f(max_x)},${fmt_f(max_y)},${fmt_f(max_z)}],\"min\":[${fmt_f(min_x)},${fmt_f(min_y)},${fmt_f(min_z)}],\"type\":\"VEC3\"}")
+        js.push(",{\"bufferView\":${bv_nrm},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC3\"}")
+        js.push(",{\"bufferView\":${bv_uv},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC2\"}")
+        js.push(",{\"bufferView\":${bv_t},\"componentType\":5126,\"count\":${vcount},\"type\":\"VEC4\"}")
+        js.push(",{\"bufferView\":${bv_i},\"componentType\":5123,\"count\":${icount},\"type\":\"SCALAR\"}")
+        js.push("],\"asset\":{\"generator\":\"baku-blood-lbs\",\"version\":\"2.0\"}")
+        js.push(",\"bufferViews\":[${bv_json}],\"buffers\":[{\"byteLength\":${bin.len()}}]")
+        if has_emit {
+            js.push(",\"extensionsUsed\":[\"KHR_materials_emissive_strength\"]")
+            js.push(",\"images\":[{\"bufferView\":${bv_i0},\"mimeType\":\"image/jpeg\"},{\"bufferView\":${bv_i1},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i2},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i3},\"mimeType\":\"image/jpeg\"}]")
+            js.push(",\"materials\":[{\"doubleSided\":true,\"emissiveFactor\":[1.0,1.0,1.0],\"emissiveTexture\":{\"index\":3},\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":2.2}},\"name\":\"early_${name}_PosePBR\",\"normalTexture\":{\"index\":2,\"scale\":1.0},\"occlusionTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":1.0,\"metallicRoughnessTexture\":{\"index\":1},\"roughnessFactor\":1.0}}]")
+        } else {
+            js.push(",\"images\":[{\"bufferView\":${bv_i0},\"mimeType\":\"image/jpeg\"},{\"bufferView\":${bv_i1},\"mimeType\":\"image/png\"},{\"bufferView\":${bv_i2},\"mimeType\":\"image/png\"}]")
+            js.push(",\"materials\":[{\"doubleSided\":true,\"name\":\"early_${name}_PosePBR\",\"normalTexture\":{\"index\":2,\"scale\":1.0},\"occlusionTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"baseColorTexture\":{\"index\":0},\"metallicFactor\":1.0,\"metallicRoughnessTexture\":{\"index\":1},\"roughnessFactor\":1.0}}]")
+        }
+        js.push(",\"meshes\":[{\"name\":\"${name}_Pose\",\"primitives\":[{\"attributes\":{\"NORMAL\":1,\"POSITION\":0,\"TANGENT\":3,\"TEXCOORD_0\":2},\"indices\":4,\"material\":0}]}]")
+        js.push(",\"nodes\":[{\"mesh\":0,\"name\":\"${name}_Pose\"}]")
+        js.push(",\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987,\"wrapS\":10497,\"wrapT\":10497}]")
+        js.push(",\"scene\":0,\"scenes\":[{\"nodes\":[0]}]")
+        if has_emit {
+            js.push(",\"textures\":[{\"sampler\":0,\"source\":0},{\"sampler\":0,\"source\":1},{\"sampler\":0,\"source\":2},{\"sampler\":0,\"source\":3}]}")
+        } else {
+            js.push(",\"textures\":[{\"sampler\":0,\"source\":0},{\"sampler\":0,\"source\":1},{\"sampler\":0,\"source\":2}]}")
+        }
+
+        let jc: Vec<u8> = []
+        for i in 0u64..js.len() { jc.push(js.byte(i)) }
+        pad4(mut jc, 32u8)
+        let tot = (12u64 + 8u64 + jc.len() + 8u64 + bin.len()).to_u32()
+        let out: Vec<u8> = []
+        push_u32_le(mut out, 1179937895u32)
+        push_u32_le(mut out, 2u32)
+        push_u32_le(mut out, tot)
+        push_u32_le(mut out, jc.len().to_u32())
+        push_u32_le(mut out, 1313821514u32)
+        for b in jc { out.push(b) }
+        push_u32_le(mut out, bin.len().to_u32())
+        push_u32_le(mut out, 5130562u32)
+        for b in bin { out.push(b) }
+        let _ = try { std.sys.Fs.write(out_path, out)? } catch { _ => () }
+    }
+
+    (min_y, max_y)
+}

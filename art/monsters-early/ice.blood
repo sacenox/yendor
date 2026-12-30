@@ -1,0 +1,297 @@
+use baku;
+
+const IC_AURA: u32 = 0u32;
+const IC_PELVIS: u32 = 1u32;
+const IC_TORSO: u32 = 2u32;
+const IC_HEAD: u32 = 3u32;
+const IC_ARM_R: u32 = 4u32;
+const IC_HAND_R: u32 = 5u32;
+const IC_ARM_L: u32 = 6u32;
+const IC_HAND_L: u32 = 7u32;
+const IC_LEG_R: u32 = 8u32;
+const IC_LEG_L: u32 = 9u32;
+
+struct IceMats {
+    pub ice_pale: LookMat
+    pub ice_slate: LookMat
+    pub ice_ink: LookMat
+    pub frost_glow: LookMat
+}
+
+fn create_ice_mats(s: baku.Scene) -> IceMats needs { baku.Baku } fails { baku.BaError } {
+    let ice_pale = make_look_mat(s, LookMatSpec {
+        name: "IcePaleCrystal",
+        base_col: col_frost_pale(),
+        var_col: col_frost_hi(),
+        edge_col: baku.srgb(0.990, 0.995, 1.000),
+        ink_col: col_frost_ink(),
+        metallic: 0.08,
+        rough_min: 0.14,
+        rough_max: 0.30,
+        ao_dist: 0.16,
+        ao_strength: 0.95,
+        edge_radius: 0.012,
+        edge_strength: 0.65,
+        noise_scale: 18.0,
+        bump_strength: 0.18,
+        bump_dist: 0.004,
+        coat: 0.78,
+        fold_contrast: 0.32,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let ice_slate = make_look_mat(s, LookMatSpec {
+        name: "IceFrostSlate",
+        base_col: col_frost_slate(),
+        var_col: col_frost_pale(),
+        edge_col: col_frost_hi(),
+        ink_col: col_frost_ink(),
+        metallic: 0.10,
+        rough_min: 0.20,
+        rough_max: 0.40,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.012,
+        edge_strength: 0.58,
+        noise_scale: 20.0,
+        bump_strength: 0.22,
+        bump_dist: 0.004,
+        coat: 0.62,
+        fold_contrast: 0.34,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let ice_ink = make_look_mat(s, LookMatSpec {
+        name: "IceDarkCrevice",
+        base_col: col_ink_deep(),
+        var_col: col_frost_ink(),
+        edge_col: col_frost_slate(),
+        ink_col: col_ink_deep(),
+        metallic: 0.05,
+        rough_min: 0.55,
+        rough_max: 0.80,
+        ao_dist: 0.10,
+        ao_strength: 0.95,
+        edge_radius: 0.006,
+        edge_strength: 0.20,
+        noise_scale: 18.0,
+        bump_strength: 0.10,
+        bump_dist: 0.003,
+        coat: 0.05,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let frost_glow = make_look_mat(s, LookMatSpec {
+        name: "IceFrostAura",
+        base_col: col_frost_hi(),
+        var_col: baku.srgb(0.840, 0.940, 1.000),
+        edge_col: baku.srgb(0.990, 0.995, 1.000),
+        ink_col: col_frost_slate(),
+        metallic: 0.0,
+        rough_min: 0.10,
+        rough_max: 0.20,
+        ao_dist: 0.05,
+        ao_strength: 0.22,
+        edge_radius: 0.006,
+        edge_strength: 0.35,
+        noise_scale: 16.0,
+        bump_strength: 0.05,
+        bump_dist: 0.002,
+        coat: 0.90,
+        fold_contrast: 0.0,
+        emit_col: [0.74, 0.90, 1.00],
+        emit_strength: 2.0,
+    })?
+    IceMats { ice_pale, ice_slate, ice_ink, frost_glow }
+}
+
+fn build_ice_legs_aura(s: baku.Scene, m: IceMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { IC_LEG_R } else { IC_LEG_L }
+        let hip: [f32; 3] = [sx * 0.125f32, 0.01, 0.405]
+        let knee: [f32; 3] = [sx * 0.185f32, -0.045, 0.235]
+        let ankle: [f32; 3] = [sx * 0.188f32, 0.015, 0.068]
+        let foot_f: [f32; 3] = [sx * 0.205f32, -0.105, 0.025]
+        parts.push(build_oriented_tube(s, "IceThigh_${tag}", m.ice_slate.mat, [hip, knee], [0.088, 0.072], [0.084, 0.068], 5u64, true, true, reg, 0.0)?)
+        parts.push(build_crystal_prism(s, "IceKneeCap_${tag}", m.ice_pale.mat, [sx * 0.175f32, -0.035, 0.195], [sx * 0.205f32, -0.095, 0.285], 0.056, 0.048, 5u64, reg)?)
+        parts.push(build_oriented_tube(s, "IceShin_${tag}", m.ice_pale.mat, [knee, ankle], [0.074, 0.064], [0.074, 0.062], 5u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "IceFoot_${tag}", m.ice_slate.mat, [[sx * 0.185f32, 0.075, 0.032], [sx * 0.195f32, -0.015, 0.038], foot_f], [0.062, 0.082, 0.058], [0.034, 0.040, 0.026], 5u64, true, true, reg, 0.0)?)
+    }
+
+    let ax: [f32; 4] = [-0.255, 0.255, -0.165, 0.165]
+    let ay: [f32; 4] = [0.065, 0.065, 0.125, 0.125]
+    let ah: [f32; 4] = [0.085, 0.085, 0.065, 0.065]
+    for i in 0u64..4u64 {
+        let gm = if i < 2u64 { m.frost_glow.mat } else { m.ice_pale.mat }
+        parts.push(build_crystal_prism(s, "IceFrostSpur_${i}", gm, [ax[i], ay[i], 0.0], [ax[i] * 1.18, ay[i] + 0.04, ah[i]], 0.028, 0.022, 4u64, IC_AURA)?)
+    }
+}
+
+fn build_ice_torso_head(s: baku.Scene, m: IceMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let pelv_pts: Vec<[f32; 3]> = [
+        [0.0, 0.01, 0.345],
+        [0.0, 0.00, 0.425],
+        [0.0, -0.01, 0.485],
+    ]
+    parts.push(build_oriented_tube(s, "IcePelvis", m.ice_slate.mat, pelv_pts, [0.115, 0.158, 0.125], [0.082, 0.108, 0.092], 6u64, true, true, IC_PELVIS, 0.0)?)
+
+    parts.push(build_simple_box(s, "IceFrostCore", m.frost_glow.mat, 0.210, 0.130, 0.220, 0.0, -0.015, 0.595, 0.0, 0.0, 0.0, IC_TORSO)?)
+
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.01, 0.465],
+        [0.0, -0.02, 0.585],
+        [0.0, -0.02, 0.705],
+        [0.0, 0.01, 0.755],
+    ]
+    parts.push(build_oriented_tube(s, "IceTorsoCore", m.ice_slate.mat, torso_pts, [0.122, 0.188, 0.225, 0.145], [0.095, 0.128, 0.135, 0.092], 6u64, true, true, IC_TORSO, 0.0)?)
+
+    parts.push(build_crystal_prism(s, "IcePecR", m.ice_pale.mat, [-0.025, -0.095, 0.535], [-0.185, -0.115, 0.725], 0.088, 0.062, 5u64, IC_TORSO)?)
+    parts.push(build_crystal_prism(s, "IcePecL", m.ice_pale.mat, [0.025, -0.095, 0.535], [0.185, -0.115, 0.725], 0.088, 0.062, 5u64, IC_TORSO)?)
+    parts.push(build_crystal_prism(s, "IceSternum", m.ice_pale.mat, [0.0, -0.095, 0.465], [0.0, -0.125, 0.655], 0.068, 0.052, 5u64, IC_TORSO)?)
+
+    parts.push(build_crystal_prism(s, "IceBackSpireC", m.ice_pale.mat, [0.0, 0.085, 0.675], [0.0, 0.165, 0.875], 0.052, 0.042, 5u64, IC_TORSO)?)
+    parts.push(build_crystal_prism(s, "IceBackSpireR", m.ice_slate.mat, [-0.095, 0.080, 0.665], [-0.175, 0.155, 0.835], 0.042, 0.036, 5u64, IC_TORSO)?)
+    parts.push(build_crystal_prism(s, "IceBackSpireL", m.ice_slate.mat, [0.095, 0.080, 0.665], [0.175, 0.155, 0.835], 0.042, 0.036, 5u64, IC_TORSO)?)
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.055, 0.715],
+        [0.0, -0.065, 0.785],
+        [0.0, -0.052, 0.855],
+        [0.0, -0.020, 0.922],
+    ]
+    parts.push(build_oriented_tube(s, "IceHeadCrystal", m.ice_pale.mat, head_pts, [0.052, 0.084, 0.072, 0.012], [0.058, 0.088, 0.078, 0.014], 6u64, true, true, IC_HEAD, 0.0)?)
+    parts.push(build_crystal_prism(s, "IceHeadCheekR", m.ice_slate.mat, [-0.042, -0.075, 0.730], [-0.086, -0.042, 0.835], 0.032, 0.028, 4u64, IC_HEAD)?)
+    parts.push(build_crystal_prism(s, "IceHeadCheekL", m.ice_slate.mat, [0.042, -0.075, 0.730], [0.086, -0.042, 0.835], 0.032, 0.028, 4u64, IC_HEAD)?)
+
+    parts.push(build_simple_box(s, "IceMouthSlit", m.ice_ink.mat, 0.044, 0.022, 0.012, 0.0, -0.118, 0.746, 0.24, 0.0, 0.0, IC_HEAD)?)
+    parts.push(build_spike(s, "IceChinFacet", m.ice_pale.mat, [0.0, -0.105, 0.742], [0.0, -0.128, 0.706], 0.032, 0.024, 4u64, IC_HEAD)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "IceBrowRidge_${tag}", m.ice_pale.mat, 0.054, 0.040, 0.022, sx * 0.034f32, -0.126, 0.816, 0.16, sx * 0.36f32, -sx * 0.38f32, IC_HEAD)?)
+        parts.push(build_simple_box(s, "IceEyeSocket_${tag}", m.ice_ink.mat, 0.036, 0.022, 0.018, sx * 0.032f32, -0.122, 0.794, 0.14, sx * 0.32f32, -sx * 0.36f32, IC_HEAD)?)
+        parts.push(build_simple_box(s, "IceEyeGlow_${tag}", m.frost_glow.mat, 0.014, 0.012, 0.008, sx * 0.031f32, -0.129, 0.794, 0.14, sx * 0.32f32, -sx * 0.36f32, IC_HEAD)?)
+    }
+}
+
+fn build_ice_arm(s: baku.Scene, sx: f32, tag: str, m: IceMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let reg_u = if sx < 0.0f32 { IC_ARM_R } else { IC_ARM_L }
+    let reg_h = if sx < 0.0f32 { IC_HAND_R } else { IC_HAND_L }
+
+    let sh_a: [f32; 3] = [sx * 0.195f32, -0.01, 0.640]
+    let sh_b: [f32; 3] = [sx * 0.295f32, 0.00, 0.680]
+    let elb: [f32; 3] = [sx * 0.345f32, 0.03, 0.495]
+    let wrist: [f32; 3] = [sx * 0.320f32, -0.075, 0.305]
+
+    parts.push(build_oriented_tube(s, "IceShoulder_${tag}", m.ice_pale.mat, [sh_a, sh_b, elb], [0.088, 0.105, 0.072], [0.086, 0.102, 0.072], 5u64, true, true, reg_u, 0.0)?)
+    parts.push(build_crystal_prism(s, "IceShoulderSpikeA_${tag}", m.ice_pale.mat, [sx * 0.255f32, -0.01, 0.695], [sx * 0.365f32, 0.02, 0.875], 0.056, 0.048, 5u64, reg_u)?)
+    parts.push(build_crystal_prism(s, "IceShoulderSpikeB_${tag}", m.ice_slate.mat, [sx * 0.295f32, -0.02, 0.650], [sx * 0.425f32, -0.04, 0.755], 0.044, 0.038, 5u64, reg_u)?)
+    parts.push(build_simple_box(s, "IceShoulderGlow_${tag}", m.frost_glow.mat, 0.044, 0.082, 0.080, sx * 0.215f32, -0.01, 0.650, 0.0, 0.0, 0.0, reg_u)?)
+
+    parts.push(build_crystal_prism(s, "IceElbowSpur_${tag}", m.ice_pale.mat, [sx * 0.335f32, 0.045, 0.485], [sx * 0.425f32, 0.105, 0.545], 0.036, 0.030, 4u64, reg_u)?)
+    parts.push(build_oriented_tube(s, "IceForearm_${tag}", m.ice_pale.mat, [elb, v3_lerp(elb, wrist, 0.52), wrist], [0.078, 0.094, 0.068], [0.078, 0.096, 0.072], 5u64, true, true, reg_h, 0.0)?)
+    parts.push(build_crystal_prism(s, "IceWristSpur_${tag}", m.ice_slate.mat, [sx * 0.345f32, -0.045, 0.365], [sx * 0.435f32, -0.010, 0.425], 0.032, 0.028, 4u64, reg_h)?)
+
+    parts.push(build_spike(s, "IceClaw0_${tag}", m.ice_pale.mat, [sx * 0.335f32, -0.095, 0.295], [sx * 0.305f32, -0.155, 0.205], 0.026, 0.022, 4u64, reg_h)?)
+    parts.push(build_spike(s, "IceClaw1_${tag}", m.ice_pale.mat, [sx * 0.295f32, -0.115, 0.290], [sx * 0.245f32, -0.175, 0.195], 0.028, 0.022, 4u64, reg_h)?)
+    parts.push(build_spike(s, "IceClaw2_${tag}", m.ice_slate.mat, [sx * 0.260f32, -0.085, 0.300], [sx * 0.215f32, -0.135, 0.235], 0.024, 0.020, 4u64, reg_h)?)
+}
+
+pub fn build_ice_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_ice_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_ice_legs_aura(s, m, mut parts)?
+    build_ice_torso_head(s, m, mut parts)?
+    build_ice_arm(s, -1.0f32, "R", m, mut parts)?
+    build_ice_arm(s, 1.0f32, "L", m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.ice_pale, m.ice_slate, m.ice_ink, m.frost_glow]
+    (hero, mats)
+}
+
+pub fn bake_ice(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_ice_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "ice", true)?
+}
+
+pub fn ice_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.400, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.520, 0.005] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.745, 0.045] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.265, 0.665, 0.010] },
+        JointDef { name: "hand_r", parent: 4, head: [-0.345, 0.495, -0.030] },
+        JointDef { name: "arm_l", parent: 2, head: [0.265, 0.665, 0.010] },
+        JointDef { name: "hand_l", parent: 6, head: [0.345, 0.495, -0.030] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.145, 0.390, -0.010] },
+        JointDef { name: "leg_l", parent: 1, head: [0.145, 0.390, -0.010] },
+    ]
+}
+
+pub fn ice_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == IC_AURA { return make_w1(0u32) }
+    if reg == IC_HEAD { return make_w1(3u32) }
+    if reg == IC_ARM_R { return make_w1(4u32) }
+    if reg == IC_HAND_R { return make_w1(5u32) }
+    if reg == IC_ARM_L { return make_w1(6u32) }
+    if reg == IC_HAND_L { return make_w1(7u32) }
+    if reg == IC_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == IC_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == IC_TORSO {
+        let wp = (1.0 - smoothstep(0.45, 0.54, py)) * 0.40
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_ice_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_raise = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_slam = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.025 * w_raise - 0.016 * w_slam
+        let dz = -0.025 * w_raise + 0.058 * w_slam
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.10 * w_raise + 0.14 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.18 * w_raise + 0.26 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.14 * w_raise - 0.16 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.85 * w_raise + 0.56 * w_slam, 0.0, 0.26 * w_raise - 0.14 * w_slam),
+            quat_euler_yxz(-0.32 * w_raise + 0.28 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.85 * w_raise + 0.56 * w_slam, 0.0, -0.26 * w_raise + 0.14 * w_slam),
+            quat_euler_yxz(-0.32 * w_raise + 0.28 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.08 * w_raise - 0.10 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.08 * w_raise - 0.10 * w_slam, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.018 * s1, 0.025 * c1, 0.0),
+        quat_euler_yxz(-0.040 * s1, -0.025 * c1, 0.0),
+        quat_euler_yxz(0.030 * s1, 0.075 * c1, 0.0),
+        quat_euler_yxz(0.05 * s1, 0.0, 0.05 * s1),
+        quat_euler_yxz(-0.06 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.05 * s1, 0.0, -0.05 * s1),
+        quat_euler_yxz(-0.06 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.015 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.015 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.012 * s1, 0.0], rots }
+}

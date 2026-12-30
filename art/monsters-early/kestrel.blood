@@ -1,0 +1,247 @@
+use baku;
+
+const KE_ROCK: u32 = 0u32;
+const KE_BODY: u32 = 1u32;
+const KE_HEAD: u32 = 2u32;
+const KE_WING_R: u32 = 3u32;
+const KE_WING_R_TIP: u32 = 4u32;
+const KE_WING_L: u32 = 5u32;
+const KE_WING_L_TIP: u32 = 6u32;
+const KE_TAIL: u32 = 7u32;
+const KE_TALONS: u32 = 8u32;
+
+struct KestrelMats {
+    pub basalt: LookMat
+    pub obsidian: LookMat
+    pub slate: LookMat
+    pub bone: LookMat
+    pub eye: LookMat
+}
+
+fn create_kestrel_mats(s: baku.Scene) -> KestrelMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "KestrelBasalt")?
+    let obsidian = make_obsidian_mat(s, "KestrelObsidian")?
+    let slate = make_slate_feather_mat(s, "KestrelSlateFeather")?
+    let bone = make_bone_mat(s, "KestrelBone")?
+    let eye = make_crimson_eye_mat(s, "KestrelEye", 2.4)?
+    KestrelMats { basalt, obsidian, slate, bone, eye }
+}
+
+fn build_kestrel_spur(s: baku.Scene, m: KestrelMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_rock_spire(s, "KestrelSpurMain", m.basalt.mat, 0.0, 0.02, 0.0, 0.235, 0.125, 0.088, 0.022, 0.0, -0.02, 6u64, 0.3, KE_ROCK)?)
+    parts.push(build_rock_spire(s, "KestrelSpurLeft", m.basalt.mat, 0.095, 0.05, 0.0, 0.145, 0.082, 0.058, 0.014, 0.03, 0.01, 5u64, 1.1, KE_ROCK)?)
+    parts.push(build_rock_spire(s, "KestrelSpurRight", m.basalt.mat, -0.092, -0.02, 0.0, 0.130, 0.078, 0.054, 0.014, -0.025, -0.02, 5u64, 2.2, KE_ROCK)?)
+    parts.push(build_rock_spire(s, "KestrelSpurBack", m.basalt.mat, 0.01, 0.105, 0.0, 0.115, 0.072, 0.050, 0.014, 0.0, 0.02, 5u64, 0.8, KE_ROCK)?)
+}
+
+fn build_kestrel_body_head(s: baku.Scene, m: KestrelMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.11, 0.30],
+        [0.0, 0.02, 0.36],
+        [0.0, -0.07, 0.42],
+        [0.0, -0.14, 0.47],
+    ]
+    parts.push(build_oriented_tube(s, "KestrelTorso", m.obsidian.mat, torso_pts, [0.048, 0.082, 0.086, 0.056], [0.046, 0.078, 0.076, 0.050], 6u64, true, true, KE_BODY, 0.0)?)
+
+    parts.push(build_chamfered_box(s, "KestrelKeel", m.slate.mat, 0.092, 0.155, 0.052, 0.0, -0.055, 0.370, 0.48, 0.0, 0.0, 0.012, KE_BODY)?)
+
+    let m_ys: [f32; 3] = [-0.07, 0.00, 0.07]
+    let m_zs: [f32; 3] = [0.465, 0.430, 0.382]
+    let m_ws: [f32; 3] = [0.132, 0.118, 0.092]
+    for i in 0u64..3u64 {
+        parts.push(build_simple_box(s, "KestrelMantle_${i}", m.slate.mat, m_ws[i], 0.080, 0.022, 0.0, m_ys[i], m_zs[i], 0.46, 0.0, 0.0, KE_BODY)?)
+    }
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.12, 0.465],
+        [0.0, -0.17, 0.515],
+        [0.0, -0.22, 0.512],
+    ]
+    parts.push(build_oriented_tube(s, "KestrelHead", m.obsidian.mat, head_pts, [0.048, 0.054, 0.036], [0.044, 0.048, 0.032], 6u64, true, true, KE_HEAD, 0.0)?)
+
+    parts.push(build_blade_feather(s, "KestrelCrestC", m.slate.mat, [0.0, -0.16, 0.545], [0.0, -0.04, 0.595], 0.036, 0.010, KE_HEAD)?)
+    parts.push(build_blade_feather(s, "KestrelCrestR", m.obsidian.mat, [-0.028, -0.16, 0.538], [-0.058, -0.06, 0.578], 0.026, 0.008, KE_HEAD)?)
+    parts.push(build_blade_feather(s, "KestrelCrestL", m.obsidian.mat, [0.028, -0.16, 0.538], [0.058, -0.06, 0.578], 0.026, 0.008, KE_HEAD)?)
+
+    let beak_pts: Vec<[f32; 3]> = [
+        [0.0, -0.215, 0.512],
+        [0.0, -0.272, 0.502],
+        [0.0, -0.295, 0.456],
+    ]
+    parts.push(build_oriented_tube(s, "KestrelBeakTop", m.bone.mat, beak_pts, [0.022, 0.014, 0.002], [0.026, 0.018, 0.002], 4u64, true, true, KE_HEAD, 0.0)?)
+    parts.push(build_spike(s, "KestrelBeakBot", m.bone.mat, [0.0, -0.215, 0.486], [0.0, -0.264, 0.476], 0.014, 0.010, 4u64, KE_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "KestrelBrow_${tag}", m.obsidian.mat, 0.022, 0.062, 0.014, sx * 0.044f32, -0.192, 0.536, 0.14, sx * 0.28f32, -sx * 0.22f32, KE_HEAD)?)
+        parts.push(build_simple_box(s, "KestrelEye_${tag}", m.eye.mat, 0.018, 0.022, 0.018, sx * 0.042f32, -0.200, 0.518, 0.0, 0.0, -sx * 0.22f32, KE_HEAD)?)
+    }
+}
+
+fn build_kestrel_wing(s: baku.Scene, sx: f32, tag: str, m: KestrelMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let reg_in = if sx < 0.0f32 { KE_WING_R } else { KE_WING_L }
+    let reg_out = if sx < 0.0f32 { KE_WING_R_TIP } else { KE_WING_L_TIP }
+
+    let sh: [f32; 3] = [sx * 0.072f32, -0.04, 0.44]
+    let elb: [f32; 3] = [sx * 0.165f32, -0.05, 0.535]
+    let wrist: [f32; 3] = [sx * 0.255f32, -0.01, 0.590]
+    let lead_tip: [f32; 3] = [sx * 0.415f32, 0.08, 0.618]
+
+    parts.push(build_oriented_tube(s, "KestrelWingArm_${tag}", m.obsidian.mat, [sh, elb, wrist], [0.028, 0.024, 0.020], [0.022, 0.018, 0.015], 5u64, true, true, reg_in, 0.0)?)
+    parts.push(build_blade_feather(s, "KestrelWingLead_${tag}", m.slate.mat, wrist, lead_tip, 0.042, 0.010, reg_out)?)
+
+    let sec_a: [f32; 3] = [sx * 0.145f32, 0.11, 0.395]
+    let sec_b: [f32; 3] = [sx * 0.245f32, 0.14, 0.455]
+    let row0: Vec<[f32; 3]> = [sh, elb, wrist]
+    let row1: Vec<[f32; 3]> = [
+        [sx * 0.075f32, 0.09, 0.365],
+        sec_a,
+        sec_b,
+    ]
+    let outer: Vec<Vec<[f32; 3]>> = [row0, row1]
+    let inner: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..2u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..3u64 {
+            let p = outer[r][c]
+            irow.push([p[0], p[1] + 0.012, p[2] - 0.014])
+        }
+        inner.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "KestrelCovert_${tag}", m.obsidian.mat, outer, inner, reg_in, 0.0)?)
+
+    let p_bases: [[f32; 3]; 5] = [
+        [sx * 0.245f32, 0.01, 0.575],
+        [sx * 0.230f32, 0.04, 0.545],
+        [sx * 0.205f32, 0.07, 0.510],
+        [sx * 0.170f32, 0.08, 0.468],
+        [sx * 0.130f32, 0.08, 0.430],
+    ]
+    let p_tips: [[f32; 3]; 5] = [
+        [sx * 0.430f32, 0.13, 0.570],
+        [sx * 0.405f32, 0.18, 0.505],
+        [sx * 0.355f32, 0.21, 0.440],
+        [sx * 0.290f32, 0.21, 0.382],
+        [sx * 0.215f32, 0.19, 0.342],
+    ]
+    for i in 0u64..5u64 {
+        let reg_f = if i < 3u64 { reg_out } else { reg_in }
+        let fm = if (i & 1u64) == 0u64 { m.obsidian.mat } else { m.slate.mat }
+        parts.push(build_blade_feather(s, "KestrelPrim_${tag}_${i}", fm, p_bases[i], p_tips[i], 0.036 - i.to_f32() * 0.002, 0.008, reg_f)?)
+    }
+}
+
+fn build_kestrel_tail_talons(s: baku.Scene, m: KestrelMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tx: [f32; 5] = [-0.095, -0.048, 0.0, 0.048, 0.095]
+    let ty: [f32; 5] = [0.265, 0.290, 0.315, 0.290, 0.265]
+    let tz: [f32; 5] = [0.215, 0.198, 0.186, 0.198, 0.215]
+    for i in 0u64..5u64 {
+        let fm = if (i & 1u64) == 0u64 { m.obsidian.mat } else { m.slate.mat }
+        parts.push(build_blade_feather(s, "KestrelTail_${i}", fm, [tx[i] * 0.28, 0.095, 0.305], [tx[i], ty[i], tz[i]], 0.028, 0.007, KE_TAIL)?)
+    }
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let hip: [f32; 3] = [sx * 0.046f32, -0.01, 0.325]
+        let knee: [f32; 3] = [sx * 0.056f32, -0.02, 0.275]
+        let foot: [f32; 3] = [sx * 0.042f32, -0.045, 0.242]
+        parts.push(build_oriented_tube(s, "KestrelLeg_${tag}", m.obsidian.mat, [hip, knee], [0.028, 0.018], [0.028, 0.018], 5u64, true, true, KE_TALONS, 0.0)?)
+        parts.push(build_oriented_tube(s, "KestrelTarsus_${tag}", m.bone.mat, [knee, foot], [0.012, 0.011], [0.012, 0.011], 4u64, true, true, KE_TALONS, 0.0)?)
+
+        parts.push(build_spike(s, "KestrelClawF0_${tag}", m.bone.mat, foot, [foot[0] - 0.016, foot[1] - 0.052, foot[2] - 0.032], 0.009, 0.008, 4u64, KE_TALONS)?)
+        parts.push(build_spike(s, "KestrelClawF1_${tag}", m.bone.mat, foot, [foot[0], foot[1] - 0.062, foot[2] - 0.036], 0.010, 0.008, 4u64, KE_TALONS)?)
+        parts.push(build_spike(s, "KestrelClawF2_${tag}", m.bone.mat, foot, [foot[0] + 0.016, foot[1] - 0.052, foot[2] - 0.032], 0.009, 0.008, 4u64, KE_TALONS)?)
+        parts.push(build_spike(s, "KestrelClawRear_${tag}", m.bone.mat, foot, [foot[0], foot[1] + 0.042, foot[2] - 0.028], 0.009, 0.008, 4u64, KE_TALONS)?)
+    }
+}
+
+pub fn build_kestrel_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_kestrel_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_kestrel_spur(s, m, mut parts)?
+    build_kestrel_body_head(s, m, mut parts)?
+    build_kestrel_wing(s, -1.0f32, "R", m, mut parts)?
+    build_kestrel_wing(s, 1.0f32, "L", m, mut parts)?
+    build_kestrel_tail_talons(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt, m.obsidian, m.slate, m.bone, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_kestrel(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_kestrel_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "kestrel", true)?
+}
+
+pub fn kestrel_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.360, 0.020] },
+        JointDef { name: "head", parent: 1, head: [0.000, 0.470, 0.140] },
+        JointDef { name: "wing_r", parent: 1, head: [-0.072, 0.440, 0.040] },
+        JointDef { name: "wing_r_tip", parent: 3, head: [-0.255, 0.590, 0.010] },
+        JointDef { name: "wing_l", parent: 1, head: [0.072, 0.440, 0.040] },
+        JointDef { name: "wing_l_tip", parent: 5, head: [0.255, 0.590, 0.010] },
+        JointDef { name: "tail", parent: 1, head: [0.000, 0.305, -0.095] },
+        JointDef { name: "talons", parent: 1, head: [0.000, 0.310, 0.020] },
+    ]
+}
+
+pub fn kestrel_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = py
+    let _ = pz
+    let _ = g
+    if reg == KE_ROCK { return make_w1(0u32) }
+    if reg == KE_HEAD { return make_w1(2u32) }
+    if reg == KE_TAIL { return make_w1(7u32) }
+    if reg == KE_TALONS { return make_w1(8u32) }
+    if reg == KE_WING_R || reg == KE_WING_R_TIP {
+        let wt = smoothstep(0.18, 0.30, abs_f(px)) * 0.85
+        return make_w2(3u32, 1.0 - wt, 4u32, wt)
+    }
+    if reg == KE_WING_L || reg == KE_WING_L_TIP {
+        let wt = smoothstep(0.18, 0.30, abs_f(px)) * 0.85
+        return make_w2(5u32, 1.0 - wt, 6u32, wt)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_kestrel_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_lift = smoothstep(0.0, 0.30, t_norm) * (1.0 - smoothstep(0.32, 0.52, t_norm))
+        let w_swoop = smoothstep(0.32, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.065 * w_lift + 0.025 * w_swoop
+        let dz = -0.055 * w_lift + 0.110 * w_swoop
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.22 * w_lift + 0.28 * w_swoop, 0.0, 0.0),
+            quat_euler_yxz(0.18 * w_lift - 0.15 * w_swoop, 0.0, 0.0),
+            quat_euler_yxz(0.12 * w_swoop, -0.22 * w_lift + 0.26 * w_swoop, 0.32 * w_lift - 0.22 * w_swoop),
+            quat_euler_yxz(0.0, -0.15 * w_swoop, 0.22 * w_lift - 0.18 * w_swoop),
+            quat_euler_yxz(0.12 * w_swoop, 0.22 * w_lift - 0.26 * w_swoop, -0.32 * w_lift + 0.22 * w_swoop),
+            quat_euler_yxz(0.0, 0.15 * w_swoop, -0.22 * w_lift + 0.18 * w_swoop),
+            quat_euler_yxz(0.24 * w_lift - 0.30 * w_swoop, 0.0, 0.0),
+            quat_euler_yxz(-0.25 * w_lift - 0.55 * w_swoop, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.06 * s1, 0.04 * c1, 0.0),
+        quat_euler_yxz(-0.05 * s1, 0.12 * c1, 0.03 * s1),
+        quat_euler_yxz(0.0, -0.08 * s2, 0.22 * s2),
+        quat_euler_yxz(0.0, -0.06 * c1, 0.14 * s2),
+        quat_euler_yxz(0.0, 0.08 * s2, -0.22 * s2),
+        quat_euler_yxz(0.0, 0.06 * c1, -0.14 * s2),
+        quat_euler_yxz(-0.10 * s2, 0.0, 0.0),
+        quat_euler_yxz(-0.08 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.022 + 0.022 * s2, 0.010 * s1], rots }
+}
