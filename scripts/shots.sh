@@ -35,26 +35,33 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 tab set viewport 1280 720 >/dev/null
-tab open "${BASE_URL}/" >/dev/null
+tab open "${BASE_URL}/?shot=1&seed=4207" >/dev/null
 sleep 1.8
-tab screenshot "build/gate2-gameplay.png" >/dev/null
-echo "gate2-gameplay: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
+tab screenshot "build/gate3-gameplay.png" >/dev/null
+echo "gate3-gameplay: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
 tab errors
 
-tab eval 'window.__yendor.key(122, 0, 1, 0); "zoom"' >/dev/null
-sleep 0.9
-tab screenshot "build/gate2-closeup.png" >/dev/null
-echo "gate2-closeup: ok"
+tab eval 'window.__yendor.preset(2, 4207); "dark"' >/dev/null
+sleep 0.8
+tab screenshot "build/gate3-dark-room.png" >/dev/null
+echo "gate3-dark-room: ok"
 
-tab eval 'window.__yendor.key(114, 0, 1, 0); window.__yendor.key(107, 0, 1, 0); const s=[108,108,108,108,108,108,108,108,106,108]; s.forEach((k,i)=>setTimeout(()=>window.__yendor.key(k,0,1,0),160*(i+1))); "dark"' >/dev/null
-sleep 2.6
-tab screenshot "build/gate2-dark-room.png" >/dev/null
-echo "gate2-dark-room: ok"
+tab eval 'window.__yendor.preset(3, 4207); "pack"' >/dev/null
+sleep 0.7
+tab screenshot "build/gate3-pack.png" >/dev/null
+echo "gate3-pack: ok"
 
-tab eval 'window.__yendor.key(114, 0, 1, 0); window.__yendor.key(122, 0, 1, 0); setTimeout(() => window.__yendor.key(108, 0, 1, 0), 150); setTimeout(() => window.__yendor.key(108, 0, 1, 0), 340); setTimeout(() => window.__yendor.pointer(1, 955, 595, 0, 0), 500); "hud"' >/dev/null
-sleep 1.1
-tab screenshot "build/gate2-hud.png" >/dev/null
-echo "gate2-hud: ok"
+tab eval 'window.__yendor.preset(4, 4207); "codex"' >/dev/null
+sleep 0.7
+tab screenshot "build/gate3-codex.png" >/dev/null
+echo "gate3-codex: ok"
+
+tab eval 'window.__yendor.preset(5, 4207); "rip"' >/dev/null
+sleep 0.8
+tab screenshot "build/gate3-rip.png" >/dev/null
+echo "gate3-rip: ok"
 tab errors
 
+tab eval 'window.__yendor.preset(1, 4207); "bench"' >/dev/null
+sleep 0.6
 echo "live scene fps: $(tab eval 'new Promise(done => { let frames = 0; const start = performance.now(); const count = () => { frames++; performance.now() - start < 2000 ? requestAnimationFrame(count) : done((frames / 2).toFixed(1)); }; count(); })')"

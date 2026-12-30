@@ -1,0 +1,608 @@
+namespace yendor
+
+pub fn fmt_push_str(mut buf: [u8; 80], len: u64, s: str) -> u64 {
+    let cur = len
+    let n = s.len()
+    for i in 0u64..n {
+        if cur >= 80 { break }
+        buf[cur] = s.byte(i)
+        cur += 1
+    }
+    cur
+}
+
+pub fn fmt_push_byte(mut buf: [u8; 80], len: u64, b: u8) -> u64 {
+    if len >= 80 { return len }
+    buf[len] = b
+    len + 1
+}
+
+pub fn fmt_push_i32(mut buf: [u8; 80], len: u64, val: i32) -> u64 {
+    let cur = len
+    let v = val
+    if v < 0 {
+        cur = fmt_push_byte(mut buf, cur, 45)
+        v = -v
+    }
+    if v == 0 {
+        return fmt_push_byte(mut buf, cur, 48)
+    }
+    let tmp = [0u8; 16]
+    let d: u64 = 0
+    while v > 0 && d < 16 {
+        tmp[d] = (48 + (v % 10)).to_u8()
+        v = v / 10
+        d += 1
+    }
+    for i in 0u64..d {
+        cur = fmt_push_byte(mut buf, cur, tmp[d - 1 - i])
+    }
+    cur
+}
+
+pub fn fmt_push_signed(mut buf: [u8; 80], len: u64, val: i32) -> u64 {
+    let cur = len
+    if val >= 0 {
+        cur = fmt_push_byte(mut buf, cur, 43)
+    }
+    fmt_push_i32(mut buf, cur, val)
+}
+
+pub fn fmt_push_upper_str(mut buf: [u8; 80], len: u64, s: str) -> u64 {
+    let cur = len
+    let n = s.len()
+    for i in 0u64..n {
+        if cur >= 80 { break }
+        let ch = s.byte(i)
+        buf[cur] = if ch >= 97 && ch <= 122 { ch - 32 } else { ch }
+        cur += 1
+    }
+    cur
+}
+
+pub fn fmt_push_label(mut buf: [u8; 80], len: u64, lbl: RLabel) -> u64 {
+    let cur = len
+    let n = lbl.len.to_u64()
+    for i in 0u64..n {
+        if cur >= 80 { break }
+        let ch = lbl.buf[i]
+        buf[cur] = if ch >= 97 && ch <= 122 { ch - 32 } else { ch }
+        cur += 1
+    }
+    cur
+}
+
+pub fn fmt_killer_name(killer_kind: u8) -> str {
+    if killer_kind == 251 { "AN ARROW TRAP" }
+    else if killer_kind == 252 { "A POISON DART" }
+    else if killer_kind == 253 { "STARVATION" }
+    else if killer_kind == 254 { "A FATAL FALL" }
+    else if killer_kind < 26 { monster_name(killer_kind) }
+    else { "THE ABYSS" }
+}
+
+pub fn RogueSim.format_killer_line(g: RogueSim, killer_kind: u8, mut buf: [u8; 80]) -> u64 {
+    let len: u64 = 0
+    if killer_kind == 253 {
+        return fmt_push_str(mut buf, len, "STARVED TO DEATH")
+    }
+    if killer_kind == 251 {
+        return fmt_push_str(mut buf, len, "SLAIN BY AN ARROW TRAP")
+    }
+    if killer_kind == 252 {
+        return fmt_push_str(mut buf, len, "SLAIN BY A POISON DART")
+    }
+    if killer_kind < 26 {
+        let nm = monster_name(killer_kind)
+        let first = nm.byte(0)
+        let vowel = first == 97 || first == 101 || first == 105 || first == 111 || first == 117
+        len = fmt_push_str(mut buf, len, if vowel { "SLAIN BY AN " } else { "SLAIN BY A " })
+        return fmt_push_upper_str(mut buf, len, nm)
+    }
+    fmt_push_str(mut buf, len, "CLAIMED BY THE ABYSS")
+}
+
+pub fn RogueSim.format_item_name(g: RogueSim, it: RItem, slot: i32, mut buf: [u8; 80]) -> u64 {
+    let len: u64 = 0
+    if it.active == 0 { return 0 }
+
+    if it.kind == ITEM_GOLD {
+        len = fmt_push_i32(mut buf, len, it.count)
+        return fmt_push_str(mut buf, len, " GOLD PIECES")
+    }
+    if it.kind == ITEM_AMULET {
+        return fmt_push_str(mut buf, len, "THE AMULET OF YENDOR")
+    }
+    if it.kind == ITEM_FOOD {
+        if it.count > 1 {
+            len = fmt_push_i32(mut buf, len, it.count)
+            len = fmt_push_byte(mut buf, len, 32)
+            if it.which == FOOD_MOLD {
+                return fmt_push_str(mut buf, len, "BLOOD-MOLD RATIONS")
+            }
+            return fmt_push_str(mut buf, len, "RATIONS OF FOOD")
+        }
+        if it.which == FOOD_MOLD {
+            return fmt_push_str(mut buf, len, "SLIME-MOLD RATION")
+        }
+        return fmt_push_str(mut buf, len, "FOOD RATION")
+    }
+
+    if it.kind == ITEM_WEAPON {
+        if it.count > 1 {
+            len = fmt_push_i32(mut buf, len, it.count)
+            len = fmt_push_byte(mut buf, len, 32)
+        }
+        if (it.flags & IFLG_KNOW) != 0 {
+            len = fmt_push_signed(mut buf, len, it.hplus)
+            len = fmt_push_byte(mut buf, len, 47)
+            len = fmt_push_signed(mut buf, len, it.dplus)
+            len = fmt_push_byte(mut buf, len, 32)
+        }
+        len = fmt_push_upper_str(mut buf, len, weapon_name(it.which))
+        if it.count > 1 { len = fmt_push_byte(mut buf, len, 83) }
+    } else if it.kind == ITEM_ARMOR {
+        if (it.flags & IFLG_KNOW) != 0 {
+            let ench = armor_base_ac(it.which) - it.arm
+            len = fmt_push_signed(mut buf, len, ench)
+            len = fmt_push_byte(mut buf, len, 32)
+        }
+        len = fmt_push_upper_str(mut buf, len, armor_name(it.which))
+        if (it.flags & IFLG_KNOW) != 0 {
+            len = fmt_push_str(mut buf, len, " [ARM ")
+            len = fmt_push_i32(mut buf, len, 10 - it.arm)
+            len = fmt_push_byte(mut buf, len, 93)
+        }
+    } else if it.kind == ITEM_POTION {
+        let w = (it.which % 14).to_u64()
+        if it.count > 1 {
+            len = fmt_push_i32(mut buf, len, it.count)
+            len = fmt_push_byte(mut buf, len, 32)
+        }
+        if g.pot_known[w] != 0 {
+            len = fmt_push_str(mut buf, len, if it.count > 1 { "PHIALS OF " } else { "PHIAL OF " })
+            len = fmt_push_upper_str(mut buf, len, potion_name(it.which))
+        } else {
+            len = fmt_push_upper_str(mut buf, len, potion_color_name(g.pot_color[w]))
+            len = fmt_push_str(mut buf, len, if it.count > 1 { " PHIALS" } else { " PHIAL" })
+            if g.pot_call[w].len > 0 {
+                len = fmt_push_str(mut buf, len, " \"")
+                len = fmt_push_label(mut buf, len, g.pot_call[w])
+                len = fmt_push_byte(mut buf, len, 34)
+            }
+        }
+    } else if it.kind == ITEM_SCROLL {
+        let w = (it.which % 18).to_u64()
+        if it.count > 1 {
+            len = fmt_push_i32(mut buf, len, it.count)
+            len = fmt_push_byte(mut buf, len, 32)
+        }
+        if g.scr_known[w] != 0 {
+            len = fmt_push_str(mut buf, len, if it.count > 1 { "TABLETS OF " } else { "TABLET OF " })
+            len = fmt_push_upper_str(mut buf, len, scroll_name(it.which))
+        } else {
+            len = fmt_push_str(mut buf, len, if it.count > 1 { "BONE TABLETS \"" } else { "BONE TABLET \"" })
+            if g.scr_call[w].len > 0 {
+                len = fmt_push_label(mut buf, len, g.scr_call[w])
+            } else {
+                len = fmt_push_upper_str(mut buf, len, scroll_gibberish_name(g.scr_title[w]))
+            }
+            len = fmt_push_byte(mut buf, len, 34)
+        }
+    } else if it.kind == ITEM_RING {
+        let w = (it.which % 14).to_u64()
+        if g.ring_known[w] != 0 {
+            len = fmt_push_str(mut buf, len, "RING OF ")
+            len = fmt_push_upper_str(mut buf, len, ring_name(it.which))
+            if (it.flags & IFLG_KNOW) != 0 && it.arm != 0 {
+                len = fmt_push_str(mut buf, len, " [")
+                len = fmt_push_signed(mut buf, len, it.arm)
+                len = fmt_push_byte(mut buf, len, 93)
+            }
+        } else {
+            len = fmt_push_upper_str(mut buf, len, ring_stone_name(g.ring_stone[w]))
+            len = fmt_push_str(mut buf, len, " SIGIL RING")
+            if g.ring_call[w].len > 0 {
+                len = fmt_push_str(mut buf, len, " \"")
+                len = fmt_push_label(mut buf, len, g.ring_call[w])
+                len = fmt_push_byte(mut buf, len, 34)
+            }
+        }
+    } else if it.kind == ITEM_STICK {
+        let w = (it.which % 14).to_u64()
+        let is_st = g.stick_is_staff[w] != 0
+        if g.stick_known[w] != 0 {
+            len = fmt_push_str(mut buf, len, if is_st { "STAFF OF " } else { "WAND OF " })
+            len = fmt_push_upper_str(mut buf, len, stick_name(it.which))
+            if (it.flags & IFLG_KNOW) != 0 {
+                len = fmt_push_str(mut buf, len, " [")
+                len = fmt_push_i32(mut buf, len, it.charges)
+                len = fmt_push_byte(mut buf, len, 93)
+            }
+        } else {
+            len = fmt_push_upper_str(mut buf, len, stick_material_name(g.stick_is_staff[w], g.stick_mat[w]))
+            len = fmt_push_str(mut buf, len, if is_st { " STAFF" } else { " WAND" })
+            if g.stick_call[w].len > 0 {
+                len = fmt_push_str(mut buf, len, " \"")
+                len = fmt_push_label(mut buf, len, g.stick_call[w])
+                len = fmt_push_byte(mut buf, len, 34)
+            }
+        }
+    }
+
+    if slot >= 0 {
+        if slot == g.weapon_slot {
+            len = fmt_push_str(mut buf, len, " (IN HAND)")
+        } else if slot == g.armor_slot {
+            len = fmt_push_str(mut buf, len, " (WORN)")
+        } else if slot == g.ring_left {
+            len = fmt_push_str(mut buf, len, " (LEFT HAND)")
+        } else if slot == g.ring_right {
+            len = fmt_push_str(mut buf, len, " (RIGHT HAND)")
+        }
+        if (it.flags & IFLG_KNOW) != 0 && (it.flags & IFLG_CURSED) != 0 {
+            len = fmt_push_str(mut buf, len, " {CURSED}")
+        }
+    }
+    len
+}
+
+pub fn RogueSim.can_step_explored(g: RogueSim, fx: i32, fy: i32, tx: i32, ty: i32) -> bool {
+    if !r_in_bounds(tx, ty) { return false }
+    let ti = r_idx(tx, ty)
+    if g.vis[ti] == RV_UNEXPLORED { return false }
+    let dst = g.tiles[ti]
+    if !r_tile_walkable(dst) { return false }
+    let dx = tx - fx
+    let dy = ty - fy
+    if dx != 0 && dy != 0 {
+        let src = g.tiles[r_idx(fx, fy)]
+        if src == RT_DOOR || dst == RT_DOOR { return false }
+        let t1 = g.tiles[r_idx(fx + dx, fy)]
+        let t2 = g.tiles[r_idx(fx, fy + dy)]
+        if !r_tile_walkable(t1) || !r_tile_walkable(t2) { return false }
+    }
+    true
+}
+
+pub fn RogueSim.compute_bfs_path(
+    g: RogueSim,
+    target_x: i32,
+    target_y: i32,
+    mut out_x: [i32; 128],
+    mut out_y: [i32; 128],
+) -> u32 {
+    if !r_in_bounds(target_x, target_y) { return 0 }
+    if target_x == g.px && target_y == g.py { return 0 }
+    let tidx = r_idx(target_x, target_y)
+    if g.vis[tidx] == RV_UNEXPLORED || !r_tile_walkable(g.tiles[tidx]) { return 0 }
+
+    let visited = [0u8; 1760]
+    let parent = [-1i32; 1760]
+    let q = [0i32; 1760]
+    let head: u64 = 0
+    let tail: u64 = 0
+    let start = r_idx(g.px, g.py).to_i32()
+    visited[start.to_u64()] = 1
+    q[tail] = start
+    tail += 1
+
+    let goal = tidx.to_i32()
+    let found = false
+    let dxs: [i32; 8] = [1, -1, 0, 0, 1, -1, 1, -1]
+    let dys: [i32; 8] = [0, 0, 1, -1, 1, 1, -1, -1]
+
+    while head < tail {
+        let cur = q[head]
+        head += 1
+        if cur == goal {
+            found = true
+            break
+        }
+        let cx = cur % R_MAP_W
+        let cy = cur / R_MAP_W
+        for d in 0u64..8u64 {
+            let nx = cx + dxs[d]
+            let ny = cy + dys[d]
+            if !g.can_step_explored(cx, cy, nx, ny) { continue }
+            let ni = r_idx(nx, ny)
+            if visited[ni] != 0 { continue }
+            let mi = g.monster_at(nx, ny)
+            if mi >= 0 && (nx != target_x || ny != target_y) && g.can_see_monster(mi.to_u64()) { continue }
+            visited[ni] = 1
+            parent[ni] = cur
+            q[tail] = ni.to_i32()
+            tail += 1
+        }
+    }
+    if !found { return 0 }
+
+    let rev = [0i32; 128]
+    let rlen: u64 = 0
+    let walk = goal
+    while walk != start && walk >= 0 && rlen < 128 {
+        rev[rlen] = walk
+        rlen += 1
+        walk = parent[walk.to_u64()]
+    }
+    if walk != start { return 0 }
+    for i in 0u64..rlen {
+        let cell = rev[rlen - 1 - i]
+        out_x[i] = cell % R_MAP_W
+        out_y[i] = cell / R_MAP_W
+    }
+    rlen.to_u32()
+}
+
+pub fn RogueSim.call_item_bytes(mut g: RogueSim, slot: i32, bytes: [u8; 24], count: u8) -> bool {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    let it = g.pack[slot.to_u64()]
+    if it.active == 0 { return false }
+    let lbl = r_empty_label()
+    let n = if count > 24 { 24u64 } else { count.to_u64() }
+    for k in 0u64..n { lbl.buf[k] = bytes[k] }
+    lbl.len = n.to_u8()
+    if it.kind == ITEM_POTION { g.pot_call[(it.which % 14).to_u64()] = lbl; return true }
+    if it.kind == ITEM_SCROLL { g.scr_call[(it.which % 18).to_u64()] = lbl; return true }
+    if it.kind == ITEM_RING { g.ring_call[(it.which % 14).to_u64()] = lbl; return true }
+    if it.kind == ITEM_STICK { g.stick_call[(it.which % 14).to_u64()] = lbl; return true }
+    false
+}
+
+pub fn RogueSim.is_identify_scroll(which: u8) -> bool {
+    which == S_ID_POTION || which == S_ID_SCROLL || which == S_ID_WEAPON || which == S_ID_ARMOR || which == S_ID_R_OR_S
+}
+
+pub fn RogueSim.export_scores_i32(g: RogueSim, mut out: [i32]) -> u32 {
+    let n: u64 = 0
+    for i in 0u64..10u64 {
+        if n + 5 > out.len { break }
+        let sc = g.scores[i]
+        out[n] = sc.active.to_i32()
+        out[n + 1] = sc.score
+        out[n + 2] = sc.level
+        out[n + 3] = sc.end_kind.to_i32()
+        out[n + 4] = sc.killer_kind.to_i32()
+        n += 5
+    }
+    n.to_u32()
+}
+
+pub fn RogueSim.import_scores_i32(mut g: RogueSim, src: [i32], count: u32) {
+    let limit = if count.to_u64() < src.len { count.to_u64() } else { src.len }
+    for i in 0u64..10u64 {
+        let base = i * 5
+        if base + 4 >= limit { break }
+        g.scores[i] = RScoreEntry {
+            active: if src[base] != 0 { 1 } else { 0 },
+            score: src[base + 1],
+            level: src[base + 2],
+            end_kind: src[base + 3].to_u8(),
+            killer_kind: src[base + 4].to_u8(),
+            pad0: 0,
+        }
+    }
+}
+
+priv fn explore_nearby_sectors(mut g: RogueSim, max_dist: i32) {
+    let hrid = g.room_of[r_idx(g.px, g.py)].to_i32()
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            let t = g.tiles[idx]
+            if t == RT_VOID { continue }
+            let dx = x - g.px
+            let dy = y - g.py
+            if dx * dx + dy * dy <= max_dist * max_dist {
+                if g.vis[idx] == RV_UNEXPLORED {
+                    g.vis[idx] = RV_EXPLORED
+                }
+            }
+        }
+    }
+    for r in 0i32..9i32 {
+        let rm = g.rooms[r.to_u64()]
+        if (rm.flags & RF_GONE) != 0 { continue }
+        let cx = rm.x + rm.w / 2
+        let cy = rm.y + rm.h / 2
+        let dx = cx - g.px
+        let dy = cy - g.py
+        if r == hrid || dx * dx + dy * dy <= (max_dist + 8) * (max_dist + 8) {
+            for y in rm.y..(rm.y + rm.h) {
+                for x in rm.x..(rm.x + rm.w) {
+                    if !r_in_bounds(x, y) { continue }
+                    let idx = r_idx(x, y)
+                    if g.tiles[idx] != RT_VOID && g.vis[idx] == RV_UNEXPLORED {
+                        g.vis[idx] = RV_EXPLORED
+                    }
+                }
+            }
+        }
+    }
+    g.update_fov()
+}
+
+pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
+    let s = if seed == 0 { 4207 } else { seed }
+    let saved_scores = g.scores
+    g.init(s)
+    g.scores = saved_scores
+
+    if preset == 0 { return }
+
+    if preset == 1 {
+        let best_seed = s
+        let found_good = false
+        for k in 0u32..40u32 {
+            let try_seed = s + k * 97
+            g.init(try_seed)
+            let hrid = g.room_of[r_idx(g.px, g.py)].to_i32()
+            if hrid >= 0 {
+                let rm = g.rooms[hrid.to_u64()]
+                if rm.w >= 7 && rm.w <= 13 && rm.h >= 5 && rm.h <= 7 && (rm.flags & RF_DARK) == 0 {
+                    best_seed = try_seed
+                    found_good = true
+                    break
+                }
+            }
+        }
+        if !found_good { g.init(best_seed) }
+        g.scores = saved_scores
+        explore_nearby_sectors(mut g, 24)
+        let hrid = g.room_of[r_idx(g.px, g.py)].to_i32()
+        if hrid >= 0 {
+            let rm = g.rooms[hrid.to_u64()]
+            let mx = rm.x + rm.w - 2
+            let my = rm.y + 1
+            if r_in_bounds(mx, my) && (mx != g.px || my != g.py) && g.monster_at(mx, my) < 0 {
+                let _ = g.spawn_monster(RM_HOBGOBLIN, mx, my)
+            }
+            let kx = rm.x + 2
+            let ky = rm.y + rm.h - 2
+            if r_in_bounds(kx, ky) && (kx != g.px || ky != g.py) && g.monster_at(kx, ky) < 0 {
+                let _ = g.spawn_monster(RM_BAT, kx, ky)
+            }
+            let px2 = rm.x + rm.w / 2 + 1
+            let py2 = rm.y + rm.h / 2
+            if r_in_bounds(px2, py2) && g.floor_item_at(px2, py2) < 0 {
+                let gp = g.make_potion_item(P_HEALING)
+                let _ = g.place_floor_item(gp, px2, py2)
+            }
+            let gx2 = rm.x + rm.w / 2 - 1
+            let gy2 = rm.y + rm.h / 2
+            if r_in_bounds(gx2, gy2) && g.floor_item_at(gx2, gy2) < 0 {
+                let gs = g.make_scroll_item(S_MAP)
+                let _ = g.place_floor_item(gs, gx2, gy2)
+            }
+        }
+        g.gold = 340
+        let pot = g.make_potion_item(P_HEALING)
+        let _ = g.add_to_pack(pot)
+        let scr = g.make_scroll_item(S_MAP)
+        let _ = g.add_to_pack(scr)
+        let rng = g.make_ring_item(R_REGEN)
+        let _ = g.add_to_pack(rng)
+        g.push_msg("THE BLOOD-MOON RISES OVER DEPTH 1. BEWARE THE ABYSS.")
+        return
+    }
+
+    if preset == 2 {
+        g.level = 11
+        g.max_level = 11
+        g.generate_level()
+        let rid = g.room_of[r_idx(g.px, g.py)].to_i32()
+        if rid >= 0 {
+            g.rooms[rid.to_u64()].flags = g.rooms[rid.to_u64()].flags | RF_DARK
+        }
+        explore_nearby_sectors(mut g, 12)
+        for i in 0u64..R_MAP_SIZE {
+            if g.vis[i] == RV_VISIBLE { g.vis[i] = RV_EXPLORED }
+        }
+        g.update_fov()
+        let spawned = false
+        for dy in -1i32..=1i32 {
+            for dx in -1i32..=1i32 {
+                if dx == 0 && dy == 0 { continue }
+                let mx = g.px + dx
+                let my = g.py + dy
+                if r_in_bounds(mx, my) && r_tile_walkable(g.tiles[r_idx(mx, my)]) && g.monster_at(mx, my) < 0 {
+                    let _ = g.spawn_monster(RM_PHANTOM, mx, my)
+                    g.pflags = g.pflags | PF_SEEINVIS
+                    spawned = true
+                    break
+                }
+            }
+            if spawned { break }
+        }
+        g.gold = 1480
+        g.exp_lvl = 6
+        g.exp_pts = 390
+        g.hp = 34
+        g.max_hp = 46
+        g.food_left = 240
+        g.hungry_state = HUNGER_HUNGRY
+        g.push_msg("PITCH-BLACK INK SHADOW ENVELOPS DEPTH 11. SOMETHING STIRS.")
+        return
+    }
+
+    if preset == 3 {
+        explore_nearby_sectors(mut g, 18)
+        g.gold = 625
+        let p1 = g.make_potion_item(P_HEALING)
+        p1.count = 2
+        let _ = g.add_to_pack(p1)
+        let s1 = g.make_scroll_item(S_SCARE)
+        let _ = g.add_to_pack(s1)
+        let r1 = g.make_ring_item(R_PROTECT)
+        let rslot = g.add_to_pack(r1)
+        g.ring_left = rslot
+        let w1 = g.make_stick_item(WS_LIGHT)
+        let _ = g.add_to_pack(w1)
+        let f1 = r_empty_item()
+        f1.active = 1
+        f1.kind = ITEM_FOOD
+        f1.which = FOOD_MOLD
+        f1.count = 1
+        f1.flags = IFLG_KNOW
+        let _ = g.add_to_pack(f1)
+        g.push_msg("YOU OPEN YOUR STONE-BOUND PACK.")
+        return
+    }
+
+    if preset == 4 {
+        explore_nearby_sectors(mut g, 18)
+        g.gold = 910
+        g.pot_known[P_HEALING.to_u64()] = 1
+        g.pot_known[P_STRENGTH.to_u64()] = 1
+        g.pot_known[P_SEEINVIS.to_u64()] = 1
+        g.pot_known[P_HASTE.to_u64()] = 1
+        g.scr_known[S_MAP.to_u64()] = 1
+        g.scr_known[S_ID_POTION.to_u64()] = 1
+        g.scr_known[S_REMOVE.to_u64()] = 1
+        g.ring_known[R_REGEN.to_u64()] = 1
+        g.ring_known[R_DIGEST.to_u64()] = 1
+        g.stick_known[WS_LIGHT.to_u64()] = 1
+        g.stick_known[WS_FIRE.to_u64()] = 1
+        let p_c = g.make_potion_item(P_POISON)
+        let p_slot = g.add_to_pack(p_c)
+        let _ = g.call_item(p_slot, "BAD?")
+        let s_c = g.make_scroll_item(S_TELEP)
+        let s_slot = g.add_to_pack(s_c)
+        let _ = g.call_item(s_slot, "ESCAPE")
+        let r_c = g.make_ring_item(R_STEALTH)
+        let r_slot = g.add_to_pack(r_c)
+        let _ = g.call_item(r_slot, "QUIET")
+        g.push_msg("CONSULTING YOUR DISCOVERIES CODEX.")
+        return
+    }
+
+    if preset == 5 {
+        g.scores[0] = RScoreEntry { score: 4820, level: 26, end_kind: END_VICTORY, killer_kind: 0, active: 1, pad0: 0 }
+        g.scores[1] = RScoreEntry { score: 2950, level: 21, end_kind: END_DEAD, killer_kind: RM_VAMPIRE, active: 1, pad0: 0 }
+        g.scores[2] = RScoreEntry { score: 1340, level: 12, end_kind: END_DEAD, killer_kind: RM_TROLL, active: 1, pad0: 0 }
+        g.scores[3] = RScoreEntry { score: 780, level: 7, end_kind: END_DEAD, killer_kind: RM_AQUATOR, active: 1, pad0: 0 }
+        g.level = 19
+        g.max_level = 19
+        g.gold = 2678
+        g.exp_lvl = 9
+        g.exp_pts = 2910
+        let p1 = g.make_potion_item(P_XHEAL)
+        p1.count = 2
+        let _ = g.add_to_pack(p1)
+        let s1 = g.make_scroll_item(S_REMOVE)
+        let _ = g.add_to_pack(s1)
+        let r1 = g.make_ring_item(R_REGEN)
+        let _ = g.add_to_pack(r1)
+        let w1 = g.make_stick_item(WS_FIRE)
+        let _ = g.add_to_pack(w1)
+        let am = r_empty_item()
+        am.active = 1
+        am.kind = ITEM_ARMOR
+        am.which = A_SCALE
+        am.count = 1
+        am.arm = armor_base_ac(A_SCALE) - 2
+        let _ = g.add_to_pack(am)
+        g.hp = 0
+        g.kill_hero(RM_DRAGON, "SLAIN BY A DRAGON.")
+    }
+}

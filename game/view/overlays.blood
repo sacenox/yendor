@@ -1,0 +1,466 @@
+namespace yendor
+
+pub fn emit_stone_tablet(
+    mut w: CmdWriter,
+    mut data: [f32],
+    r: UiRect,
+    crimson_accent: bool,
+) -> u32 {
+    let q: u32 = 0
+    let x = r.x
+    let y = r.y
+    let bw = r.w
+    let bh = r.h
+
+    q += w.push_solid_quad(mut data, x - 6.0, y - 6.0, bw + 12.0, bh + 12.0, 0.015, 0.016, 0.022, 0.92)
+    q += w.push_solid_quad(mut data, x, y, bw, bh, 0.125, 0.135, 0.165, 0.98)
+    q += w.push_solid_quad(mut data, x, y, bw, 4.0, 0.30, 0.33, 0.39, 0.92)
+    q += w.push_solid_quad(mut data, x, y, 4.0, bh, 0.25, 0.28, 0.34, 0.90)
+    q += w.push_solid_quad(mut data, x, y + bh - 5.0, bw, 5.0, 0.03, 0.032, 0.045, 0.98)
+    q += w.push_solid_quad(mut data, x + bw - 5.0, y, 5.0, bh, 0.04, 0.042, 0.056, 0.98)
+
+    let inset: f32 = 10.0
+    q += w.push_solid_quad(mut data, x + inset, y + inset, bw - inset * 2.0, bh - inset * 2.0, 0.052, 0.056, 0.072, 0.98)
+    q += w.push_solid_quad(mut data, x + inset, y + inset, bw - inset * 2.0, 2.0, 0.02, 0.022, 0.03, 0.95)
+    q += w.push_solid_quad(mut data, x + inset, y + bh - inset - 2.0, bw - inset * 2.0, 2.0, 0.20, 0.22, 0.27, 0.65)
+
+    q += w.push_solid_quad(mut data, x + 2.0, y + 2.0, 12.0, 12.0, 0.18, 0.20, 0.24, 0.85)
+    q += w.push_solid_quad(mut data, x + bw - 14.0, y + 2.0, 12.0, 12.0, 0.16, 0.18, 0.22, 0.85)
+    q += w.push_solid_quad(mut data, x + 2.0, y + bh - 14.0, 12.0, 12.0, 0.09, 0.10, 0.13, 0.85)
+    q += w.push_solid_quad(mut data, x + bw - 14.0, y + bh - 14.0, 12.0, 12.0, 0.08, 0.09, 0.12, 0.85)
+
+    q += w.push_solid_quad(mut data, x + bw * 0.22, y + 2.0, 2.0, 10.0, 0.02, 0.02, 0.03, 0.88)
+    q += w.push_solid_quad(mut data, x + bw * 0.74, y + bh - 12.0, 2.0, 10.0, 0.02, 0.02, 0.03, 0.88)
+
+    if crimson_accent {
+        q += w.push_solid_quad(mut data, x + inset + 8.0, y + 52.0, bw - (inset + 8.0) * 2.0, 2.0, 0.72, 0.11, 0.13, 0.85)
+    } else {
+        q += w.push_solid_quad(mut data, x + inset + 8.0, y + 52.0, bw - (inset + 8.0) * 2.0, 2.0, 0.30, 0.34, 0.42, 0.75)
+    }
+    q
+}
+
+priv fn item_badge_color(kind: u8) -> (f32, f32, f32) {
+    if kind == ITEM_POTION { return (0.90, 0.16, 0.18) }
+    if kind == ITEM_SCROLL { return (0.88, 0.84, 0.74) }
+    if kind == ITEM_RING { return (0.95, 0.24, 0.28) }
+    if kind == ITEM_STICK { return (0.76, 0.64, 0.50) }
+    if kind == ITEM_WEAPON { return (0.78, 0.82, 0.88) }
+    if kind == ITEM_ARMOR { return (0.66, 0.72, 0.80) }
+    if kind == ITEM_FOOD { return (0.64, 0.74, 0.52) }
+    if kind == ITEM_AMULET { return (1.0, 0.18, 0.20) }
+    (0.86, 0.74, 0.42)
+}
+
+priv fn emit_item_glyph_badge(mut w: CmdWriter, mut data: [f32], kind: u8, x: f32, y: f32) -> u32 {
+    let q: u32 = 0
+    let (r, g, b) = item_badge_color(kind)
+    q += w.push_solid_quad(mut data, x, y + 2.0, 22.0, 22.0, 0.08, 0.085, 0.11, 0.96)
+    q += w.push_solid_quad(mut data, x, y + 2.0, 22.0, 1.5, r * 0.75, g * 0.75, b * 0.75, 0.85)
+    q += w.push_solid_quad(mut data, x, y + 22.5, 22.0, 1.5, 0.02, 0.02, 0.03, 0.95)
+    let ch = r_item_base_glyph(kind)
+    q += emit_glyph(mut w, mut data, ch, x + 6.5, y + 5.0, 15.0, r, g, b, 0.98)
+    q
+}
+
+priv fn picker_title(act: u8) -> str {
+    if act == ACT_EAT { "EAT WHICH RATION?" }
+    else if act == ACT_QUAFF { "QUAFF WHICH PHIAL?" }
+    else if act == ACT_READ { "READ WHICH BONE TABLET?" }
+    else if act == ACT_WIELD { "WIELD WHICH WEAPON?" }
+    else if act == ACT_WEAR { "WEAR WHICH ARMOR?" }
+    else if act == ACT_PUT_ON { "PUT ON WHICH SIGIL RING?" }
+    else if act == ACT_REMOVE_RING { "REMOVE WHICH SIGIL RING?" }
+    else if act == ACT_ZAP { "ZAP WHICH WAND OR STAFF?" }
+    else if act == ACT_THROW { "THROW WHICH RELIC?" }
+    else if act == ACT_DROP { "DROP WHICH RELIC?" }
+    else if act == ACT_CALL { "CALL / TAG WHICH RELIC?" }
+    else if act == ACT_IDENTIFY_TARGET { "IDENTIFY WHICH RELIC?" }
+    else { "STONE-BOUND PACK" }
+}
+
+priv fn emit_close_button(mut w: CmdWriter, mut data: [f32], panel: UiRect, mx: f32, my: f32) -> u32 {
+    let q: u32 = 0
+    let cr = overlay_close_rect(panel)
+    let hov = ui_rect_hit(cr, mx, my)
+    q += w.push_solid_quad(mut data, cr.x, cr.y, cr.w, cr.h, if hov { 0.36 } else { 0.12 }, if hov { 0.10 } else { 0.13 }, if hov { 0.12 } else { 0.16 }, 0.96)
+    q += w.push_solid_quad(mut data, cr.x, cr.y, cr.w, 1.5, if hov { 0.88 } else { 0.32 }, if hov { 0.22 } else { 0.35 }, if hov { 0.24 } else { 0.42 }, 0.90)
+    let lbl = "[ESC]"
+    let tw = text_width_str(lbl, 11.5)
+    q += emit_text(mut w, mut data, lbl, cr.x + (cr.w - tw) * 0.5, cr.y + 7.0, 11.5, 0.90, 0.87, 0.82, 0.96)
+    q
+}
+
+priv fn emit_pack_overlay(
+    mut w: CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, fw, fh, 0.012, 0.014, 0.020, 0.72)
+    let panel = overlay_panel_rect(fw, fh)
+    q += emit_stone_tablet(mut w, mut data, panel, true)
+
+    let title = if inp.ui_mode == UI_PICK_ITEM { picker_title(inp.pending_action) } else { "CARVED STONE PACK  [a-w]" }
+    q += emit_text(mut w, mut data, title, panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
+    q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
+
+    let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
+    let slots = [-1i32; 23]
+    let cnt = collect_pack_slots(sim, filter, mut slots)
+
+    let cbuf = [0u8; 80]
+    let clen: u64 = 0
+    clen = fmt_push_i32(mut cbuf, clen, sim.pack_count())
+    clen = fmt_push_str(mut cbuf, clen, "/23 RELICS")
+    let ctw = text_width_bytes(cbuf, clen, 12.0)
+    q += emit_text_bytes(mut w, mut data, cbuf, clen, panel.x + panel.w - 110.0 - ctw, panel.y + 25.0, 12.0, 0.68, 0.70, 0.76, 0.92)
+
+    if cnt == 0 {
+        let empty = "YOUR PACK IS EMPTY."
+        let ew = text_width_str(empty, 15.0)
+        q += emit_text(mut w, mut data, empty, panel.x + (panel.w - ew) * 0.5, panel.y + panel.h * 0.44, 15.0, 0.74, 0.72, 0.68, 0.90)
+        return q
+    }
+
+    let sel = if inp.selected_row >= cnt { cnt - 1 } else if inp.selected_row < 0 { 0 } else { inp.selected_row }
+    let max_vis: i32 = 11
+    let off = inp.scroll_offset
+    if off > cnt - max_vis { off = cnt - max_vis }
+    if off < 0 { off = 0 }
+
+    for vr in 0i32..max_vis {
+        let idx = off + vr
+        if idx >= cnt { break }
+        let slot = slots[idx.to_u64()]
+        let it = sim.pack[slot.to_u64()]
+        let rr = overlay_row_rect(panel, vr)
+        let is_sel = idx == sel
+        let is_hov = idx == inp.hover_row
+
+        if is_sel {
+            q += w.push_solid_quad(mut data, rr.x, rr.y, rr.w, rr.h, 0.30, 0.06, 0.075, 0.92)
+            q += w.push_solid_quad(mut data, rr.x, rr.y, 4.0, rr.h, 0.88, 0.14, 0.17, 0.98)
+            q += w.push_solid_quad(mut data, rr.x, rr.y, rr.w, 1.2, 0.76, 0.16, 0.18, 0.85)
+            q += w.push_solid_quad(mut data, rr.x, rr.y + rr.h - 1.2, rr.w, 1.2, 0.48, 0.09, 0.11, 0.85)
+        } else if is_hov {
+            q += w.push_solid_quad(mut data, rr.x, rr.y, rr.w, rr.h, 0.12, 0.13, 0.17, 0.78)
+        } else if (vr % 2) == 1 {
+            q += w.push_solid_quad(mut data, rr.x, rr.y, rr.w, rr.h, 0.068, 0.072, 0.092, 0.55)
+        }
+
+        q += emit_item_glyph_badge(mut w, mut data, it.kind, rr.x + 10.0, rr.y + 0.5)
+
+        let lbuf = [0u8; 80]
+        let llen: u64 = 0
+        llen = fmt_push_byte(mut lbuf, llen, (97 + slot).to_u8())
+        llen = fmt_push_str(mut lbuf, llen, ") ")
+        let name_buf = [0u8; 80]
+        let name_len = sim.format_item_name(it, slot, mut name_buf)
+        for k in 0u64..name_len {
+            llen = fmt_push_byte(mut lbuf, llen, name_buf[k])
+        }
+
+        let max_tw = rr.w - 48.0
+        let fsz: f32 = 14.0
+        let tw = text_width_bytes(lbuf, llen, fsz)
+        let eff_sz = if tw > max_tw { fsz * max_tw / maxf(tw, 1.0) } else { fsz }
+        let tr: f32 = if is_sel { 0.98 } else { 0.88 }
+        let tg: f32 = if is_sel { 0.94 } else { 0.85 }
+        let tb: f32 = if is_sel { 0.88 } else { 0.79 }
+        q += emit_text_bytes(mut w, mut data, lbuf, llen, rr.x + 40.0, rr.y + (rr.h - eff_sz) * 0.5, eff_sz, tr, tg, tb, 0.98)
+    }
+
+    if inp.ui_mode == UI_PACK {
+        let sel_slot = slots[sel.to_u64()]
+        let acts = [0u8; 6]
+        let ac = pack_row_actions(sim, sel_slot, mut acts)
+        q += w.push_solid_quad(mut data, panel.x + 18.0, panel.y + panel.h - 56.0, panel.w - 36.0, 1.5, 0.24, 0.26, 0.32, 0.75)
+        for bi in 0i32..ac {
+            let br = overlay_action_btn_rect(panel, bi, ac)
+            let hov = inp.hover_action_btn == bi
+            let primary = bi == 0
+            q += w.push_solid_quad(
+                mut data, br.x, br.y, br.w, br.h,
+                if hov { 0.42 } else if primary { 0.24 } else { 0.11 },
+                if hov { 0.09 } else if primary { 0.06 } else { 0.12 },
+                if hov { 0.11 } else if primary { 0.07 } else { 0.15 },
+                0.96,
+            )
+            q += w.push_solid_quad(
+                mut data, br.x, br.y, br.w, 1.5,
+                if hov || primary { 0.86 } else { 0.34 },
+                if hov || primary { 0.18 } else { 0.36 },
+                if hov || primary { 0.20 } else { 0.44 },
+                0.92,
+            )
+            let lbl = action_btn_label(acts[bi.to_u64()])
+            let sz: f32 = 11.5
+            let tw = text_width_str(lbl, sz)
+            let sc = if tw > br.w - 10.0 { (br.w - 10.0) / maxf(tw, 1.0) } else { 1.0 }
+            let esz = sz * sc
+            let etw = text_width_str(lbl, esz)
+            q += emit_text(mut w, mut data, lbl, br.x + (br.w - etw) * 0.5, br.y + (br.h - esz) * 0.5, esz, 0.94, 0.91, 0.86, 0.98)
+        }
+    } else {
+        let hint = "PRESS ITEM LETTER [a-w], [ENTER], OR CLICK A RELIC  |  [ESC] CANCEL"
+        let htw = text_width_str(hint, 11.5)
+        q += emit_text(mut w, mut data, hint, panel.x + (panel.w - htw) * 0.5, panel.y + panel.h - 32.0, 11.5, 0.72, 0.74, 0.80, 0.92)
+    }
+    q
+}
+
+priv fn emit_codex_overlay(
+    mut w: CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, fw, fh, 0.012, 0.014, 0.020, 0.72)
+    let panel = overlay_panel_rect(fw, fh)
+    q += emit_stone_tablet(mut w, mut data, panel, true)
+
+    q += emit_text(mut w, mut data, "DISCOVERIES CODEX  [D]", panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
+    q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
+
+    let total: i32 = 0
+    let row_vis: i32 = 0
+    let max_vis: i32 = 12
+    let skip = inp.scroll_offset
+
+    for i in 0u64..MAX_POTIONS {
+        if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 {
+            if total >= skip && row_vis < max_vis {
+                let rr = overlay_row_rect(panel, row_vis)
+                q += emit_item_glyph_badge(mut w, mut data, ITEM_POTION, rr.x + 8.0, rr.y + 0.5)
+                let buf = [0u8; 80]
+                let len: u64 = 0
+                len = fmt_push_upper_str(mut buf, len, potion_color_name(sim.pot_color[i]))
+                len = fmt_push_str(mut buf, len, " PHIAL  ->  ")
+                if sim.pot_known[i] != 0 {
+                    len = fmt_push_upper_str(mut buf, len, potion_name(i.to_u8()))
+                } else {
+                    len = fmt_push_str(mut buf, len, "CALLED \"")
+                    len = fmt_push_label(mut buf, len, sim.pot_call[i])
+                    len = fmt_push_byte(mut buf, len, 34)
+                }
+                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.92, 0.86, 0.80, 0.96)
+                row_vis += 1
+            }
+            total += 1
+        }
+    }
+
+    for i in 0u64..MAX_SCROLLS {
+        if sim.scr_known[i] != 0 || sim.scr_call[i].len > 0 {
+            if total >= skip && row_vis < max_vis {
+                let rr = overlay_row_rect(panel, row_vis)
+                q += emit_item_glyph_badge(mut w, mut data, ITEM_SCROLL, rr.x + 8.0, rr.y + 0.5)
+                let buf = [0u8; 80]
+                let len: u64 = 0
+                len = fmt_push_str(mut buf, len, "TABLET \"")
+                len = fmt_push_upper_str(mut buf, len, scroll_gibberish_name(sim.scr_title[i]))
+                len = fmt_push_str(mut buf, len, "\"  ->  ")
+                if sim.scr_known[i] != 0 {
+                    len = fmt_push_upper_str(mut buf, len, scroll_name(i.to_u8()))
+                } else {
+                    len = fmt_push_str(mut buf, len, "CALLED \"")
+                    len = fmt_push_label(mut buf, len, sim.scr_call[i])
+                    len = fmt_push_byte(mut buf, len, 34)
+                }
+                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.90, 0.88, 0.82, 0.96)
+                row_vis += 1
+            }
+            total += 1
+        }
+    }
+
+    for i in 0u64..MAX_RINGS {
+        if sim.ring_known[i] != 0 || sim.ring_call[i].len > 0 {
+            if total >= skip && row_vis < max_vis {
+                let rr = overlay_row_rect(panel, row_vis)
+                q += emit_item_glyph_badge(mut w, mut data, ITEM_RING, rr.x + 8.0, rr.y + 0.5)
+                let buf = [0u8; 80]
+                let len: u64 = 0
+                len = fmt_push_upper_str(mut buf, len, ring_stone_name(sim.ring_stone[i]))
+                len = fmt_push_str(mut buf, len, " RING  ->  ")
+                if sim.ring_known[i] != 0 {
+                    len = fmt_push_upper_str(mut buf, len, ring_name(i.to_u8()))
+                } else {
+                    len = fmt_push_str(mut buf, len, "CALLED \"")
+                    len = fmt_push_label(mut buf, len, sim.ring_call[i])
+                    len = fmt_push_byte(mut buf, len, 34)
+                }
+                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.94, 0.80, 0.78, 0.96)
+                row_vis += 1
+            }
+            total += 1
+        }
+    }
+
+    for i in 0u64..MAX_STICKS {
+        if sim.stick_known[i] != 0 || sim.stick_call[i].len > 0 {
+            if total >= skip && row_vis < max_vis {
+                let rr = overlay_row_rect(panel, row_vis)
+                q += emit_item_glyph_badge(mut w, mut data, ITEM_STICK, rr.x + 8.0, rr.y + 0.5)
+                let buf = [0u8; 80]
+                let len: u64 = 0
+                len = fmt_push_upper_str(mut buf, len, stick_material_name(sim.stick_is_staff[i], sim.stick_mat[i]))
+                len = fmt_push_str(mut buf, len, if sim.stick_is_staff[i] != 0 { " STAFF  ->  " } else { " WAND  ->  " })
+                if sim.stick_known[i] != 0 {
+                    len = fmt_push_upper_str(mut buf, len, stick_name(i.to_u8()))
+                } else {
+                    len = fmt_push_str(mut buf, len, "CALLED \"")
+                    len = fmt_push_label(mut buf, len, sim.stick_call[i])
+                    len = fmt_push_byte(mut buf, len, 34)
+                }
+                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.86, 0.82, 0.74, 0.96)
+                row_vis += 1
+            }
+            total += 1
+        }
+    }
+
+    if total == 0 {
+        let msg = "NO RELICS IDENTIFIED OR INSCRIBED YET."
+        let mw = text_width_str(msg, 15.0)
+        q += emit_text(mut w, mut data, msg, panel.x + (panel.w - mw) * 0.5, panel.y + panel.h * 0.44, 15.0, 0.72, 0.74, 0.80, 0.92)
+        let sub = "QUAFF PHIALS, READ TABLETS, OR PRESS [c] TO CALL AN UNKNOWN RELIC."
+        let sw = text_width_str(sub, 12.0)
+        q += emit_text(mut w, mut data, sub, panel.x + (panel.w - sw) * 0.5, panel.y + panel.h * 0.52, 12.0, 0.58, 0.62, 0.70, 0.88)
+    } else {
+        let footer = "[UP/DOWN / WHEEL] SCROLL   |   [c] CALL UNKNOWN RELIC   |   [ESC] CLOSE"
+        let ftw = text_width_str(footer, 11.0)
+        q += emit_text(mut w, mut data, footer, panel.x + (panel.w - ftw) * 0.5, panel.y + panel.h - 32.0, 11.0, 0.68, 0.72, 0.78, 0.90)
+    }
+    q
+}
+
+priv fn emit_help_overlay(
+    mut w: CmdWriter,
+    mut data: [f32],
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, fw, fh, 0.012, 0.014, 0.020, 0.72)
+    let panel = overlay_panel_rect(fw, fh)
+    q += emit_stone_tablet(mut w, mut data, panel, false)
+
+    q += emit_text(mut w, mut data, "ROGUE v5.4.4  —  BLOOD-MOON CODEX OF COMMANDS", panel.x + 26.0, panel.y + 21.0, 17.0, 0.93, 0.90, 0.84, 0.98)
+    q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
+
+    let lx = panel.x + 28.0
+    let rx = panel.x + panel.w * 0.52
+    let sy = panel.y + 72.0
+    let step: f32 = 26.0
+
+    q += emit_text(mut w, mut data, "MOVEMENT & EXPLORATION", lx, sy, 13.0, 0.92, 0.24, 0.26, 0.98)
+    q += emit_text(mut w, mut data, "h j k l / ARROWS   Move / Attack", lx, sy + step * 1.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "y u b n            Diagonal Move", lx, sy + step * 2.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "SHIFT + DIR        Run Corridor", lx, sy + step * 3.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, ".                  Rest One Turn", lx, sy + step * 4.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "s                  Search Traps/Doors", lx, sy + step * 5.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, ">  /  <            Descend / Ascend", lx, sy + step * 6.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, ",                  Pick Up Relic", lx, sy + step * 7.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "v / TAB / WHEEL    Camera Zoom", lx, sy + step * 8.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "CLICK TILE         BFS Auto-Walk", lx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+
+    q += emit_text(mut w, mut data, "PACK, RELICS & MAGIC", rx, sy, 13.0, 0.92, 0.24, 0.26, 0.98)
+    q += emit_text(mut w, mut data, "i                  Stone Pack", rx, sy + step * 1.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "D                  Discoveries Codex", rx, sy + step * 2.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "e  /  q  /  r      Eat / Quaff / Read", rx, sy + step * 3.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "w  /  W  /  T      Wield / Wear / Take Off", rx, sy + step * 4.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "P  /  R            Put On / Remove Ring", rx, sy + step * 5.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "z  /  t            Zap Wand / Throw", rx, sy + step * 6.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "d  /  c            Drop / Call Relic", rx, sy + step * 7.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "SPACE / ENTER      Advance --MORE--", rx, sy + step * 8.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "ESC                Close / Cancel", rx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+
+    let goal = "DESCEND TO DEPTH 26, CLAIM THE AMULET OF YENDOR, AND ASCEND TO SURFACE."
+    let gtw = text_width_str(goal, 12.0)
+    q += emit_text(mut w, mut data, goal, panel.x + (panel.w - gtw) * 0.5, panel.y + panel.h - 38.0, 12.0, 0.84, 0.78, 0.70, 0.95)
+    q
+}
+
+priv fn emit_call_input_overlay(
+    mut w: CmdWriter,
+    mut data: [f32],
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let q: u32 = 0
+    q += w.push_solid_quad(mut data, 0.0, 0.0, fw, fh, 0.012, 0.014, 0.020, 0.62)
+    let box_r = UiRect { x: (fw - 440.0) * 0.5, y: fh * 0.30, w: 440.0, h: 146.0 }
+    q += emit_stone_tablet(mut w, mut data, box_r, true)
+    q += emit_text(mut w, mut data, "INSCRIBE RELIC CALL-NAME", box_r.x + 24.0, box_r.y + 20.0, 16.0, 0.93, 0.90, 0.84, 0.98)
+
+    q += w.push_solid_quad(mut data, box_r.x + 24.0, box_r.y + 66.0, box_r.w - 48.0, 34.0, 0.025, 0.028, 0.038, 0.98)
+    q += w.push_solid_quad(mut data, box_r.x + 24.0, box_r.y + 66.0, box_r.w - 48.0, 1.5, 0.82, 0.16, 0.18, 0.90)
+    let disp = [0u8; 80]
+    let dlen: u64 = 0
+    for i in 0u64..inp.call_len.to_u64() {
+        dlen = fmt_push_byte(mut disp, dlen, inp.call_buf[i])
+    }
+    dlen = fmt_push_byte(mut disp, dlen, 95)
+    q += emit_text_bytes(mut w, mut data, disp, dlen, box_r.x + 34.0, box_r.y + 74.0, 16.0, 0.96, 0.92, 0.84, 0.98)
+    q += emit_text(mut w, mut data, "[ENTER] SAVE   |   [ESC] CANCEL", box_r.x + 108.0, box_r.y + 114.0, 11.5, 0.72, 0.74, 0.80, 0.92)
+    q
+}
+
+priv fn emit_dir_prompt_banner(
+    mut w: CmdWriter,
+    mut data: [f32],
+    inp: InputState,
+    fw: f32,
+) -> u32 {
+    let q: u32 = 0
+    let bw: f32 = 480.0
+    let bx = (fw - bw) * 0.5
+    let by: f32 = 18.0
+    q += w.push_solid_quad(mut data, bx, by, bw, 42.0, 0.08, 0.025, 0.032, 0.94)
+    q += w.push_solid_quad(mut data, bx, by, bw, 2.0, 0.88, 0.16, 0.18, 0.96)
+    q += w.push_solid_quad(mut data, bx, by + 40.0, bw, 2.0, 0.45, 0.09, 0.11, 0.92)
+    let txt = if inp.pending_action == ACT_ZAP {
+        "ZAP DIRECTION: PRESS [hjklyubn / ARROWS] OR CLICK A TILE  |  [ESC]"
+    } else {
+        "THROW DIRECTION: PRESS [hjklyubn / ARROWS] OR CLICK A TILE  |  [ESC]"
+    }
+    let tw = text_width_str(txt, 12.0)
+    q += emit_text(mut w, mut data, txt, bx + (bw - tw) * 0.5, by + 14.0, 12.0, 0.96, 0.90, 0.84, 0.98)
+    q
+}
+
+pub fn emit_active_overlay(
+    mut w: CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
+        return emit_pack_overlay(mut w, mut data, sim, inp, fw, fh)
+    }
+    if inp.ui_mode == UI_CODEX {
+        return emit_codex_overlay(mut w, mut data, sim, inp, fw, fh)
+    }
+    if inp.ui_mode == UI_HELP {
+        return emit_help_overlay(mut w, mut data, inp, fw, fh)
+    }
+    if inp.ui_mode == UI_CALL_INPUT {
+        return emit_call_input_overlay(mut w, mut data, inp, fw, fh)
+    }
+    if inp.ui_mode == UI_PICK_DIR {
+        return emit_dir_prompt_banner(mut w, mut data, inp, fw)
+    }
+    0
+}

@@ -1,6 +1,9 @@
 import { createGpuShell } from './gpu.js';
 import { loadGlb } from './glb.js';
 
+const SCORES_KEY = 'yendor_scores_v1';
+const SCORE_INTS = 50;
+
 const SPECIAL_KEYS = {
   ArrowUp: 256,
   ArrowDown: 257,
@@ -64,11 +67,45 @@ async function boot() {
   const cmdPtr = blood.blood_alloc(cmdCap * 4, 16) >>> 0;
   const dataPtr = blood.blood_alloc(dataCap * 4, 16) >>> 0;
   const idxPtr = blood.blood_alloc(idxCap * 4, 16) >>> 0;
-  if (!statePtr || !cmdPtr || !dataPtr || !idxPtr) {
+  const scorePtr = blood.blood_alloc(SCORE_INTS * 4, 16) >>> 0;
+  if (!statePtr || !cmdPtr || !dataPtr || !idxPtr || !scorePtr) {
     throw new Error('Allocating WASM buffers failed.');
   }
 
   blood.yendor_init(statePtr);
+
+  function loadPersistedScores() {
+    try {
+      const raw = localStorage.getItem(SCORES_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || arr.length === 0) return;
+      const view = new Int32Array(blood.memory.buffer, scorePtr, SCORE_INTS);
+      const count = Math.min(SCORE_INTS, arr.length);
+      for (let i = 0; i < count; i++) view[i] = arr[i] | 0;
+      blood.yendor_scores_import(statePtr, scorePtr, SCORE_INTS, count >>> 0);
+    } catch {}
+  }
+
+  function savePersistedScores() {
+    try {
+      const written = blood.yendor_scores_export(statePtr, scorePtr, SCORE_INTS) >>> 0;
+      const view = new Int32Array(blood.memory.buffer, scorePtr, written);
+      localStorage.setItem(SCORES_KEY, JSON.stringify(Array.from(view)));
+    } catch {}
+  }
+
+  loadPersistedScores();
+
+  const params = new URLSearchParams(window.location.search);
+  const querySeed = parseInt(params.get('seed') || '0', 10) || 0;
+  const queryShot = params.get('shot');
+  if (queryShot !== null && queryShot !== '') {
+    const presetId = parseInt(queryShot, 10) || 0;
+    blood.yendor_debug_preset(statePtr, presetId >>> 0, querySeed >>> 0);
+  } else if (querySeed > 0) {
+    blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
+  }
 
   const gpu = createGpuShell(gl, canvas);
 
@@ -187,6 +224,9 @@ async function boot() {
     pointer(kind, x, y, button = 0, wheel = 0) {
       blood.yendor_input_pointer(statePtr, kind >>> 0, x, y, button >>> 0, wheel);
     },
+    preset(id, seed = 4207) {
+      blood.yendor_debug_preset(statePtr, id >>> 0, seed >>> 0);
+    },
   };
 
   let lastTime = performance.now();
@@ -210,6 +250,9 @@ async function boot() {
         idxCap,
       ) >>> 0,
     );
+    if (blood.yendor_scores_dirty(statePtr) >>> 0) {
+      savePersistedScores();
+    }
     syncViews();
     gpu.execute(cmdView, written, dataView, idxView);
     requestAnimationFrame(frame);

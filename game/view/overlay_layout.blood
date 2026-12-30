@@ -1,0 +1,61 @@
+namespace yendor
+
+@derive(Copy)
+pub struct UiRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+pub fn ui_rect_hit(r: UiRect, mx: f32, my: f32) -> bool {
+    mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
+}
+
+pub fn overlay_panel_rect(fw: f32, fh: f32) -> UiRect {
+    let pw = clampf(fw * 0.62, 560.0, 820.0)
+    let ph = clampf(fh * 0.67, 410.0, 496.0)
+    let px = (fw - pw) * 0.5
+    let py = clampf(fh * 0.045, 22.0, 38.0)
+    UiRect { x: px, y: py, w: pw, h: ph }
+}
+
+pub fn overlay_close_rect(panel: UiRect) -> UiRect {
+    UiRect { x: panel.x + panel.w - 94.0, y: panel.y + 16.0, w: 74.0, h: 26.0 }
+}
+
+pub fn overlay_row_rect(panel: UiRect, row_idx: i32) -> UiRect {
+    let rx = panel.x + 26.0
+    let rw = panel.w - 52.0
+    let ry = panel.y + 68.0 + row_idx.to_f32() * 30.0
+    UiRect { x: rx, y: ry, w: rw, h: 27.0 }
+}
+
+pub fn overlay_action_btn_rect(panel: UiRect, btn_idx: i32, total: i32) -> UiRect {
+    let count = if total < 1 { 1 } else { total }
+    let gap: f32 = 8.0
+    let avail = panel.w - 52.0
+    let bw = minf(126.0, (avail - gap * (count - 1).to_f32()) / count.to_f32())
+    let total_w = bw * count.to_f32() + gap * (count - 1).to_f32()
+    let sx = panel.x + (panel.w - total_w) * 0.5 + btn_idx.to_f32() * (bw + gap)
+    let sy = panel.y + panel.h - 46.0
+    UiRect { x: sx, y: sy, w: bw, h: 30.0 }
+}
+
+pub fn rip_restart_btn_rect(fw: f32, fh: f32) -> UiRect {
+    let bw = clampf(fw * 0.24, 240.0, 320.0)
+    let bh: f32 = 42.0
+    UiRect { x: (fw - bw) * 0.5, y: fh - 64.0, w: bw, h: bh }
+}
+
+pub fn rip_pack_panel_rect(fw: f32, fh: f32) -> UiRect {
+    let pw = clampf(fw * 0.27, 250.0, 355.0)
+    let ph = clampf(fh * 0.72, 360.0, 520.0)
+    UiRect { x: clampf(fw * 0.025, 18.0, 42.0), y: clampf(fh * 0.10, 44.0, 82.0), w: pw, h: ph }
+}
+
+pub fn rip_score_panel_rect(fw: f32, fh: f32) -> UiRect {
+    let pw = clampf(fw * 0.27, 250.0, 355.0)
+    let ph = clampf(fh * 0.72, 360.0, 520.0)
+    UiRect { x: fw - pw - clampf(fw * 0.025, 18.0, 42.0), y: clampf(fh * 0.10, 44.0, 82.0), w: pw, h: ph }
+}

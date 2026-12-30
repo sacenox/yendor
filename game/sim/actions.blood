@@ -64,13 +64,21 @@ pub fn RogueSim.new(seed: u32) -> RogueSim {
         stick_call: [r_empty_label(); 14],
         log: [r_empty_msg(); 8],
         log_count: 0,
+        log_seq: 0,
         final_score: 0,
         scores: [RScoreEntry { score: 0, level: 0, end_kind: 0, killer_kind: 0, active: 0, pad0: 0 }; 10],
     }
     g.shuffle_appearances()
     g.init_starting_kit()
     g.generate_level()
+    g.push_msg("THE BLOOD-MOON MONOLITH AWAITS. DESCEND TO DEPTH 26.")
     g
+}
+
+pub fn RogueSim.init(mut g: RogueSim, seed: u32) {
+    let saved = g.scores
+    g = RogueSim.new(seed)
+    g.scores = saved
 }
 
 pub fn RogueSim.trap_at(g: RogueSim, x: i32, y: i32) -> i32 {

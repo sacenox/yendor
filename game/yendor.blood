@@ -25,6 +25,28 @@ pub fn init(mut s: State) {
     s.init()
 }
 
+@export("yendor_debug_preset")
+pub fn debug_preset(mut s: State, preset: u32, seed: u32) {
+    s.apply_preset(preset, seed)
+}
+
+@export("yendor_scores_dirty")
+pub fn scores_dirty(mut s: State) -> u32 {
+    let d = s.input.scores_dirty.to_u32()
+    s.input.scores_dirty = 0
+    d
+}
+
+@export("yendor_scores_export")
+pub fn scores_export(s: State, mut out: [i32]) -> u32 {
+    s.sim.export_scores_i32(mut out)
+}
+
+@export("yendor_scores_import")
+pub fn scores_import(mut s: State, src: [i32], count: u32) {
+    s.sim.import_scores_i32(src, count)
+}
+
 @export("yendor_input_key")
 pub fn input_key(mut s: State, key_code: u32, mods: u32, down: u32, repeat: u32) {
     s.handle_key(key_code, mods, down, repeat)

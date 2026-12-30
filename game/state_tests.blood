@@ -1,57 +1,48 @@
 namespace yendor
 
 priv fn make_state() -> State {
+    let inp = InputState {
+        mouse_x: 0.0,
+        mouse_y: 0.0,
+        hover_tile_x: -1,
+        hover_tile_y: -1,
+        hover_hud_btn: -1,
+        active_hud_btn: -1,
+        btn_flash: [0.0; 4],
+        zoom_target: 0.40,
+        running: 0,
+        run_dx: 0,
+        run_dy: 0,
+        path_active: 0,
+        path_len: 0,
+        path_step: 0,
+        path_x: [0; 128],
+        path_y: [0; 128],
+        queue_head: 0,
+        queue_len: 0,
+        queue_dx: [0; 8],
+        queue_dy: [0; 8],
+        ui_mode: UI_NONE,
+        pending_action: ACT_NONE,
+        pending_slot: -1,
+        pending_scroll_slot: -1,
+        selected_row: 0,
+        hover_row: -1,
+        hover_action_btn: -1,
+        scroll_offset: 0,
+        call_len: 0,
+        call_buf: [0; 24],
+        msg_more_offset: 0,
+        last_seen_log_seq: 0,
+        run_seed: 4207,
+        hover_rip_restart: 0,
+        scores_dirty: 0,
+        pad0: 0,
+        pad1: 0,
+    }
     let s = State {
-        sim: SimState {
-            depth: 0,
-            turn: 0,
-            px: 0,
-            py: 0,
-            hp: 0,
-            max_hp: 0,
-            str_cur: 0,
-            arm: 0,
-            gold: 0,
-            exp_pts: 0,
-            hunger: 0,
-            pack_count: 0,
-            rng_state: 1,
-            msg_len: 0,
-            msg_buf: [0; 72],
-            rooms: [Room { x0: 0, y0: 0, x1: 0, y1: 0, mood: 0, dark: 0, pad0: 0, pad1: 0 }; 3],
-            tiles: [0; 275],
-            vis: [0; 275],
-            room_of: [-1; 275],
-            rune_floor: [0; 275],
-            monsters: [Monster { x: 0, y: 0, hp: 0, max_hp: 0, kind: 0, alive: 0, pad0: 0, pad1: 0, yaw: 0.0, attack_t: 0.0, hurt_t: 0.0 }; 8],
-            monster_count: 0,
-            relics: [Relic { x: 0, y: 0, kind: 0, active: 0, pad0: 0, pad1: 0, yaw: 0.0 }; 16],
-            relic_count: 0,
-            player_hit_t: 0.0,
-            player_attack_t: 0.0,
-        },
-        input: InputState {
-            mouse_x: 0.0,
-            mouse_y: 0.0,
-            hover_tile_x: -1,
-            hover_tile_y: -1,
-            hover_hud_btn: -1,
-            active_hud_btn: -1,
-            btn_flash: [0.0; 4],
-            zoom_target: 0.0,
-            running: 0,
-            run_dx: 0,
-            run_dy: 0,
-            path_active: 0,
-            path_len: 0,
-            path_step: 0,
-            path_x: [0; 128],
-            path_y: [0; 128],
-            queue_head: 0,
-            queue_len: 0,
-            queue_dx: [0; 8],
-            queue_dy: [0; 8],
-        },
+        sim: RogueSim.new(4207),
+        input: inp,
         elapsed: 0.0,
         width: 1280,
         height: 720,
@@ -65,9 +56,16 @@ priv fn make_state() -> State {
         w_target_yaw: 0.0,
         step_t: 0.0,
         walk_phase: 0.0,
+        attack_t: 0.0,
+        hit_t: 0.0,
+        prev_hp: 12,
+        prev_end_state: END_ALIVE,
+        pad0: 0,
+        pad1: 0,
+        pad2: 0,
         cam_x: 0.0,
         cam_z: 0.0,
-        zoom_t: 0.0,
+        zoom_t: 0.40,
         world_vp: mat4_identity(),
         inv_world_vp: mat4_identity(),
         hud_vp: mat4_identity(),
@@ -110,59 +108,82 @@ test "generated rigs rest fk is identity for wanderer and all monsters" {
     assert absf(x[5].m[15] - 1.0) < 0.001
 }
 
-test "rogue 5.4 fov staggered chambers doorway rules combat and bfs autowalk" {
-    let s = make_state()
-    assert s.sim.px == 12 && s.sim.py == 6
-    assert s.sim.vis[sim_idx(12, 6)] == VIS_VISIBLE
-    assert s.sim.vis[sim_idx(14, 3)] == VIS_VISIBLE
-    assert s.sim.vis[sim_idx(21, 5)] == VIS_EXPLORED
-
-    assert !s.sim.can_step(15, 4, 16, 5)
-    assert s.sim.can_step(15, 5, 16, 5)
-    assert s.sim.can_step(16, 5, 17, 5)
-    assert s.sim.can_step(18, 5, 19, 5)
-    assert s.sim.can_step(19, 5, 20, 5)
-
-    let r1 = s.sim.try_move_or_attack(1, 0)
-    assert r1 == 1
-    assert s.sim.px == 13 && s.sim.py == 6
-
-    let xeroc_hp0 = s.sim.monsters[1].hp
-    let r2 = s.sim.try_move_or_attack(1, 0)
-    assert r2 == 2
-    assert s.sim.monsters[1].hp < xeroc_hp0
-
-    let px = [0i32; 128]
-    let py = [0i32; 128]
-    let plen = s.sim.compute_bfs_path(20, 5, mut px, mut py)
-    assert plen > 0
-
-    s.sim.px = 20
-    s.sim.py = 5
-    s.sim.update_fov()
-    assert s.sim.vis[sim_idx(21, 5)] == VIS_VISIBLE
-    assert s.sim.vis[sim_idx(23, 8)] == VIS_EXPLORED
-    assert s.sim.vis[sim_idx(12, 6)] == VIS_EXPLORED
-}
-
-test "vertical slice emits shadow pass instanced plain and lit floors skinned actors hud and post process" {
+test "live procedural rogue frame emits shadow pass instanced dungeon hud overlays and rip monolith" {
     let s = make_state()
     let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
     let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
     let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
 
+    s.apply_preset(1, 4207)
     let n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
     assert n > 0 && n < CMD_CAPACITY
     assert count_op(cmd, n, CMD_SHADOW_PASS) == 1
     assert count_op(cmd, n, CMD_CLEAR) == 2
     assert count_op(cmd, n, CMD_POST_PROCESS) == 1
-    assert count_op(cmd, n, CMD_DRAW_ASSET_INSTANCED) >= 12
-    assert count_op(cmd, n, CMD_DRAW_ASSET) >= 14
+    assert count_op(cmd, n, CMD_DRAW_ASSET_INSTANCED) >= 6
     assert count_op(cmd, n, CMD_UI_QUADS) == 1
 
     let pr = hud_key_pack_rect()
     let (kx, ky) = project_screen(s.hud_vp, vec3((pr.x0 + pr.x1) * 0.5, 0.48, (pr.z0 + pr.z1) * 0.5), 1280.0, 720.0)
     s.handle_pointer(PTR_DOWN, kx, ky, 0, 0.0)
-    assert s.input.hover_hud_btn == HUD_BTN_PACK
-    assert s.input.btn_flash[0] > 0.0
+    assert s.input.ui_mode == UI_PACK
+    let n_pack = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert n_pack > 0 && count_op(cmd, n_pack, CMD_UI_QUADS) == 1
+
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+
+    s.handle_key(68, 0, 1, 0)
+    assert s.input.ui_mode == UI_CODEX
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+
+    s.handle_key(63, 0, 1, 0)
+    assert s.input.ui_mode == UI_HELP
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+
+    s.apply_preset(5, 4207)
+    assert s.sim.end_state == END_DEAD
+    let n_rip = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert n_rip > 0 && count_op(cmd, n_rip, CMD_POST_PROCESS) == 1 && count_op(cmd, n_rip, CMD_UI_QUADS) == 1
+
+    s.handle_key(KEY_ENTER, 0, 1, 0)
+    assert s.sim.end_state == END_ALIVE && s.sim.level == 1
+    assert s.sim.scores[0].active == 1
+}
+
+test "rogue input verbs z is zap v is zoom bfs explored autowalk and score roundtrip" {
+    let s = make_state()
+    let z0 = s.input.zoom_target
+    s.handle_key(118, 0, 1, 0)
+    assert s.input.zoom_target != z0
+
+    let w = s.sim.make_stick_item(WS_LIGHT)
+    let _ = s.sim.add_to_pack(w)
+    s.handle_key(122, 0, 1, 0)
+    assert s.input.ui_mode == UI_PICK_ITEM && s.input.pending_action == ACT_ZAP
+    s.handle_key(KEY_ENTER, 0, 1, 0)
+    assert s.input.ui_mode == UI_PICK_DIR && s.input.pending_action == ACT_ZAP
+    s.handle_key(108, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+
+    let rid = s.sim.room_of[r_idx(s.sim.px, s.sim.py)].to_i32()
+    assert rid >= 0
+    let rm = s.sim.rooms[rid.to_u64()]
+    let gx = rm.x + 1
+    let gy = rm.y + 1
+    if gx == s.sim.px && gy == s.sim.py { gx = rm.x + rm.w - 2; gy = rm.y + rm.h - 2 }
+    let px = [0i32; 128]
+    let py = [0i32; 128]
+    let plen = s.sim.compute_bfs_path(gx, gy, mut px, mut py)
+    assert plen > 0
+
+    let saved = [0i32; 50]
+    s.sim.scores[0] = RScoreEntry { score: 2410, level: 19, end_kind: END_DEAD, killer_kind: RM_DRAGON, active: 1, pad0: 0 }
+    let exported = s.sim.export_scores_i32(mut saved)
+    assert exported == 50
+    let s2 = make_state()
+    s2.sim.import_scores_i32(saved, exported)
+    assert s2.sim.scores[0].active == 1 && s2.sim.scores[0].score == 2410 && s2.sim.scores[0].killer_kind == RM_DRAGON
 }

@@ -1,0 +1,287 @@
+namespace yendor
+
+pub const MESH_RIP_MONOLITH: u32 = 4
+pub const MESH_RIP_ECLIPSE: u32 = 5
+pub const MESH_RIP_CORONA: u32 = 6
+pub const MESH_TRAP_SIGIL: u32 = 7
+
+pub fn build_rip_and_trap_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = MeshBuilder.begin(w)
+    mb.add_beveled_block(mut w, mut data, mut idx, 0.0, 0.0, 0.25, 1.56, 0.44, 0.10, 0.12, 0.18, 0.20, 0.25, 15, MAT_LIT_BONE)
+    mb.add_beveled_block(mut w, mut data, mut idx, 0.0, 0.44, 0.06, 1.24, 0.30, 0.08, 0.10, 0.21, 0.23, 0.29, 15, MAT_LIT_BONE)
+    mb.add_beveled_block(mut w, mut data, mut idx, 0.0, 0.74, -0.22, 0.94, 2.18, 0.14, 0.10, 0.23, 0.26, 0.32, 15, MAT_LIT_BONE)
+    mb.add_beveled_block(mut w, mut data, mut idx, -0.04, 2.90, -0.22, 0.74, 0.28, 0.10, 0.08, 0.26, 0.29, 0.36, 15, MAT_LIT_BONE)
+    mb.add_beveled_block(mut w, mut data, mut idx, -0.10, 3.16, -0.22, 0.50, 0.22, 0.08, 0.06, 0.28, 0.31, 0.38, 15, MAT_LIT_BONE)
+    mb.add_beveled_block(mut w, mut data, mut idx, -0.14, 3.36, -0.22, 0.28, 0.16, 0.06, 0.05, 0.30, 0.33, 0.40, 15, MAT_LIT_BONE)
+
+    mb.add_box(mut w, mut data, mut idx, -0.96, 1.82, -0.20, 0.04, 1.06, 0.46, 0.44, 0.48, 0.56, MAT_LIT_BONE)
+    mb.add_box(mut w, mut data, mut idx, 0.96, 1.82, -0.20, 0.04, 1.06, 0.46, 0.15, 0.17, 0.22, MAT_LIT_BONE)
+
+    mb.add_cylinder(mut w, mut data, mut idx, -0.96, 0.74, 0.98, 0.09, 0.08, 0.34, 10, 0.92, 0.88, 0.80, MAT_LIT_BONE)
+    mb.add_cone(mut w, mut data, mut idx, -0.96, 1.08, 0.98, 0.048, 0.16, 8, 1.0, 0.74, 0.26, MAT_UNLIT)
+    mb.add_box(mut w, mut data, mut idx, -0.96, 0.64, 1.28, 0.16, 0.16, 0.04, 0.82, 0.08, 0.10, MAT_LIT_CRIMSON)
+
+    mb.add_cylinder(mut w, mut data, mut idx, 0.96, 0.74, 0.98, 0.095, 0.085, 0.46, 10, 0.86, 0.12, 0.14, MAT_LIT_CRIMSON)
+    mb.add_cone(mut w, mut data, mut idx, 0.96, 1.20, 0.98, 0.050, 0.18, 8, 1.0, 0.64, 0.22, MAT_UNLIT)
+    mb.add_box(mut w, mut data, mut idx, 0.96, 0.62, 1.28, 0.18, 0.22, 0.04, 0.86, 0.08, 0.10, MAT_LIT_CRIMSON)
+    mb.add_box(mut w, mut data, mut idx, 0.78, 0.66, 1.28, 0.07, 0.12, 0.04, 0.78, 0.07, 0.09, MAT_LIT_CRIMSON)
+
+    mb.add_box(mut w, mut data, mut idx, -1.30, 0.58, 0.54, 0.015, 0.16, 0.015, 0.34, 0.40, 0.34, MAT_LIT_BONE)
+    mb.add_dome(mut w, mut data, mut idx, -1.30, 0.76, 0.54, 0.07, 0.055, 0.07, 4, 8, 0.96, 0.93, 0.86, MAT_UNLIT)
+    mb.add_box(mut w, mut data, mut idx, -1.44, 0.52, 0.40, 0.015, 0.12, 0.015, 0.34, 0.40, 0.34, MAT_LIT_BONE)
+    mb.add_dome(mut w, mut data, mut idx, -1.44, 0.66, 0.40, 0.055, 0.045, 0.055, 4, 8, 0.94, 0.91, 0.84, MAT_UNLIT)
+
+    mb.add_box(mut w, mut data, mut idx, 1.32, 0.58, 0.50, 0.015, 0.16, 0.015, 0.34, 0.40, 0.34, MAT_LIT_BONE)
+    mb.add_dome(mut w, mut data, mut idx, 1.32, 0.76, 0.50, 0.07, 0.055, 0.07, 4, 8, 0.96, 0.93, 0.86, MAT_UNLIT)
+    mb.add_box(mut w, mut data, mut idx, 1.46, 0.52, 0.36, 0.015, 0.12, 0.015, 0.34, 0.40, 0.34, MAT_LIT_BONE)
+    mb.add_dome(mut w, mut data, mut idx, 1.46, 0.66, 0.36, 0.055, 0.045, 0.055, 4, 8, 0.94, 0.91, 0.84, MAT_UNLIT)
+    mb.finish(mut w, mut cmd, MESH_RIP_MONOLITH)
+
+    let eb = MeshBuilder.begin(w)
+    let segs: u32 = 40
+    let r_in: f32 = 0.86
+    let r_out: f32 = 1.00
+    let fwd = vec3(0.0, 0.0, 1.0)
+    for i in 0u32..segs {
+        let a0 = TAU * i.to_f32() / segs.to_f32()
+        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
+        let c0 = cosf(a0)
+        let s0 = sinf(a0)
+        let c1 = cosf(a1)
+        let s1 = sinf(a1)
+        let top_boost0 = 0.65 + 0.55 * clampf(s0 * 0.5 + 0.5, 0.0, 1.0)
+        let top_boost1 = 0.65 + 0.55 * clampf(s1 * 0.5 + 0.5, 0.0, 1.0)
+        let v0 = eb.vert(mut w, mut data, vec3(c0 * r_in, s0 * r_in, 0.0), fwd, top_boost0, 0.22 * top_boost0, 0.14 * top_boost0, MAT_UNLIT)
+        let v1 = eb.vert(mut w, mut data, vec3(c1 * r_in, s1 * r_in, 0.0), fwd, top_boost1, 0.22 * top_boost1, 0.14 * top_boost1, MAT_UNLIT)
+        let v2 = eb.vert(mut w, mut data, vec3(c1 * r_out, s1 * r_out, 0.0), fwd, 0.90 * top_boost1, 0.08, 0.06, MAT_UNLIT)
+        let v3 = eb.vert(mut w, mut data, vec3(c0 * r_out, s0 * r_out, 0.0), fwd, 0.90 * top_boost0, 0.08, 0.06, MAT_UNLIT)
+        eb.tri(mut w, mut idx, v0, v1, v2)
+        eb.tri(mut w, mut idx, v0, v2, v3)
+    }
+    eb.finish(mut w, mut cmd, MESH_RIP_ECLIPSE)
+
+    let cb = MeshBuilder.begin(w)
+    let c_center = cb.vert(mut w, mut data, vec3(0.0, 0.0, 0.0), fwd, 0.85, 0.08, 0.06, MAT_UNLIT)
+    for i in 0u32..segs {
+        let a0 = TAU * i.to_f32() / segs.to_f32()
+        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
+        let v0 = cb.vert(mut w, mut data, vec3(cosf(a0), sinf(a0), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
+        let v1 = cb.vert(mut w, mut data, vec3(cosf(a1), sinf(a1), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
+        cb.tri(mut w, mut idx, c_center, v0, v1)
+    }
+    cb.finish(mut w, mut cmd, MESH_RIP_CORONA)
+
+    let tb = MeshBuilder.begin(w)
+    let up = vec3(0.0, 1.0, 0.0)
+    let ty: f32 = 0.022
+    tb.quad(mut w, mut data, mut idx, vec3(-0.28, ty, 0.22), vec3(-0.20, ty, 0.22), vec3(0.04, ty, -0.24), vec3(-0.04, ty, -0.24), up, 0.95, 0.22, 0.22, MAT_UNLIT)
+    tb.quad(mut w, mut data, mut idx, vec3(-0.04, ty, -0.24), vec3(0.04, ty, -0.24), vec3(0.28, ty, 0.22), vec3(0.20, ty, 0.22), up, 0.95, 0.22, 0.22, MAT_UNLIT)
+    tb.finish(mut w, mut cmd, MESH_TRAP_SIGIL)
+}
+
+pub fn emit_rip_monolith_frame(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    elapsed: f32,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let is_win = sim.end_state == END_VICTORY
+    let aspect = fw / maxf(fh, 1.0)
+    let eye = vec3(0.0, 2.28, 7.25)
+    let target = vec3(0.0, 1.94, 0.0)
+    let proj = mat4_perspective(36.0 * DEG_TO_RAD, aspect, 0.5, 60.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    let vp = mat4_mul(proj, view)
+
+    w.emit_clear(mut cmd, mut data, 0.008, 0.004, 0.006, 1.0)
+    let key_dir = vec3(-0.28, 0.72, 0.64).normalize()
+    w.emit_camera(mut cmd, mut data, vp, eye, elapsed, key_dir, 0.16, 0.0, 0.0, 1.08)
+
+    let l_off = w.data_len.to_u32()
+    let l_cnt: u32 = 0
+    let pulse = 0.92 + 0.08 * sinf(elapsed * 2.2)
+    if w.push_light(mut data, 0.0, 3.6, -0.4, 8.0, 1.0, 0.16, 0.12, 2.8 * pulse) { l_cnt += 1 }
+    if w.push_light(mut data, -0.96, 1.35, 0.85, 4.2, 1.0, 0.72, 0.42, 1.8) { l_cnt += 1 }
+    if w.push_light(mut data, 0.96, 1.45, 0.85, 4.2, 1.0, 0.28, 0.20, 1.9) { l_cnt += 1 }
+    if w.push_light(mut data, 0.0, 1.15, 2.25, 4.8, 0.86, 0.90, 0.98, 1.6) { l_cnt += 1 }
+    w.emit_lights(mut cmd, l_cnt, l_off)
+
+    let cor_m = mat4_mul(mat4_translation(0.0, 3.44, -1.35), mat4_scale(2.85, 2.85, 1.0))
+    w.emit_draw_mesh(
+        mut cmd, mut data, MESH_RIP_CORONA, FLAG_ADDITIVE | FLAG_DOUBLE_SIDED, cor_m,
+        if is_win { 0.95 } else { 0.92 },
+        if is_win { 0.68 } else { 0.12 },
+        if is_win { 0.28 } else { 0.10 },
+        0.54 * pulse,
+        0.0, 0.0, 0.0, MAT_UNLIT,
+    )
+
+    let ring_m = mat4_mul(mat4_translation(0.0, 3.44, -1.20), mat4_scale(1.22, 1.22, 1.0))
+    w.emit_draw_mesh(
+        mut cmd, mut data, MESH_RIP_ECLIPSE, FLAG_DOUBLE_SIDED, ring_m,
+        1.0,
+        if is_win { 0.82 } else { 0.22 },
+        if is_win { 0.44 } else { 0.16 },
+        1.0,
+        if is_win { 1.25 } else { 1.48 },
+        if is_win { 0.72 } else { 0.12 },
+        if is_win { 0.22 } else { 0.08 },
+        MAT_UNLIT,
+    )
+
+    w.emit_draw_mesh(
+        mut cmd, mut data, MESH_RIP_MONOLITH, 0, mat4_identity(),
+        1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_LIT_BONE,
+    )
+
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_RELIC_POTION, 0xffffffff, 0,
+        mat4_trs(vec3(-0.78, 0.44, 1.52), 0.3, vec3(1.18, 1.18, 1.18)),
+        1.0, 1.0, 1.0, 1.0, 0.22, 0.03, 0.03, MAT_LIT_CRIMSON,
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_RELIC_SCROLL, 0xffffffff, 0,
+        mat4_trs(vec3(-0.24, 0.44, 1.54), -0.2, vec3(1.18, 1.18, 1.18)),
+        1.0, 1.0, 1.0, 1.0, 0.04, 0.04, 0.04, MAT_LIT_BONE,
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_RELIC_RING, 0xffffffff, 0,
+        mat4_trs(vec3(0.28, 0.44, 1.54), 0.5, vec3(1.22, 1.22, 1.22)),
+        1.0, 1.0, 1.0, 1.0, 0.18, 0.03, 0.03, MAT_LIT_CRIMSON,
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_RELIC_GOLD, 0xffffffff, 0,
+        mat4_trs(vec3(0.80, 0.44, 1.52), -0.4, vec3(1.18, 1.18, 1.18)),
+        1.0, 1.0, 1.0, 1.0, 0.05, 0.04, 0.02, MAT_LIT_BONE,
+    )
+
+    w.emit_post_process(mut cmd, mut data, 0.78, 0.58, 0.38, 1.06)
+
+    let ui_off = w.data_len.to_u32()
+    let q: u32 = 0
+
+    let (mx0, my0) = project_screen(vp, vec3(-0.82, 2.74, 0.72), fw, fh)
+    let (mx1, my1) = project_screen(vp, vec3(0.82, 1.00, 0.72), fw, fh)
+    let mcx = (mx0 + mx1) * 0.5
+    let mtop = minf(my0, my1)
+    let mw = maxf(absf(mx1 - mx0), 190.0)
+
+    let h1 = if is_win { "A TOTAL WINNER" } else { "REST IN PEACE" }
+    let h1_sz = clampf(mw * 0.095, 14.0, 22.0)
+    let h1_w = text_width_str(h1, h1_sz)
+    q += emit_text(mut w, mut data, h1, mcx - h1_w * 0.5, mtop + 14.0, h1_sz, 0.94, 0.90, 0.84, 0.98)
+
+    let h2 = "WANDERER"
+    let h2_sz = clampf(mw * 0.148, 20.0, 34.0)
+    let h2_w = text_width_str(h2, h2_sz)
+    q += emit_text(mut w, mut data, h2, mcx - h2_w * 0.5, mtop + 46.0, h2_sz, 0.98, 0.95, 0.89, 0.99)
+
+    q += w.push_solid_quad(mut data, mcx - mw * 0.36, mtop + 88.0, mw * 0.72, 2.0, 0.82, 0.14, 0.16, 0.90)
+
+    let kbuf = [0u8; 80]
+    let klen = if is_win {
+        fmt_push_str(mut kbuf, 0, "ASCENDED WITH THE AMULET")
+    } else {
+        sim.format_killer_line(sim.killer_kind, mut kbuf)
+    }
+    let k_sz = clampf(mw * 0.072, 11.0, 15.0)
+    let k_tw = text_width_bytes(kbuf, klen, k_sz)
+    let k_eff = if k_tw > mw * 0.88 { k_sz * (mw * 0.88) / maxf(k_tw, 1.0) } else { k_sz }
+    let k_ew = text_width_bytes(kbuf, klen, k_eff)
+    q += emit_text_bytes(mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, mtop + 104.0, k_eff, 0.96, 0.32, 0.30, 0.98)
+
+    let dbuf = [0u8; 80]
+    let dlen: u64 = 0
+    dlen = fmt_push_str(mut dbuf, dlen, "DEPTH ")
+    dlen = fmt_push_i32(mut dbuf, dlen, sim.max_level)
+    dlen = fmt_push_str(mut dbuf, dlen, "  |  ")
+    dlen = fmt_push_i32(mut dbuf, dlen, sim.final_score)
+    dlen = fmt_push_str(mut dbuf, dlen, " GOLD")
+    let d_sz = clampf(mw * 0.068, 11.0, 14.5)
+    let d_tw = text_width_bytes(dbuf, dlen, d_sz)
+    q += emit_text_bytes(mut w, mut data, dbuf, dlen, mcx - d_tw * 0.5, mtop + 132.0, d_sz, 0.88, 0.84, 0.78, 0.96)
+
+    let yr = "2026"
+    let yw = text_width_str(yr, 14.0)
+    q += emit_text(mut w, mut data, yr, mcx - yw * 0.5, mtop + 162.0, 14.0, 0.78, 0.76, 0.72, 0.92)
+
+    let pack_r = rip_pack_panel_rect(fw, fh)
+    q += emit_stone_tablet(mut w, mut data, pack_r, true)
+    q += emit_text(mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 20.0, pack_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    let p_row: i32 = 0
+    for i in 0u64..R_MAXPACK {
+        if sim.pack[i].active == 0 { continue }
+        if p_row >= 15 { break }
+        let ry = pack_r.y + 64.0 + p_row.to_f32() * 25.0
+        let nbuf = [0u8; 80]
+        let nlen: u64 = 0
+        nlen = fmt_push_byte(mut nbuf, nlen, (97 + i).to_u8())
+        nlen = fmt_push_str(mut nbuf, nlen, ") ")
+        let ibuf = [0u8; 80]
+        let ilen = sim.format_item_name(sim.pack[i], i.to_i32(), mut ibuf)
+        for k in 0u64..ilen { nlen = fmt_push_byte(mut nbuf, nlen, ibuf[k]) }
+        let max_w = pack_r.w - 38.0
+        let sz: f32 = 11.5
+        let tw = text_width_bytes(nbuf, nlen, sz)
+        let esz = if tw > max_w { sz * max_w / maxf(tw, 1.0) } else { sz }
+        let (cr, cg, cb) = item_badge_color(sim.pack[i].kind)
+        q += emit_text_bytes(mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, esz, lerpf(0.88, cr, 0.35), lerpf(0.85, cg, 0.35), lerpf(0.80, cb, 0.35), 0.95)
+        p_row += 1
+    }
+
+    let score_r = rip_score_panel_rect(fw, fh)
+    q += emit_stone_tablet(mut w, mut data, score_r, true)
+    q += emit_text(mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    let s_row: i32 = 0
+    for i in 0u64..10u64 {
+        let sc = sim.scores[i]
+        if sc.active == 0 { continue }
+        let ry = score_r.y + 66.0 + s_row.to_f32() * 34.0
+        let is_cur = sc.score == sim.final_score && sc.level == sim.max_level && sc.end_kind == sim.end_state
+        if is_cur {
+            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 4.0, score_r.w - 32.0, 28.0, 0.28, 0.055, 0.07, 0.88)
+        }
+        let sbuf = [0u8; 80]
+        let slen: u64 = 0
+        slen = fmt_push_i32(mut sbuf, slen, (i + 1).to_i32())
+        slen = fmt_push_str(mut sbuf, slen, ". ")
+        slen = fmt_push_i32(mut sbuf, slen, sc.score)
+        slen = fmt_push_str(mut sbuf, slen, " GP  D")
+        slen = fmt_push_i32(mut sbuf, slen, sc.level)
+        slen = fmt_push_str(mut sbuf, slen, "  ")
+        if sc.end_kind == END_VICTORY {
+            slen = fmt_push_str(mut sbuf, slen, "WINNER")
+        } else {
+            slen = fmt_push_upper_str(mut sbuf, slen, fmt_killer_name(sc.killer_kind))
+        }
+        let max_w = score_r.w - 38.0
+        let sz: f32 = 12.0
+        let tw = text_width_bytes(sbuf, slen, sz)
+        let esz = if tw > max_w { sz * max_w / maxf(tw, 1.0) } else { sz }
+        q += emit_text_bytes(
+            mut w, mut data, sbuf, slen, score_r.x + 20.0, ry + 3.0, esz,
+            if sc.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 },
+            if sc.end_kind == END_VICTORY { 0.82 } else if is_cur { 0.92 } else { 0.83 },
+            if sc.end_kind == END_VICTORY { 0.44 } else if is_cur { 0.86 } else { 0.78 },
+            0.96,
+        )
+        s_row += 1
+    }
+
+    let btn = rip_restart_btn_rect(fw, fh)
+    let hov = inp.hover_rip_restart != 0
+    q += w.push_solid_quad(mut data, btn.x - 3.0, btn.y - 3.0, btn.w + 6.0, btn.h + 6.0, 0.02, 0.02, 0.03, 0.95)
+    q += w.push_solid_quad(mut data, btn.x, btn.y, btn.w, btn.h, if hov { 0.46 } else { 0.28 }, if hov { 0.09 } else { 0.055 }, if hov { 0.11 } else { 0.07 }, 0.98)
+    q += w.push_solid_quad(mut data, btn.x, btn.y, btn.w, 2.0, 0.92, 0.18, 0.20, 0.98)
+    q += w.push_solid_quad(mut data, btn.x, btn.y + btn.h - 2.0, btn.w, 2.0, 0.45, 0.08, 0.10, 0.95)
+    let blbl = "[ENTER / CLICK] DESCEND AGAIN"
+    let btw = text_width_str(blbl, 13.5)
+    q += emit_text(mut w, mut data, blbl, btn.x + (btn.w - btw) * 0.5, btn.y + (btn.h - 13.5) * 0.5, 13.5, 0.98, 0.94, 0.88, 0.99)
+
+    w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
+    w.cmd_len.to_u32()
+}

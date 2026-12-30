@@ -595,12 +595,12 @@ void main() {
   bool isCrimson = (matId == 1);
 
   vec3 keyCol = isCrimson
-    ? vec3(1.52, 0.54, 0.46)
+    ? vec3(1.24, 0.88, 0.90)
     : isHud
       ? vec3(1.08, 1.10, 1.16)
       : vec3(1.40, 1.48, 1.62);
   vec3 rimCol = isCrimson
-    ? vec3(1.28, 0.48, 0.42)
+    ? vec3(1.42, 0.38, 0.34)
     : isHud
       ? vec3(0.86, 0.92, 1.02)
       : vec3(0.98, 1.12, 1.32);
@@ -634,7 +634,8 @@ void main() {
       float ratio = dist / rad;
       float window = max(1.0 - ratio * ratio, 0.0);
       float atten = (window * window) / (1.0 + 0.42 * dist2);
-      vec3 radiance = colInt.rgb * (colInt.w * atten * 2.15);
+      float darkBoost = isDark ? 2.85 : 1.0;
+      vec3 radiance = colInt.rgb * (colInt.w * atten * 2.15 * darkBoost);
       total += shadeGgx(L, radiance, N, V, diffBase, f0, a2, k, gvDenom);
     }
   }

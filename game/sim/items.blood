@@ -34,6 +34,24 @@ pub fn RogueSim.shuffle_appearances(mut g: RogueSim) {
     }
 }
 
+pub fn RogueSim.make_potion_item(g: RogueSim, which: u8) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_POTION
+    it.which = which
+    it.count = 1
+    it
+}
+
+pub fn RogueSim.make_scroll_item(g: RogueSim, which: u8) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_SCROLL
+    it.which = which
+    it.count = 1
+    it
+}
+
 pub fn RogueSim.make_food_item(mut g: RogueSim) -> RItem {
     let it = r_empty_item()
     it.active = 1

@@ -2,7 +2,7 @@ namespace yendor
 
 @repr(C)
 pub struct State {
-    pub sim: SimState,
+    pub sim: RogueSim,
     pub input: InputState,
     pub elapsed: f32,
     pub width: u32,
@@ -17,6 +17,13 @@ pub struct State {
     pub w_target_yaw: f32,
     pub step_t: f32,
     pub walk_phase: f32,
+    pub attack_t: f32,
+    pub hit_t: f32,
+    pub prev_hp: i32,
+    pub prev_end_state: u8,
+    pub pad0: u8,
+    pub pad1: u8,
+    pub pad2: u8,
     pub cam_x: f32,
     pub cam_z: f32,
     pub zoom_t: f32,
@@ -26,14 +33,7 @@ pub struct State {
     pub inv_hud_vp: Mat4,
 }
 
-pub fn State.init(mut s: State) {
-    s.sim.init()
-    s.input.init()
-    s.elapsed = 0.0
-    s.width = 1280
-    s.height = 720
-    s.frame_count = 0
-    s.assets_uploaded = 0
+pub fn State.snap_to_hero(mut s: State) {
     s.wx = s.sim.px.to_f32()
     s.wz = s.sim.py.to_f32()
     s.w_from_x = s.wx
@@ -41,33 +41,74 @@ pub fn State.init(mut s: State) {
     s.wyaw = 2.55
     s.w_target_yaw = 2.55
     s.step_t = 0.0
-    s.walk_phase = 0.0
+    s.attack_t = 0.0
+    s.hit_t = 0.0
+    s.prev_hp = s.sim.hp
+    s.prev_end_state = s.sim.end_state
     s.cam_x = s.wx
     s.cam_z = s.wz
-    s.zoom_t = 0.0
+}
+
+pub fn State.init(mut s: State) {
+    s.input.init()
+    s.sim = RogueSim.new(s.input.run_seed)
+    s.input.last_seen_log_seq = s.sim.log_seq
+    s.elapsed = 0.0
+    s.width = 1280
+    s.height = 720
+    s.frame_count = 0
+    s.assets_uploaded = 0
+    s.walk_phase = 0.0
+    s.zoom_t = s.input.zoom_target
     s.world_vp = mat4_identity()
     s.inv_world_vp = mat4_identity()
     s.hud_vp = mat4_identity()
     s.inv_hud_vp = mat4_identity()
+    s.snap_to_hero()
+}
+
+pub fn State.apply_preset(mut s: State, preset: u32, seed: u32) {
+    s.input.cancel_auto()
+    s.input.close_overlay()
+    s.sim.setup_shot_preset(preset, seed)
+    s.input.msg_more_offset = 0
+    s.input.last_seen_log_seq = s.sim.log_seq
+    if preset == 1 {
+        s.input.zoom_target = 0.42
+    } else if preset == 2 {
+        s.input.zoom_target = 0.24
+    } else if preset == 3 {
+        s.input.zoom_target = 0.36
+        s.input.ui_mode = UI_PACK
+        s.input.selected_row = 0
+    } else if preset == 4 {
+        s.input.zoom_target = 0.36
+        s.input.ui_mode = UI_CODEX
+    } else {
+        s.input.zoom_target = 0.40
+    }
+    s.zoom_t = s.input.zoom_target
+    s.snap_to_hero()
 }
 
 pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, _repeat: u32) {
-    let did_reset = handle_key_event(mut s.input, mut s.sim, key_code, mods, down)
-    if did_reset {
-        s.wx = s.sim.px.to_f32()
-        s.wz = s.sim.py.to_f32()
-        s.w_from_x = s.wx
-        s.w_from_z = s.wz
-        s.wyaw = 2.55
-        s.w_target_yaw = 2.55
-        s.step_t = 0.0
-        s.cam_x = s.wx
-        s.cam_z = s.wz
+    let hp_before = s.sim.hp
+    let end_before = s.sim.end_state
+    let did_snap = handle_key_event(mut s.input, mut s.sim, key_code, mods, down)
+    if did_snap {
+        s.snap_to_hero()
+    } else if s.sim.hp < hp_before {
+        s.hit_t = 0.36
+    }
+    if end_before == END_ALIVE && s.sim.end_state != END_ALIVE {
+        s.input.scores_dirty = 1
     }
 }
 
 pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
-    handle_pointer_event(
+    let hp_before = s.sim.hp
+    let end_before = s.sim.end_state
+    let did_snap = handle_pointer_event(
         mut s.input,
         mut s.sim,
         kind,
@@ -80,19 +121,49 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
         s.inv_world_vp,
         s.inv_hud_vp,
     )
+    if did_snap {
+        s.snap_to_hero()
+    } else if s.sim.hp < hp_before {
+        s.hit_t = 0.36
+    }
+    if end_before == END_ALIVE && s.sim.end_state != END_ALIVE {
+        s.input.scores_dirty = 1
+    }
 }
 
 priv fn State.execute_dir(mut s: State, dx: i32, dy: i32) -> i32 {
+    let ox = s.sim.px
+    let oy = s.sim.py
+    let lvl0 = s.sim.level
+    let hp0 = s.sim.hp
+    let end0 = s.sim.end_state
+    let target_mon = s.sim.monster_at(ox + dx, oy + dy)
+
     s.w_from_x = s.wx
     s.w_from_z = s.wz
     s.w_target_yaw = atan2f(dx.to_f32(), dy.to_f32())
-    let res = s.sim.try_move_or_attack(dx, dy)
-    if res == 1 {
-        s.step_t = 0.11
-    } else if res == 2 {
-        s.step_t = 0.16
+    let acted = s.sim.act_move(dx, dy, true)
+    s.input.sync_log_more(s.sim)
+
+    if s.sim.hp < hp0 { s.hit_t = 0.36 }
+    if end0 == END_ALIVE && s.sim.end_state != END_ALIVE {
+        s.input.scores_dirty = 1
     }
-    res
+    if s.sim.level != lvl0 {
+        s.snap_to_hero()
+        return 3
+    }
+    if !acted { return 0 }
+    if s.sim.px != ox || s.sim.py != oy {
+        s.step_t = 0.11
+        return 1
+    }
+    if target_mon >= 0 {
+        s.attack_t = 0.24
+        s.step_t = 0.14
+        return 2
+    }
+    0
 }
 
 pub fn State.step(
@@ -110,44 +181,41 @@ pub fn State.step(
     if height > 0 { s.height = height }
     s.frame_count += 1
 
-    if s.sim.player_attack_t > 0.0 { s.sim.player_attack_t = maxf(0.0, s.sim.player_attack_t - cl_dt) }
-    if s.sim.player_hit_t > 0.0 { s.sim.player_hit_t = maxf(0.0, s.sim.player_hit_t - cl_dt) }
-    for i in 0u32..s.sim.monster_count {
-        let m_i = i.to_u64()
-        if s.sim.monsters[m_i].attack_t > 0.0 {
-            s.sim.monsters[m_i].attack_t = maxf(0.0, s.sim.monsters[m_i].attack_t - cl_dt)
-        }
-        if s.sim.monsters[m_i].hurt_t > 0.0 {
-            s.sim.monsters[m_i].hurt_t = maxf(0.0, s.sim.monsters[m_i].hurt_t - cl_dt)
-        }
-    }
+    if s.attack_t > 0.0 { s.attack_t = maxf(0.0, s.attack_t - cl_dt) }
+    if s.hit_t > 0.0 { s.hit_t = maxf(0.0, s.hit_t - cl_dt) }
     for k in 0u64..4u64 {
         if s.input.btn_flash[k] > 0.0 {
             s.input.btn_flash[k] = maxf(0.0, s.input.btn_flash[k] - cl_dt)
         }
     }
 
-    if s.step_t > 0.0 {
-        s.step_t = maxf(0.0, s.step_t - cl_dt)
-        s.walk_phase += cl_dt * 18.0
-    } else {
-        let (has_q, qdx, qdy) = s.input.pop_dir()
-        if has_q {
-            let _ = s.execute_dir(qdx, qdy)
-        } else if s.input.path_active != 0 && s.input.path_step < s.input.path_len {
-            let nx = s.input.path_x[s.input.path_step.to_u64()]
-            let ny = s.input.path_y[s.input.path_step.to_u64()]
-            let r = s.execute_dir(nx - s.sim.px, ny - s.sim.py)
-            s.input.path_step += 1
-            if r != 1 || s.input.path_step >= s.input.path_len {
-                s.input.cancel_auto()
-            }
-        } else if s.input.running != 0 {
-            let r = s.execute_dir(s.input.run_dx.to_i32(), s.input.run_dy.to_i32())
-            if r != 1 || s.sim.tiles[sim_idx(s.sim.px, s.sim.py)] == TILE_DOOR {
-                s.input.running = 0
+    if s.sim.end_state == END_ALIVE && s.input.ui_mode == UI_NONE && s.input.msg_more_offset == 0 {
+        if s.step_t > 0.0 {
+            s.step_t = maxf(0.0, s.step_t - cl_dt)
+            s.walk_phase += cl_dt * 18.0
+        } else {
+            let (has_q, qdx, qdy) = s.input.pop_dir()
+            if has_q {
+                let _ = s.execute_dir(qdx, qdy)
+            } else if s.input.path_active != 0 && s.input.path_step < s.input.path_len {
+                let nx = s.input.path_x[s.input.path_step.to_u64()]
+                let ny = s.input.path_y[s.input.path_step.to_u64()]
+                let r = s.execute_dir(nx - s.sim.px, ny - s.sim.py)
+                s.input.path_step += 1
+                if r != 1 || s.input.path_step >= s.input.path_len {
+                    s.input.cancel_auto()
+                }
+            } else if s.input.running != 0 {
+                let r = s.execute_dir(s.input.run_dx.to_i32(), s.input.run_dy.to_i32())
+                let t = s.sim.tiles[r_idx(s.sim.px, s.sim.py)]
+                let has_item = s.sim.floor_item_at(s.sim.px, s.sim.py) >= 0
+                if r != 1 || t == RT_DOOR || t == RT_STAIRS || has_item || s.input.msg_more_offset > 0 {
+                    s.input.running = 0
+                }
             }
         }
+    } else if s.step_t > 0.0 {
+        s.step_t = maxf(0.0, s.step_t - cl_dt)
     }
 
     let step_blend = if s.step_t > 0.0 { smoothstepf(1.0 - s.step_t / 0.11) } else { 1.0 }
@@ -158,9 +226,21 @@ pub fn State.step(
     let wrapped = atan2f(sinf(yaw_diff), cosf(yaw_diff))
     s.wyaw += wrapped * minf(1.0, cl_dt * 16.0)
 
-    let cam_rate = minf(1.0, cl_dt * 8.0)
-    s.cam_x = lerpf(s.cam_x, s.wx, cam_rate)
-    s.cam_z = lerpf(s.cam_z, s.wz, cam_rate)
+    let target_cam_x = s.wx
+    let target_cam_z = s.wz
+    let rid = s.sim.room_of[r_idx(s.sim.px, s.sim.py)].to_i32()
+    if rid >= 0 {
+        let rm = s.sim.rooms[rid.to_u64()]
+        if (rm.flags & RF_GONE) == 0 {
+            let rcx = rm.x.to_f32() + rm.w.to_f32() * 0.5 - 0.5
+            let rcz = rm.y.to_f32() + rm.h.to_f32() * 0.5 - 0.5
+            target_cam_x = lerpf(s.wx, rcx, 0.35)
+            target_cam_z = lerpf(s.wz, rcz, 0.35)
+        }
+    }
+    let cam_rate = minf(1.0, cl_dt * 7.5)
+    s.cam_x = lerpf(s.cam_x, target_cam_x, cam_rate)
+    s.cam_z = lerpf(s.cam_z, target_cam_z, cam_rate)
     s.zoom_t = lerpf(s.zoom_t, s.input.zoom_target, minf(1.0, cl_dt * 9.0))
 
     let aspect = s.width.to_f32() / maxf(s.height.to_f32(), 1.0)
@@ -174,7 +254,7 @@ pub fn State.step(
     s.inv_hud_vp = inv_h
 
     let move_blend = if s.step_t > 0.0 { 1.0 } else { 0.0 }
-    let written = emit_vertical_slice_frame(
+    let written = emit_rogue_frame(
         s.sim,
         s.input,
         s.elapsed,
@@ -186,6 +266,8 @@ pub fn State.step(
         s.wyaw,
         move_blend,
         s.walk_phase,
+        s.attack_t,
+        s.hit_t,
         s.cam_x,
         s.cam_z,
         s.zoom_t,

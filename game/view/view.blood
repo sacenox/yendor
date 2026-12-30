@@ -33,7 +33,7 @@ priv fn build_cursor_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut
     let mb = MeshBuilder.begin(w)
     let o: f32 = 0.48
     let i_in: f32 = 0.41
-    let y: f32 = 0.018
+    let y: f32 = 0.020
     let up = vec3(0.0, 1.0, 0.0)
     mb.quad(mut w, mut data, mut idx, vec3(-o, y, -o), vec3(-o, y, -i_in), vec3(o, y, -i_in), vec3(o, y, -o), up, 1.0, 1.0, 1.0, MAT_UNLIT)
     mb.quad(mut w, mut data, mut idx, vec3(-o, y, i_in), vec3(-o, y, o), vec3(o, y, o), vec3(o, y, i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
@@ -57,46 +57,87 @@ priv fn build_hud_key_glow_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32
     mb.finish(mut w, mut cmd, MESH_HUD_KEY_GLOW)
 }
 
-priv fn tile_mat_mood(sim: SimState, x: i32, y: i32) -> (f32, f32, f32, f32) {
-    let idx = sim_idx(x, y)
-    let vis = sim.vis[idx]
-    let rm_i = sim.room_of[idx].to_i32()
-    if rm_i >= 0 {
-        let rm = sim.rooms[rm_i.to_u64()]
-        if rm.dark != 0 {
-            return (MAT_DARK, 0.92, 0.95, 1.0)
+priv fn room_is_crimson(sim: RogueSim, rid: i32) -> bool {
+    if rid < 0 || rid >= 9 { return false }
+    let hrid = sim.room_of[r_idx(sim.px, sim.py)].to_i32()
+    if rid == hrid { return true }
+    ((rid + sim.level) % 2) == 1
+}
+
+priv fn tile_mat_mood(sim: RogueSim, x: i32, y: i32) -> (f32, f32, f32, f32) {
+    if (sim.pflags & PF_BLIND) != 0 {
+        if x == sim.px && y == sim.py {
+            return (MAT_DARK, 0.90, 0.92, 0.98)
         }
-        let dim: f32 = if vis == VIS_VISIBLE { 1.0 } else { 0.82 }
-        if rm.mood == ROOM_CRIMSON {
-            return (MAT_LIT_CRIMSON, dim, dim, dim)
-        }
-        return (MAT_LIT_BONE, dim, dim, dim)
+        return (MAT_DARK, 0.20, 0.22, 0.28)
     }
-    if vis == VIS_VISIBLE {
+    let idx = r_idx(x, y)
+    let vis = sim.vis[idx]
+    let rid = sim.room_of[idx].to_i32()
+    if rid >= 0 {
+        let rm = sim.rooms[rid.to_u64()]
+        if (rm.flags & RF_DARK) != 0 {
+            if vis == RV_VISIBLE {
+                return (MAT_DARK, 1.0, 1.0, 1.0)
+            }
+            return (MAT_DARK, 0.35, 0.40, 0.50)
+        }
+        if vis != RV_VISIBLE {
+            return (MAT_EXPLORED, 0.92, 0.96, 1.04)
+        }
+        if room_is_crimson(sim, rid) {
+            return (MAT_LIT_CRIMSON, 1.0, 1.0, 1.0)
+        }
+        return (MAT_LIT_BONE, 1.0, 1.0, 1.0)
+    }
+    if vis == RV_VISIBLE {
         return (MAT_DARK, 1.0, 1.0, 1.0)
     }
-    (MAT_EXPLORED, 0.94, 0.98, 1.06)
+    (MAT_EXPLORED, 0.88, 0.94, 1.02)
 }
 
-priv fn doorway_yaw(sim: SimState, x: i32, y: i32) -> f32 {
-    let left_wall = sim_in_bounds(x - 1, y) && sim.tiles[sim_idx(x - 1, y)] == TILE_WALL
-    let right_wall = sim_in_bounds(x + 1, y) && sim.tiles[sim_idx(x + 1, y)] == TILE_WALL
-    if left_wall && right_wall { 0.0 } else { PI * 0.5 }
+priv fn tile_has_rune_channel(sim: RogueSim, x: i32, y: i32) -> bool {
+    let rid = sim.room_of[r_idx(x, y)].to_i32()
+    if rid < 0 { return false }
+    let rm = sim.rooms[rid.to_u64()]
+    if (rm.flags & (RF_DARK | RF_MAZE | RF_GONE)) != 0 { return false }
+    let cx = rm.x + rm.w / 2
+    let cy = rm.y + rm.h / 2
+    let dx = if x > cx { x - cx } else { cx - x }
+    let dy = if y > cy { y - cy } else { cy - y }
+    (dx == 0 && dy <= 1) || (dy == 0 && dx <= 1)
 }
 
-priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: SimState) {
+priv fn wall_corner_has_obelisk(sim: RogueSim, x: i32, y: i32) -> bool {
+    let idx = r_idx(x, y)
+    if sim.tiles[idx] != RT_WALL { return false }
+    let rid = sim.room_of[idx].to_i32()
+    if rid < 0 { return false }
+    let rm = sim.rooms[rid.to_u64()]
+    if (rm.flags & (RF_DARK | RF_MAZE | RF_GONE)) != 0 { return false }
+    if rm.w < 7 || rm.h < 5 { return false }
+    let is_nw = x == rm.x && y == rm.y
+    let is_ne = x == rm.x + rm.w - 1 && y == rm.y
+    is_nw || is_ne
+}
+
+priv fn doorway_yaw(sim: RogueSim, x: i32, y: i32) -> f32 {
+    let lw = r_in_bounds(x - 1, y) && (sim.tiles[r_idx(x - 1, y)] == RT_WALL || sim.tiles[r_idx(x - 1, y)] == RT_SECRET_DOOR)
+    let rw = r_in_bounds(x + 1, y) && (sim.tiles[r_idx(x + 1, y)] == RT_WALL || sim.tiles[r_idx(x + 1, y)] == RT_SECRET_DOOR)
+    if lw || rw { 0.0 } else { PI * 0.5 }
+}
+
+priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
     let floor_lit_off = w.data_len.to_u32()
     let floor_lit_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            let t = sim.tiles[idx]
-            if sim.vis[idx] == VIS_UNEXPLORED { continue }
-            if (t == TILE_FLOOR || t == TILE_OBELISK) && sim.rune_floor[idx] != 0 {
-                let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
-                if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
-                    floor_lit_n += 1
-                }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED || sim.tiles[idx] != RT_FLOOR { continue }
+            if !tile_has_rune_channel(sim, x, y) { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                floor_lit_n += 1
             }
         }
     }
@@ -104,16 +145,16 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let floor_plain_off = w.data_len.to_u32()
     let floor_plain_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED { continue }
             let t = sim.tiles[idx]
-            if sim.vis[idx] == VIS_UNEXPLORED { continue }
-            if (t == TILE_FLOOR || t == TILE_OBELISK) && sim.rune_floor[idx] == 0 {
-                let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
-                if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
-                    floor_plain_n += 1
-                }
+            let is_plain = (t == RT_FLOOR && !tile_has_rune_channel(sim, x, y)) || wall_corner_has_obelisk(sim, x, y)
+            if !is_plain { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                floor_plain_n += 1
             }
         }
     }
@@ -121,10 +162,10 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let floor_corr_off = w.data_len.to_u32()
     let floor_corr_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_CORRIDOR { continue }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED || sim.tiles[idx] != RT_CORRIDOR { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
                 floor_corr_n += 1
@@ -135,10 +176,12 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let wall_off = w.data_len.to_u32()
     let wall_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_WALL { continue }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED { continue }
+            let t = sim.tiles[idx]
+            if (t != RT_WALL && t != RT_SECRET_DOOR) || wall_corner_has_obelisk(sim, x, y) { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
                 wall_n += 1
@@ -149,10 +192,10 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let door_off = w.data_len.to_u32()
     let door_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_DOOR { continue }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED || sim.tiles[idx] != RT_DOOR { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             let yaw = doorway_yaw(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), yaw, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
@@ -164,10 +207,10 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let stair_off = w.data_len.to_u32()
     let stair_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_STAIRS { continue }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED || sim.tiles[idx] != RT_STAIRS { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
                 stair_n += 1
@@ -178,10 +221,10 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
 
     let ob_off = w.data_len.to_u32()
     let ob_n: u32 = 0
-    for y in 0i32..MAP_H {
-        for x in 0i32..MAP_W {
-            let idx = sim_idx(x, y)
-            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_OBELISK { continue }
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.vis[idx] == RV_UNEXPLORED || !wall_corner_has_obelisk(sim, x, y) { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
                 ob_n += 1
@@ -191,23 +234,117 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
     w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_OBELISK, ob_n, 0, ob_off)
 }
 
+priv fn monster_visual_profile(kind: u8) -> (u32, f32, f32, f32, f32, f32) {
+    if kind == RM_DRAGON { return (ASSET_MONSTER_DRAGON, 1.16, 1.0, 1.0, 1.0, 0.25) }
+    if kind == RM_GRIFFIN { return (ASSET_MONSTER_DRAGON, 1.08, 0.96, 0.88, 0.72, 0.14) }
+    if kind == RM_JABBERWOCK { return (ASSET_MONSTER_DRAGON, 1.10, 0.88, 0.62, 0.68, 0.18) }
+    if kind == RM_TROLL { return (ASSET_MONSTER_DRAGON, 0.96, 0.74, 0.84, 0.72, 0.06) }
+    if kind == RM_YETI { return (ASSET_MONSTER_DRAGON, 0.92, 0.92, 0.95, 1.00, 0.06) }
+    if kind == RM_URVILE { return (ASSET_MONSTER_DRAGON, 0.95, 0.68, 0.42, 0.48, 0.16) }
+    if kind == RM_CENTAUR { return (ASSET_MONSTER_DRAGON, 0.86, 0.86, 0.78, 0.70, 0.04) }
+    if kind == RM_QUAGGA { return (ASSET_MONSTER_DRAGON, 0.82, 0.86, 0.82, 0.78, 0.04) }
+    if kind == RM_BAT { return (ASSET_MONSTER_DRAGON, 0.56, 0.66, 0.64, 0.74, 0.05) }
+    if kind == RM_KESTREL { return (ASSET_MONSTER_DRAGON, 0.58, 0.88, 0.78, 0.68, 0.05) }
+    if kind == RM_EMU { return (ASSET_MONSTER_DRAGON, 0.62, 0.78, 0.76, 0.72, 0.04) }
+
+    if kind == RM_PHANTOM { return (ASSET_MONSTER_PHANTOM, 1.06, 1.0, 1.0, 1.0, 0.0) }
+    if kind == RM_WRAITH { return (ASSET_MONSTER_PHANTOM, 1.02, 0.78, 0.82, 0.94, 0.0) }
+    if kind == RM_VAMPIRE { return (ASSET_MONSTER_PHANTOM, 1.08, 0.98, 0.48, 0.52, 0.18) }
+    if kind == RM_MEDUSA { return (ASSET_MONSTER_PHANTOM, 1.00, 0.76, 0.90, 0.78, 0.12) }
+    if kind == RM_NYMPH { return (ASSET_MONSTER_PHANTOM, 0.90, 0.82, 0.90, 1.0, 0.08) }
+    if kind == RM_ICE { return (ASSET_MONSTER_PHANTOM, 0.94, 0.68, 0.88, 1.0, 0.14) }
+    if kind == RM_ZOMBIE { return (ASSET_MONSTER_PHANTOM, 0.88, 0.76, 0.78, 0.68, 0.02) }
+    if kind == RM_HOBGOBLIN { return (ASSET_MONSTER_PHANTOM, 0.86, 0.84, 0.72, 0.64, 0.02) }
+    if kind == RM_ORC { return (ASSET_MONSTER_PHANTOM, 0.88, 0.72, 0.82, 0.68, 0.02) }
+    if kind == RM_LEPRECHAUN { return (ASSET_MONSTER_PHANTOM, 0.72, 0.70, 0.92, 0.68, 0.08) }
+
+    if kind == RM_XEROC { return (ASSET_MONSTER_XEROC, 1.06, 1.0, 1.0, 1.0, 0.12) }
+    if kind == RM_FLYTRAP { return (ASSET_MONSTER_XEROC, 1.02, 0.88, 0.46, 0.48, 0.16) }
+    if kind == RM_AQUATOR { return (ASSET_MONSTER_XEROC, 0.92, 0.56, 0.76, 0.92, 0.12) }
+    if kind == RM_RATTLESNAKE { return (ASSET_MONSTER_XEROC, 0.74, 0.90, 0.74, 0.52, 0.08) }
+    (ASSET_MONSTER_XEROC, 0.66, 0.68, 0.84, 0.60, 0.04)
+}
+
+priv fn potion_tint(color_id: u8) -> (f32, f32, f32) {
+    let i = color_id % 14
+    if i == 0 { return (1.0, 0.22, 0.24) }
+    if i == 1 { return (1.0, 0.36, 0.20) }
+    if i == 2 { return (0.98, 0.72, 0.24) }
+    if i == 3 { return (0.95, 0.92, 0.86) }
+    if i == 4 { return (0.68, 0.72, 0.78) }
+    if i == 5 { return (0.88, 0.62, 0.28) }
+    if i == 6 { return (0.36, 0.38, 0.46) }
+    if i == 7 { return (0.76, 0.42, 0.92) }
+    if i == 8 { return (0.60, 0.84, 0.38) }
+    if i == 9 { return (0.56, 0.68, 0.86) }
+    if i == 10 { return (0.88, 0.92, 0.98) }
+    if i == 11 { return (0.92, 0.16, 0.22) }
+    if i == 12 { return (0.86, 0.94, 0.98) }
+    (1.0, 0.26, 0.26)
+}
+
+priv fn item_visual(sim: RogueSim, it: RItem) -> (u32, f32, f32, f32, f32, f32) {
+    let kind = it.kind
+    if (sim.pflags & PF_HALLU) != 0 {
+        let g = sim.display_item_glyph(it)
+        if g == 33 { kind = ITEM_POTION }
+        else if g == 63 { kind = ITEM_SCROLL }
+        else if g == 42 { kind = ITEM_GOLD }
+        else if g == 61 { kind = ITEM_RING }
+        else if g == 47 { kind = ITEM_STICK }
+        else if g == 41 { kind = ITEM_WEAPON }
+        else if g == 93 { kind = ITEM_ARMOR }
+        else { kind = ITEM_FOOD }
+    }
+    if kind == ITEM_AMULET {
+        return (ASSET_RELIC_RING, 1.38, 1.0, 0.22, 0.20, 0.95)
+    }
+    if kind == ITEM_POTION {
+        let (r, g, b) = potion_tint(sim.pot_color[(it.which % 14).to_u64()])
+        return (ASSET_RELIC_POTION, 1.12, r, g, b, 0.18)
+    }
+    if kind == ITEM_SCROLL {
+        return (ASSET_RELIC_SCROLL, 1.12, 0.96, 0.93, 0.86, 0.0)
+    }
+    if kind == ITEM_GOLD {
+        return (ASSET_RELIC_GOLD, 1.14, 1.0, 0.92, 0.72, 0.06)
+    }
+    if kind == ITEM_RING {
+        let (r, g, b) = potion_tint(sim.ring_stone[(it.which % 14).to_u64()])
+        return (ASSET_RELIC_RING, 1.14, r, g, b, 0.14)
+    }
+    if kind == ITEM_STICK {
+        return (ASSET_RELIC_SCROLL, 1.18, 0.82, 0.68, 0.56, 0.08)
+    }
+    if kind == ITEM_WEAPON {
+        return (ASSET_RELIC_GOLD, 1.12, 0.76, 0.84, 0.96, 0.05)
+    }
+    if kind == ITEM_ARMOR {
+        return (ASSET_RELIC_GOLD, 1.20, 0.66, 0.72, 0.82, 0.04)
+    }
+    (ASSET_RELIC_SCROLL, 1.02, 0.72, 0.80, 0.62, 0.02)
+}
+
 priv fn emit_actors(
     mut w: CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
-    sim: SimState,
+    sim: RogueSim,
     elapsed: f32,
     wx: f32,
     wz: f32,
     wyaw: f32,
     move_blend: f32,
     walk_phase: f32,
+    attack_t: f32,
+    hit_t: f32,
     shadow_only: bool,
 ) {
-    let w_bones = eval_wanderer_rig(elapsed, move_blend, walk_phase, sim.player_attack_t)
-    let w_model = mat4_trs(vec3(wx, 0.0, wz), wyaw, vec3(1.08, 1.08, 1.08))
+    let w_bones = eval_wanderer_rig(elapsed, move_blend, walk_phase, attack_t)
+    let lev_y: f32 = if (sim.pflags & PF_LEVIT) != 0 { 0.24 + 0.05 * sinf(elapsed * 4.2) } else { 0.0 }
+    let w_model = mat4_trs(vec3(wx, lev_y, wz), wyaw, vec3(1.08, 1.08, 1.08))
     let (w_mat, w_r, w_g, w_b) = tile_mat_mood(sim, sim.px, sim.py)
-    let hit_em = if sim.player_hit_t > 0.0 { sim.player_hit_t * 2.2 } else { 0.0 }
+    let hit_em = if hit_t > 0.0 { hit_t * 2.2 } else if (sim.pflags & PF_LEVIT) != 0 { 0.28 } else { 0.0 }
     let w_use_mat = if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }
     w.emit_draw_skinned_asset(
         mut cmd,
@@ -221,123 +358,142 @@ priv fn emit_actors(
         if shadow_only { 1.0 } else { maxf(w_b, 0.98) },
         1.0,
         hit_em,
-        hit_em * 0.15,
+        hit_em * 0.14,
         hit_em * 0.12,
         w_use_mat,
         w_bones,
         WANDERER_BONE_COUNT,
     )
 
-    for i in 0u32..sim.monster_count {
-        let m = sim.monsters[i.to_u64()]
-        if m.alive == 0 { continue }
-        let m_idx = sim_idx(m.x, m.y)
-        if sim.vis[m_idx] == VIS_UNEXPLORED { continue }
+    for i in 0u64..R_MAXMONS {
+        let m = sim.monsters[i]
+        if m.active == 0 { continue }
+        if !sim.can_see_monster(i) { continue }
         let (m_mat, tr, tg, tb) = tile_mat_mood(sim, m.x, m.y)
-        let hurt = if m.hurt_t > 0.0 { m.hurt_t * 2.5 } else { 0.0 }
         let pos = vec3(m.x.to_f32(), 0.0, m.y.to_f32())
-        if m.kind == MON_DRAGON {
-            let bones = eval_dragon_rig(elapsed, m.attack_t)
-            let mdl = mat4_trs(pos, m.yaw, vec3(1.14, 1.14, 1.14))
+        let yaw = atan2f((sim.px - m.x).to_f32(), (sim.py - m.y).to_f32())
+
+        if m.kind == RM_XEROC && m.disguise_kind != ITEM_NONE && (sim.pflags & PF_HALLU) == 0 {
+            let fake = r_empty_item()
+            fake.active = 1
+            fake.kind = m.disguise_kind
+            fake.which = m.disguise_which
+            let (asset, sc, cr, cg, cb, em) = item_visual(sim, fake)
+            let mdl = mat4_trs(pos, 0.4, vec3(sc, sc, sc))
+            w.emit_draw_asset(
+                mut cmd, mut data, asset, 0xffffffff, 0, mdl,
+                tr * cr, tg * cg, tb * cb, 1.0,
+                em, em * 0.14, em * 0.12, m_mat,
+            )
+            continue
+        }
+
+        let eff_kind = if (sim.pflags & PF_HALLU) != 0 {
+            let gl = sim.display_monster_glyph(i)
+            if gl >= 65 && gl <= 90 { gl - 65 } else { m.kind }
+        } else {
+            m.kind
+        }
+        let (asset, sc, cr, cg, cb, em) = monster_visual_profile(eff_kind)
+        let hallu_em = if (sim.pflags & PF_HALLU) != 0 { 0.25 + 0.15 * sinf(elapsed * 5.0 + i.to_f32()) } else { 0.0 }
+        let tot_em = em + hallu_em
+
+        if asset == ASSET_MONSTER_DRAGON {
+            let bones = eval_dragon_rig(elapsed + i.to_f32() * 0.7, 0.0)
+            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
             w.emit_draw_skinned_asset(
                 mut cmd, mut data, ASSET_MONSTER_DRAGON, 0xffffffff, 0, mdl,
-                tr, tg, tb, 1.0, hurt, hurt * 0.18, hurt * 0.12, m_mat, bones, DRAGON_BONE_COUNT,
+                tr * cr, tg * cg, tb * cb, 1.0,
+                tot_em, tot_em * 0.16, tot_em * 0.12, m_mat, bones, DRAGON_BONE_COUNT,
             )
-        } else if m.kind == MON_PHANTOM {
-            let bones = eval_phantom_rig(elapsed)
-            let mdl = mat4_trs(pos, m.yaw, vec3(1.06, 1.06, 1.06))
+        } else if asset == ASSET_MONSTER_PHANTOM {
+            let bones = eval_phantom_rig(elapsed + i.to_f32() * 0.9)
+            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
+            let use_mat = if eff_kind == RM_PHANTOM || eff_kind == RM_WRAITH || eff_kind == RM_ICE || eff_kind == RM_NYMPH { MAT_GHOST } else { m_mat }
             w.emit_draw_skinned_asset(
                 mut cmd, mut data, ASSET_MONSTER_PHANTOM, 0xffffffff, 0, mdl,
-                1.0, 1.0, 1.0, 1.0, hurt, hurt * 0.3, hurt * 0.3, MAT_GHOST, bones, PHANTOM_BONE_COUNT,
+                if use_mat == MAT_GHOST { cr } else { tr * cr },
+                if use_mat == MAT_GHOST { cg } else { tg * cg },
+                if use_mat == MAT_GHOST { cb } else { tb * cb },
+                1.0, tot_em, tot_em * 0.20, tot_em * 0.22, use_mat, bones, PHANTOM_BONE_COUNT,
             )
         } else {
-            let bones = eval_xeroc_rig(elapsed, m.attack_t)
-            let mdl = mat4_trs(pos, m.yaw, vec3(1.06, 1.06, 1.06))
+            let bones = eval_xeroc_rig(elapsed + i.to_f32() * 0.5, 0.0)
+            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
             w.emit_draw_skinned_asset(
                 mut cmd, mut data, ASSET_MONSTER_XEROC, 0xffffffff, 0, mdl,
-                tr, tg, tb, 1.0, hurt, hurt * 0.15, hurt * 0.12, m_mat, bones, XEROC_BONE_COUNT,
+                tr * cr, tg * cg, tb * cb, 1.0,
+                tot_em, tot_em * 0.15, tot_em * 0.12, m_mat, bones, XEROC_BONE_COUNT,
             )
         }
     }
 }
 
-priv fn emit_relics(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: SimState) {
-    for i in 0u32..sim.relic_count {
-        let r = sim.relics[i.to_u64()]
-        if r.active == 0 { continue }
-        let idx = sim_idx(r.x, r.y)
-        if sim.vis[idx] == VIS_UNEXPLORED { continue }
-        let asset = if r.kind == RELIC_POTION {
-            ASSET_RELIC_POTION
-        } else if r.kind == RELIC_SCROLL {
-            ASSET_RELIC_SCROLL
-        } else if r.kind == RELIC_GOLD {
-            ASSET_RELIC_GOLD
-        } else {
-            ASSET_RELIC_RING
-        }
-        let (mat, tr, tg, tb) = tile_mat_mood(sim, r.x, r.y)
-        let mdl = mat4_trs(vec3(r.x.to_f32(), 0.0, r.y.to_f32()), r.yaw, vec3(1.14, 1.14, 1.14))
+priv fn emit_floor_items_and_traps(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim, elapsed: f32) {
+    for i in 0u64..R_MAXITEMS {
+        let it = sim.floor_items[i]
+        if it.active == 0 { continue }
+        let idx = r_idx(it.x, it.y)
+        let magic_det = (sim.pflags & PF_TFIND) != 0 && (it.kind == ITEM_POTION || it.kind == ITEM_SCROLL || it.kind == ITEM_RING || it.kind == ITEM_STICK || it.kind == ITEM_AMULET)
+        if sim.vis[idx] == RV_UNEXPLORED && !magic_det { continue }
+        let (asset, sc, cr, cg, cb, em) = item_visual(sim, it)
+        let (mat, tr, tg, tb) = tile_mat_mood(sim, it.x, it.y)
+        let yaw = (it.x * 7 + it.y * 13).to_f32() * 0.45
+        let hover_y = if it.kind == ITEM_AMULET { 0.10 + 0.05 * sinf(elapsed * 3.2) } else { 0.0 }
+        let mdl = mat4_trs(vec3(it.x.to_f32(), hover_y, it.y.to_f32()), yaw, vec3(sc, sc, sc))
         w.emit_draw_asset(
             mut cmd, mut data, asset, 0xffffffff, 0, mdl,
-            maxf(tr, 0.96), maxf(tg, 0.96), maxf(tb, 0.96), 1.0,
-            0.0, 0.0, 0.0, mat,
+            maxf(tr, 0.94) * cr, maxf(tg, 0.94) * cg, maxf(tb, 0.94) * cb, 1.0,
+            em, em * 0.14, em * 0.12, mat,
+        )
+    }
+
+    for i in 0u32..sim.trap_count {
+        let trp = sim.traps[i.to_u64()]
+        if trp.active == 0 || trp.revealed == 0 { continue }
+        let idx = r_idx(trp.x, trp.y)
+        if sim.vis[idx] == RV_UNEXPLORED { continue }
+        let tm = mat4_translation(trp.x.to_f32(), 0.0, trp.y.to_f32())
+        w.emit_draw_mesh(
+            mut cmd, mut data, MESH_TRAP_SIGIL, FLAG_ALPHA_BLEND, tm,
+            0.96, 0.22, 0.20, 0.90,
+            0.75, 0.10, 0.08, MAT_UNLIT,
         )
     }
 }
 
-priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+priv fn room_has_discovered_tile(sim: RogueSim, rid: u64) -> bool {
+    let rm = sim.rooms[rid]
+    if (rm.flags & RF_GONE) != 0 { return false }
+    for y in rm.y..(rm.y + rm.h) {
+        for x in rm.x..(rm.x + rm.w) {
+            if r_in_bounds(x, y) && sim.vis[r_idx(x, y)] != RV_UNEXPLORED {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
+    if (sim.pflags & PF_BLIND) != 0 { return }
     let tilt = mat4_mul(mat4_rotation_z(0.50), mat4_rotation_x(-0.18))
     let flags = FLAG_ADDITIVE | FLAG_DOUBLE_SIDED
 
-    let bone_m = mat4_mul(mat4_translation(4.0, -0.05, 3.0), mat4_mul(tilt, mat4_scale(1.15, 9.6, 1.15)))
-    w.emit_draw_mesh(
-        mut cmd, mut data, MESH_SHAFT, flags, bone_m,
-        0.74, 0.86, 1.00, 0.072,
-        0.0, 0.0, 0.0, MAT_SHAFT,
-    )
-
-    let crim_m = mat4_mul(mat4_translation(12.4, -0.05, 4.8), mat4_mul(tilt, mat4_scale(1.22, 10.0, 1.22)))
-    w.emit_draw_mesh(
-        mut cmd, mut data, MESH_SHAFT, flags, crim_m,
-        0.96, 0.16, 0.14, 0.082,
-        0.0, 0.0, 0.0, MAT_SHAFT,
-    )
-}
-
-priv fn append_u32_bytes(mut buf: [u8; 80], start_len: u64, val: i32) -> u64 {
-    let len = start_len
-    let v = if val < 0 { 0 } else { val }
-    if v == 0 {
-        if len < 80 { buf[len] = 48; len += 1 }
-        return len
-    }
-    let tmp = [0u8; 16]
-    let d: u64 = 0
-    let cur = v
-    while cur > 0 && d < 16 {
-        tmp[d] = (48 + (cur % 10)).to_u8()
-        cur = cur / 10
-        d += 1
-    }
-    for i in 0u64..d {
-        if len < 80 {
-            buf[len] = tmp[d - 1 - i]
-            len += 1
+    for r in 0u64..9u64 {
+        let rm = sim.rooms[r]
+        if (rm.flags & (RF_DARK | RF_MAZE | RF_GONE)) != 0 { continue }
+        if !room_has_discovered_tile(sim, r) { continue }
+        let cx = rm.x.to_f32() + rm.w.to_f32() * 0.5 - 0.5
+        let cz = rm.y.to_f32() + rm.h.to_f32() * 0.5 - 0.5
+        let crim = room_is_crimson(sim, r.to_i32())
+        let m = mat4_mul(mat4_translation(cx, -0.05, cz), mat4_mul(tilt, mat4_scale(1.18, 9.8, 1.18)))
+        if crim {
+            w.emit_draw_mesh(mut cmd, mut data, MESH_SHAFT, flags, m, 0.96, 0.16, 0.14, 0.078, 0.0, 0.0, 0.0, MAT_SHAFT)
+        } else {
+            w.emit_draw_mesh(mut cmd, mut data, MESH_SHAFT, flags, m, 0.74, 0.86, 1.00, 0.068, 0.0, 0.0, 0.0, MAT_SHAFT)
         }
     }
-    len
-}
-
-priv fn append_str_bytes(mut buf: [u8; 80], start_len: u64, s: str) -> u64 {
-    let len = start_len
-    let n = s.len()
-    for i in 0u64..n {
-        if len >= 80 { break }
-        buf[len] = s.byte(i)
-        len += 1
-    }
-    len
 }
 
 priv fn rect_screen_box(vp: Mat4, r: HudRect, fw: f32, fh: f32) -> (f32, f32, f32, f32) {
@@ -362,23 +518,138 @@ pub fn compute_hud_camera(aspect: f32) -> (Mat4, Vec3) {
 }
 
 pub fn compute_world_camera(cam_x: f32, cam_z: f32, zoom_t: f32, aspect: f32) -> (Mat4, Vec3, Vec3) {
-    let t = smoothstepf(zoom_t)
-    let wide_target = vec3(11.8, -0.60, 4.75)
-    let close_target = vec3(cam_x, 0.08, cam_z)
-    let target = wide_target.lerp(close_target, t)
-
-    let wide_off = vec3(-8.6, 15.2, 18.2)
-    let close_off = vec3(-3.6, 5.8, 6.8)
-    let eye = target.add(wide_off.lerp(close_off, t))
-
-    let fovy = lerpf(32.5, 31.5, t) * DEG_TO_RAD
-    let proj = mat4_perspective(fovy, aspect, 0.5, 140.0)
+    let zt = clampf(zoom_t, 0.0, 1.0)
+    let close_off = vec3(-3.8, 6.2, 7.2)
+    let mid_off = vec3(-8.4, 14.8, 17.6)
+    let far_off = vec3(-16.0, 32.0, 34.0)
+    let off = if zt <= 0.40 {
+        close_off.lerp(mid_off, smoothstepf(zt / 0.40))
+    } else {
+        mid_off.lerp(far_off, smoothstepf((zt - 0.40) / 0.60))
+    }
+    let tgt_y = lerpf(0.06, -0.48, zt)
+    let overview_t = smoothstepf(clampf((zt - 0.55) / 0.45, 0.0, 1.0))
+    let tx = lerpf(cam_x, 39.5, overview_t * 0.65)
+    let tz = lerpf(cam_z, 10.5, overview_t * 0.65)
+    let target = vec3(tx, tgt_y, tz)
+    let eye = target.add(off)
+    let fovy = lerpf(31.5, 35.0, zt) * DEG_TO_RAD
+    let proj = mat4_perspective(fovy, aspect, 0.5, 190.0)
     let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
     (mat4_mul(proj, view), eye, target)
 }
 
-pub fn emit_vertical_slice_frame(
-    sim: SimState,
+priv fn hunger_label_for(sim: RogueSim) -> str {
+    if sim.hungry_state == HUNGER_FAINT { "FAINT" }
+    else if sim.hungry_state == HUNGER_WEAK { "WEAK" }
+    else if sim.hungry_state == HUNGER_HUNGRY { "HUNGRY" }
+    else { "VITAL" }
+}
+
+priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, fw: f32) -> u32 {
+    let q: u32 = 0
+    let bx: f32 = 20.0
+    let by: f32 = 16.0
+    let badges = [0u8; 8]
+    let n: u64 = 0
+    if sim.has_amulet != 0 { badges[n] = 1; n += 1 }
+    if (sim.pflags & PF_CONFUSED) != 0 { badges[n] = 2; n += 1 }
+    if (sim.pflags & PF_HALLU) != 0 { badges[n] = 3; n += 1 }
+    if (sim.pflags & PF_BLIND) != 0 { badges[n] = 4; n += 1 }
+    if (sim.pflags & PF_HASTE) != 0 { badges[n] = 5; n += 1 }
+    if (sim.pflags & PF_LEVIT) != 0 { badges[n] = 6; n += 1 }
+    if (sim.pflags & PF_HELD) != 0 || sim.no_move > 0 { badges[n] = 7; n += 1 }
+    if sim.can_see_invisible() { badges[n] = 8; n += 1 }
+
+    for i in 0u64..n {
+        let id = badges[i]
+        let lbl = if id == 1 { "AMULET" }
+            else if id == 2 { "CONFUSED" }
+            else if id == 3 { "HALLUC" }
+            else if id == 4 { "BLIND" }
+            else if id == 5 { "HASTE" }
+            else if id == 6 { "LEVITATE" }
+            else if id == 7 { "HELD" }
+            else { "SEE INVIS" }
+        let hot = id == 1 || id == 2 || id == 3 || id == 4 || id == 7
+        let tw = text_width_str(lbl, 11.0)
+        let pw = tw + 18.0
+        if bx + pw > fw - 20.0 { break }
+        q += w.push_solid_quad(mut data, bx, by, pw, 24.0, if hot { 0.30 } else { 0.10 }, if hot { 0.06 } else { 0.12 }, if hot { 0.075 } else { 0.16 }, 0.92)
+        q += w.push_solid_quad(mut data, bx, by, pw, 1.5, if hot { 0.90 } else { 0.50 }, if hot { 0.18 } else { 0.62 }, if hot { 0.20 } else { 0.78 }, 0.95)
+        q += emit_text(mut w, mut data, lbl, bx + 9.0, by + 6.5, 11.0, 0.96, 0.92, 0.86, 0.98)
+        bx += pw + 8.0
+    }
+    q
+}
+
+priv fn emit_world_labels(
+    mut w: CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    world_vp: Mat4,
+    zoom_t: f32,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let q: u32 = 0
+    let show_all_badges = zoom_t >= 0.52
+
+    for i in 0u64..R_MAXMONS {
+        let m = sim.monsters[i]
+        if m.active == 0 || !sim.can_see_monster(i) { continue }
+        let hovered = inp.hover_tile_x == m.x && inp.hover_tile_y == m.y
+        if !hovered && !show_all_badges { continue }
+        let (sx, sy) = project_screen(world_vp, vec3(m.x.to_f32(), 1.28, m.y.to_f32()), fw, fh)
+        if sx < 10.0 || sx > fw - 10.0 || sy < 10.0 || sy > fh - 120.0 { continue }
+        let gl = sim.display_monster_glyph(i)
+        let bbuf = [0u8; 80]
+        let blen: u64 = 0
+        blen = fmt_push_byte(mut bbuf, blen, gl)
+        if hovered {
+            blen = fmt_push_str(mut bbuf, blen, " ")
+            if m.kind == RM_XEROC && m.disguise_kind != ITEM_NONE && (sim.pflags & PF_HALLU) == 0 {
+                blen = fmt_push_str(mut bbuf, blen, "RELIC")
+            } else {
+                let dkind = if (sim.pflags & PF_HALLU) != 0 && gl >= 65 && gl <= 90 { gl - 65 } else { m.kind }
+                blen = fmt_push_upper_str(mut bbuf, blen, monster_name(dkind))
+            }
+        }
+        let sz: f32 = if hovered { 12.0 } else { 11.0 }
+        let tw = text_width_bytes(bbuf, blen, sz)
+        let bw = tw + 14.0
+        let bh: f32 = 20.0
+        let bx = sx - bw * 0.5
+        let by = sy - bh
+        q += w.push_solid_quad(mut data, bx, by, bw, bh, 0.05, 0.05, 0.07, 0.90)
+        q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.88, 0.16, 0.18, 0.95)
+        q += emit_text_bytes(mut w, mut data, bbuf, blen, bx + 7.0, by + 4.0, sz, 0.96, 0.92, 0.86, 0.98)
+    }
+
+    if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
+        let fi = sim.floor_item_at(inp.hover_tile_x, inp.hover_tile_y)
+        if fi >= 0 && sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) < 0 {
+            let it = sim.floor_items[fi.to_u64()]
+            let (sx, sy) = project_screen(world_vp, vec3(it.x.to_f32(), 0.72, it.y.to_f32()), fw, fh)
+            if sx > 20.0 && sx < fw - 20.0 && sy > 20.0 && sy < fh - 120.0 {
+                let ibuf = [0u8; 80]
+                let ilen = sim.format_item_name(it, -1, mut ibuf)
+                let tw = text_width_bytes(ibuf, ilen, 11.5)
+                let bw = tw + 16.0
+                let bx = clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
+                let by = sy - 22.0
+                q += w.push_solid_quad(mut data, bx, by, bw, 20.0, 0.05, 0.055, 0.075, 0.92)
+                q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.78, 0.74, 0.66, 0.88)
+                q += emit_text_bytes(mut w, mut data, ibuf, ilen, bx + 8.0, by + 4.0, 11.5, 0.94, 0.90, 0.82, 0.98)
+            }
+        }
+    }
+    q
+}
+
+pub fn emit_rogue_frame(
+    sim: RogueSim,
     inp: InputState,
     elapsed: f32,
     width: u32,
@@ -389,9 +660,11 @@ pub fn emit_vertical_slice_frame(
     wyaw: f32,
     move_blend: f32,
     walk_phase: f32,
-    _cam_x: f32,
-    _cam_z: f32,
-    _zoom_t: f32,
+    attack_t: f32,
+    hit_t: f32,
+    cam_x: f32,
+    cam_z: f32,
+    zoom_t: f32,
     world_vp: Mat4,
     world_eye: Vec3,
     hud_vp: Mat4,
@@ -408,40 +681,54 @@ pub fn emit_vertical_slice_frame(
         build_shaft_mesh(mut w, mut cmd, mut data, mut idx)
         build_cursor_mesh(mut w, mut cmd, mut data, mut idx)
         build_hud_key_glow_mesh(mut w, mut cmd, mut data, mut idx)
+        build_rip_and_trap_meshes(mut w, mut cmd, mut data, mut idx)
+    }
+
+    if sim.end_state != END_ALIVE {
+        return emit_rip_monolith_frame(mut w, mut cmd, mut data, sim, inp, elapsed, fw, fh)
     }
 
     let key_dir = vec3(-0.52, 0.78, -0.34).normalize()
-    let shadow_target = vec3(12.2, 0.0, 4.6)
-    let shadow_eye = shadow_target.add(key_dir.scale(26.0))
+    let shadow_target = vec3(cam_x, 0.0, cam_z)
+    let shadow_eye = shadow_target.add(key_dir.scale(28.0))
     let light_view = mat4_look_at(shadow_eye, shadow_target, vec3(0.0, 1.0, 0.0))
-    let light_proj = mat4_ortho(-16.5, 16.5, -12.0, 12.0, 4.0, 58.0)
+    let s_span = lerpf(18.0, 42.0, smoothstepf(zoom_t))
+    let light_proj = mat4_ortho(-s_span, s_span, -s_span * 0.72, s_span * 0.72, 4.0, 66.0)
     let light_vp = mat4_mul(light_proj, light_view)
 
-    w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.0012, 0.94)
+    w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.0014, 0.94)
     emit_dungeon_instances(mut w, mut cmd, mut data, sim)
-    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, true)
+    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, true)
 
     w.emit_clear(mut cmd, mut data, 0.004, 0.005, 0.008, 1.0)
     w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.085, 0.0, 0.0, 1.08)
 
     let l_off = w.data_len.to_u32()
     let l_cnt: u32 = 0
-    if w.push_light(mut data, 4.0, 3.2, 3.0, 6.2, 0.80, 0.90, 1.04, 2.2) { l_cnt += 1 }
-    if w.push_light(mut data, 12.8, 3.0, 4.8, 6.8, 1.0, 0.24, 0.20, 2.3) { l_cnt += 1 }
-    if w.push_light(mut data, wx, 1.25, wz, 2.85, 0.96, 0.84, 0.78, 1.65) { l_cnt += 1 }
-    for i in 0u32..sim.monster_count {
-        let m = sim.monsters[i.to_u64()]
-        if m.alive != 0 && m.kind == MON_DRAGON {
-            if w.push_light(mut data, m.x.to_f32() - 0.15, 1.35, m.y.to_f32() + 0.55, 3.8, 1.0, 0.34, 0.26, 2.2) { l_cnt += 1 }
+    if w.push_light(mut data, wx, 1.35, wz, 3.05, 0.98, 0.88, 0.82, 2.75) { l_cnt += 1 }
+    if (sim.pflags & PF_BLIND) == 0 {
+        for r in 0u64..9u64 {
+            if l_cnt >= 10 { break }
+            let rm = sim.rooms[r]
+            if (rm.flags & (RF_DARK | RF_MAZE | RF_GONE)) != 0 { continue }
+            if !room_has_discovered_tile(sim, r) { continue }
+            let cx = rm.x.to_f32() + rm.w.to_f32() * 0.5 - 0.5
+            let cz = rm.y.to_f32() + rm.h.to_f32() * 0.5 - 0.5
+            let crim = room_is_crimson(sim, r.to_i32())
+            if crim {
+                if w.push_light(mut data, cx, 3.1, cz, 7.6, 1.0, 0.24, 0.20, 2.25) { l_cnt += 1 }
+            } else {
+                if w.push_light(mut data, cx, 3.2, cz, 7.2, 0.80, 0.90, 1.04, 2.15) { l_cnt += 1 }
+            }
         }
     }
     w.emit_lights(mut cmd, l_cnt, l_off)
 
     emit_dungeon_instances(mut w, mut cmd, mut data, sim)
-    emit_relics(mut w, mut cmd, mut data, sim)
-    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, false)
+    emit_floor_items_and_traps(mut w, mut cmd, mut data, sim, elapsed)
+    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, false)
 
-    if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 {
+    if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
         let cur_m = mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
         let is_mon = sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0
         w.emit_draw_mesh(
@@ -457,7 +744,7 @@ pub fn emit_vertical_slice_frame(
         )
     }
 
-    emit_light_shafts(mut w, mut cmd, mut data)
+    emit_light_shafts(mut w, mut cmd, mut data, sim)
 
     w.emit_clear_depth(mut cmd)
     let hud_key = vec3(-0.32, 0.82, 0.48).normalize()
@@ -473,15 +760,19 @@ pub fn emit_vertical_slice_frame(
         mut cmd, mut data, ASSET_HUD_CONSOLE, 0xffffffff, 0, mat4_identity(),
         1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_HUD,
     )
+    let hp_ratio = clampf(sim.hp.to_f32() / maxf(sim.max_hp.to_f32(), 1.0), 0.04, 1.0)
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_HUD_RUBY_WELL, 0xffffffff, 0, mat4_identity(),
-        1.0, 1.0, 1.0, sim.hp_ratio(), 0.18, 0.02, 0.02, MAT_RUBY_WELL,
+        1.0, 1.0, 1.0, hp_ratio, 0.18, 0.02, 0.02, MAT_RUBY_WELL,
     )
 
     let key_rects = [hud_key_pack_rect(), hud_key_codex_rect(), hud_key_search_rect(), hud_key_help_rect()]
     for k in 0u64..4u64 {
         let hovered = inp.hover_hud_btn == k.to_i32()
-        let flashing = inp.btn_flash[k] > 0.0
+        let active_tab = (k == 0 && (inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM))
+            || (k == 1 && inp.ui_mode == UI_CODEX)
+            || (k == 3 && inp.ui_mode == UI_HELP)
+        let flashing = inp.btn_flash[k] > 0.0 || active_tab
         if hovered || flashing {
             let kr = key_rects[k]
             let cx = (kr.x0 + kr.x1) * 0.5
@@ -514,12 +805,13 @@ pub fn emit_vertical_slice_frame(
     let inner_y = hy + pad
     let inner_w = hw - pad * 2.0
     let inner_h = hh - pad * 2.0
-    let fill_w = maxf(8.0, inner_w * sim.hunger_ratio())
-    let hungry_warn = sim.hunger <= 360
-    let faint_warn = sim.hunger <= 180
-    let br: f32 = if faint_warn { 0.88 } else if hungry_warn { 0.88 } else { 0.82 }
-    let bg: f32 = if faint_warn { 0.26 } else if hungry_warn { 0.70 } else { 0.77 }
-    let bb: f32 = if faint_warn { 0.22 } else if hungry_warn { 0.46 } else { 0.68 }
+    let h_ratio = clampf((sim.food_left + 150).to_f32() / 1450.0, 0.06, 1.0)
+    let fill_w = maxf(8.0, inner_w * h_ratio)
+    let hungry_warn = sim.hungry_state == HUNGER_HUNGRY
+    let faint_warn = sim.hungry_state == HUNGER_WEAK || sim.hungry_state == HUNGER_FAINT
+    let br: f32 = if faint_warn { 0.90 } else if hungry_warn { 0.88 } else { 0.82 }
+    let bg: f32 = if faint_warn { 0.22 } else if hungry_warn { 0.68 } else { 0.77 }
+    let bb: f32 = if faint_warn { 0.20 } else if hungry_warn { 0.40 } else { 0.68 }
 
     q += w.push_solid_quad(mut data, inner_x, inner_y, inner_w, inner_h, 0.04, 0.04, 0.06, 0.94)
     q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, inner_h, br, bg, bb, 0.96)
@@ -544,29 +836,45 @@ pub fn emit_vertical_slice_frame(
         q += w.push_solid_quad(mut data, inner_x + fill_w - 2.0, inner_y + inner_h * 0.25, 2.5, inner_h * 0.45, 0.05, 0.05, 0.07, 0.92)
     }
 
-    let h_lbl = sim.hunger_label()
+    let h_lbl = hunger_label_for(sim)
     let h_sz = clampf(hh * 0.54, 10.0, 17.5)
     let h_tw = text_width_str(h_lbl, h_sz)
-    q += emit_text(mut w, mut data, h_lbl, hx + (hw - h_tw) * 0.5, hy + (hh - h_sz) * 0.5 + 1.0, h_sz, 0.09, 0.08, 0.08, 0.95)
+    let dark_txt = sim.hungry_state == HUNGER_FULL
+    q += emit_text(
+        mut w, mut data, h_lbl,
+        hx + (hw - h_tw) * 0.5, hy + (hh - h_sz) * 0.5 + 1.0, h_sz,
+        if dark_txt { 0.09 } else { 0.96 },
+        if dark_txt { 0.08 } else { 0.90 },
+        if dark_txt { 0.08 } else { 0.82 },
+        0.98,
+    )
 
     let (sx, sy, sw, sh) = rect_screen_box(hud_vp, hud_stats_rect(), fw, fh)
     let sbuf = [0u8; 80]
     let slen: u64 = 0
-    slen = append_str_bytes(mut sbuf, slen, "LVL ")
-    slen = append_u32_bytes(mut sbuf, slen, sim.depth.to_i32())
-    slen = append_str_bytes(mut sbuf, slen, "  |  GOLD ")
-    slen = append_u32_bytes(mut sbuf, slen, sim.gold)
-    slen = append_str_bytes(mut sbuf, slen, "  |  STR ")
-    slen = append_u32_bytes(mut sbuf, slen, sim.str_cur)
-    slen = append_str_bytes(mut sbuf, slen, "  |  ARM ")
-    slen = append_u32_bytes(mut sbuf, slen, sim.arm)
-    slen = append_str_bytes(mut sbuf, slen, "  |  HP ")
-    slen = append_u32_bytes(mut sbuf, slen, sim.hp)
-    slen = append_str_bytes(mut sbuf, slen, "/")
-    slen = append_u32_bytes(mut sbuf, slen, sim.max_hp)
-    let stat_sz = clampf(sh * 0.56, 10.0, 16.5)
+    slen = fmt_push_str(mut sbuf, slen, "LVL ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.level)
+    slen = fmt_push_str(mut sbuf, slen, " | GOLD ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.gold)
+    slen = fmt_push_str(mut sbuf, slen, " | STR ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.str_cur)
+    slen = fmt_push_byte(mut sbuf, slen, 40)
+    slen = fmt_push_i32(mut sbuf, slen, sim.str_max)
+    slen = fmt_push_byte(mut sbuf, slen, 41)
+    slen = fmt_push_str(mut sbuf, slen, " | ARM ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.display_arm())
+    slen = fmt_push_str(mut sbuf, slen, " | HP ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.hp)
+    slen = fmt_push_byte(mut sbuf, slen, 47)
+    slen = fmt_push_i32(mut sbuf, slen, sim.max_hp)
+    slen = fmt_push_str(mut sbuf, slen, " | EXP ")
+    slen = fmt_push_i32(mut sbuf, slen, sim.exp_lvl)
+    slen = fmt_push_byte(mut sbuf, slen, 47)
+    slen = fmt_push_i32(mut sbuf, slen, sim.exp_pts)
+
+    let stat_sz = clampf(sh * 0.54, 9.5, 15.0)
     let stat_tw = text_width_bytes(sbuf, slen, stat_sz)
-    let stat_scale = if stat_tw > sw - 14.0 { (sw - 14.0) / maxf(stat_tw, 1.0) } else { 1.0 }
+    let stat_scale = if stat_tw > sw - 12.0 { (sw - 12.0) / maxf(stat_tw, 1.0) } else { 1.0 }
     let eff_stat_sz = stat_sz * stat_scale
     let eff_stat_tw = text_width_bytes(sbuf, slen, eff_stat_sz)
     q += emit_text_bytes(
@@ -577,14 +885,24 @@ pub fn emit_vertical_slice_frame(
     )
 
     let (mx, my, mw, mh) = rect_screen_box(hud_vp, hud_message_rect(), fw, fh)
+    let m_idx = if inp.msg_more_offset < R_LOG_LINES.to_u32() { inp.msg_more_offset.to_u64() } else { 0 }
+    let m_src = sim.log[m_idx]
+    let mbuf = [0u8; 80]
+    let mlen: u64 = 0
+    for k in 0u64..m_src.len.to_u64() {
+        mlen = fmt_push_byte(mut mbuf, mlen, m_src.buf[k])
+    }
+    if inp.msg_more_offset > 0 {
+        mlen = fmt_push_str(mut mbuf, mlen, "  --MORE--")
+    }
     let msg_sz = clampf(mh * 0.52, 9.5, 14.5)
-    let msg_tw = text_width_bytes(sim.msg_buf, sim.msg_len.to_u64(), msg_sz)
+    let msg_tw = text_width_bytes(mbuf, mlen, msg_sz)
     let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / maxf(msg_tw, 1.0) } else { 1.0 }
     let eff_msg_sz = msg_sz * msg_scale
-    let eff_msg_tw = text_width_bytes(sim.msg_buf, sim.msg_len.to_u64(), eff_msg_sz)
-    let msg_hot = sim.player_hit_t > 0.0 || sim.player_attack_t > 0.0
+    let eff_msg_tw = text_width_bytes(mbuf, mlen, eff_msg_sz)
+    let msg_hot = hit_t > 0.0 || attack_t > 0.0 || inp.msg_more_offset > 0
     q += emit_text_bytes(
-        mut w, mut data, sim.msg_buf, sim.msg_len.to_u64(),
+        mut w, mut data, mbuf, mlen,
         mx + (mw - eff_msg_tw) * 0.5,
         my + (mh - eff_msg_sz) * 0.5,
         eff_msg_sz,
@@ -616,6 +934,12 @@ pub fn emit_vertical_slice_frame(
             0.96,
         )
     }
+
+    q += emit_status_badges(mut w, mut data, sim, fw)
+    if inp.ui_mode == UI_NONE {
+        q += emit_world_labels(mut w, mut data, sim, inp, world_vp, zoom_t, fw, fh)
+    }
+    q += emit_active_overlay(mut w, mut data, sim, inp, fw, fh)
 
     w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
     w.cmd_len.to_u32()
