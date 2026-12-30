@@ -16,6 +16,7 @@ pub const ASSET_RELIC_GOLD: u32 = 12
 pub const ASSET_RELIC_RING: u32 = 13
 pub const ASSET_HUD_CONSOLE: u32 = 14
 pub const ASSET_HUD_RUBY_WELL: u32 = 15
+pub const ASSET_DUNGEON_FLOOR_PLAIN: u32 = 16
 
 @derive(Copy)
 pub struct HudRect {

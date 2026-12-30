@@ -189,14 +189,14 @@ void main() {
   if (matId == 5) {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
-    float edgeFade = pow(abs(dot(N, V)), 2.5);
+    float edgeFade = pow(abs(dot(N, V)), 2.9);
     float h = clamp(vLocalPos.y, 0.0, 1.0);
-    float bottomFade = smoothstep(0.04, 0.36, h);
-    float topFade = 1.0 - smoothstep(0.45, 1.0, h);
-    float shimmer = 0.92 + 0.08 * sin(vLocalPos.x * 7.0 + vLocalPos.y * 4.0 - t * 0.8);
+    float bottomFade = smoothstep(0.06, 0.34, h);
+    float topFade = 1.0 - smoothstep(0.44, 1.0, h);
+    float shimmer = 0.93 + 0.07 * sin(vLocalPos.x * 7.0 + vLocalPos.y * 4.0 - t * 0.8);
     float alpha = edgeFade * bottomFade * topFade * vColor.a * shimmer;
     if (alpha < 0.002) discard;
-    vec3 col = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2)) * (0.95 + 0.35 * (1.0 - h));
+    vec3 col = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2)) * (1.05 + 0.35 * (1.0 - h));
     fragColor = vec4(col * alpha, alpha);
     return;
   }
@@ -491,14 +491,17 @@ void main() {
   vec3 albedo = baseTex.rgb * uBaseColor.rgb * vColor.rgb;
   vec3 orm = texture(uMrMap, vUv).rgb;
   float cavityAo = clamp(orm.r, 0.0, 1.0);
-  float inkCrevice = mix(0.22, 1.0, pow(cavityAo, 1.45));
+  float inkCrevice = mix(0.14, 1.0, pow(cavityAo, 1.65));
   float metallic = clamp(uMatPbr.x * orm.b, 0.0, 1.0);
   float roughness = clamp(uMatPbr.y * orm.g, 0.08, 1.0);
 
   vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
   vec3 totalEmissive = matEmissive + vEmissive;
 
-  vec3 N = normalize(vNormal);
+  vec3 nGeo = normalize(vNormal);
+  float creaseEdge = length(fwidth(nGeo));
+  float inkContour = 1.0 - smoothstep(0.20, 0.62, creaseEdge) * 0.34;
+  vec3 N = nGeo;
   if (!gl_FrontFacing) N = -N;
   if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
     N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
@@ -524,25 +527,27 @@ void main() {
     float hpRatio = clamp(vColor.a, 0.04, 1.0);
     float pulseRate = mix(5.8, 2.2, smoothstep(0.15, 0.55, hpRatio));
     float pulse = 0.88 + 0.12 * sin(time * pulseRate);
-    vec2 p = (vLocalPos.xz - vec2(-4.08, 0.0)) * 2.7;
+    vec2 p = (vLocalPos.xz - vec2(-4.08, 0.0)) * 2.85;
     float r = length(p);
+    float diamond = max(abs(p.x), abs(p.y)) * 0.72 + (abs(p.x) + abs(p.y)) * 0.38;
     float ripple = sin(r * 10.0 - time * 3.0) * 0.5 + 0.5;
     float swirl = sin(p.x * 6.5 + time * 1.6) * cos(p.y * 6.5 - time * 1.3) * 0.5 + 0.5;
-    float facet = pow(max(dot(N, normalize(vec3(-0.35, 0.88, 0.32))), 0.0), 28.0);
-    float coreMask = smoothstep(1.12, 0.15, r);
+    float facet = pow(max(dot(N, normalize(vec3(-0.35, 0.86, 0.36))), 0.0), 34.0);
+    float edgeDark = smoothstep(0.95, 0.42, diamond);
+    float coreMask = smoothstep(0.88, 0.10, diamond);
 
-    vec3 deepBlood = vec3(0.16, 0.004, 0.008);
-    vec3 arterial = vec3(0.88, 0.026, 0.030);
-    vec3 hotCore = vec3(1.42, 0.075, 0.048);
+    vec3 deepBlood = vec3(0.055, 0.002, 0.004);
+    vec3 arterial = vec3(0.84, 0.018, 0.022);
+    vec3 hotCore = vec3(1.88, 0.11, 0.058);
 
     float fillMask = smoothstep(0.0, 0.35, hpRatio);
-    vec3 liquid = mix(deepBlood, arterial, (0.30 + 0.70 * coreMask) * (0.48 + 0.52 * fillMask));
-    liquid += hotCore * (coreMask * (0.38 + 0.30 * ripple + 0.18 * swirl) * pulse * mix(0.28, 0.92, hpRatio));
-    liquid += matEmissive * vec3(0.95, 0.30, 0.25) * (0.45 + 0.45 * hpRatio) * pulse;
-    liquid += vec3(1.25, 0.42, 0.38) * facet * 0.55;
-    float rim = pow(1.0 - ndv, 3.0);
-    liquid += vec3(0.85, 0.06, 0.06) * rim * 0.35;
-    fragColor = vec4(liquid, 1.0);
+    vec3 liquid = mix(deepBlood, arterial, edgeDark * (0.45 + 0.55 * fillMask));
+    liquid += hotCore * (coreMask * (0.42 + 0.32 * ripple + 0.18 * swirl) * pulse * mix(0.32, 0.98, hpRatio));
+    liquid += matEmissive * vec3(0.92, 0.22, 0.18) * (0.40 + 0.45 * hpRatio) * pulse;
+    liquid += vec3(1.55, 0.56, 0.48) * facet * 0.75;
+    float rim = pow(1.0 - ndv, 3.2);
+    liquid += vec3(0.70, 0.04, 0.04) * rim * 0.30;
+    fragColor = vec4(liquid * inkContour, 1.0);
     return;
   }
 
@@ -566,11 +571,12 @@ void main() {
     float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
     vec3 slate = mix(albedo, vec3(max(luma, 0.04)) * vec3(0.46, 0.58, 0.76), 0.70);
     float ndl = max(dot(N, keyDir), 0.0);
-    float rim = pow(1.0 - ndv, 2.8) * max(N.y * 0.5 + 0.5, 0.0);
-    float depthFade = smoothstep(-0.96, -0.05, vWorldPos.y);
-    vec3 lit = slate * inkCrevice * (vec3(0.075, 0.10, 0.145) + vec3(0.26, 0.34, 0.48) * ndl)
-      + vec3(0.24, 0.34, 0.48) * rim * 0.34;
-    lit *= mix(0.34, 1.0, depthFade);
+    float mignolaNdl = mix(ndl, smoothstep(0.02, 0.28, ndl), 0.32);
+    float rim = pow(1.0 - ndv, 2.6) * max(N.y * 0.5 + 0.5, 0.0);
+    float depthFade = smoothstep(-2.05, -0.05, vWorldPos.y);
+    vec3 lit = slate * inkCrevice * inkContour * (vec3(0.065, 0.088, 0.13) + vec3(0.26, 0.34, 0.48) * mignolaNdl)
+      + vec3(0.26, 0.36, 0.52) * rim * 0.38;
+    lit *= mix(0.14, 1.0, depthFade);
     fragColor = vec4(lit + totalEmissive * 0.12, alpha);
     return;
   }
@@ -589,26 +595,28 @@ void main() {
   bool isCrimson = (matId == 1);
 
   vec3 keyCol = isCrimson
-    ? vec3(1.52, 0.56, 0.48)
+    ? vec3(1.52, 0.54, 0.46)
     : isHud
       ? vec3(1.08, 1.10, 1.16)
-      : vec3(1.36, 1.44, 1.56);
+      : vec3(1.40, 1.48, 1.62);
   vec3 rimCol = isCrimson
-    ? vec3(1.22, 0.48, 0.42)
+    ? vec3(1.28, 0.48, 0.42)
     : isHud
       ? vec3(0.86, 0.92, 1.02)
-      : vec3(0.95, 1.08, 1.28);
+      : vec3(0.98, 1.12, 1.32);
 
   float shadow = (isHud || isDark) ? 1.0 : sampleShadowPcf(vShadowPos, N, keyDir);
   vec3 total = vec3(0.0);
 
   if (!isDark) {
-    total += shadeGgx(keyDir, keyCol * shadow, N, V, diffBase, f0, a2, k, gvDenom);
+    float rawNdl = max(dot(N, keyDir), 0.0);
+    float termBoost = mix(1.0, smoothstep(0.02, 0.26, rawNdl) / max(rawNdl, 0.05), 0.25);
+    total += shadeGgx(keyDir, keyCol * shadow * clamp(termBoost, 0.35, 1.22), N, V, diffBase, f0, a2, k, gvDenom);
     vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
     vec3 bounceCol = isCrimson
-      ? vec3(0.32, 0.24, 0.28)
-      : vec3(0.22, 0.28, 0.38);
-    total += shadeGgx(bounceDir, bounceCol * mix(0.50, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
+      ? vec3(0.28, 0.22, 0.26)
+      : vec3(0.20, 0.26, 0.36);
+    total += shadeGgx(bounceDir, bounceCol * mix(0.45, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
   }
 
   for (int i = 0; i < 16; i++) {
@@ -626,31 +634,31 @@ void main() {
       float ratio = dist / rad;
       float window = max(1.0 - ratio * ratio, 0.0);
       float atten = (window * window) / (1.0 + 0.42 * dist2);
-      vec3 radiance = colInt.rgb * (colInt.w * atten * 2.2);
+      vec3 radiance = colInt.rgb * (colInt.w * atten * 2.15);
       total += shadeGgx(L, radiance, N, V, diffBase, f0, a2, k, gvDenom);
     }
   }
 
-  float undersideFade = isHud ? 1.0 : mix(0.24, 1.0, smoothstep(-0.92, -0.02, vWorldPos.y));
+  float undersideFade = isHud ? 1.0 : mix(0.10, 1.0, smoothstep(-2.08, -0.04, vWorldPos.y));
   vec3 hemiAmb = isDark
-    ? vec3(0.012, 0.015, 0.022)
+    ? vec3(0.010, 0.013, 0.019)
     : isCrimson
-      ? mix(vec3(0.018, 0.010, 0.014), vec3(0.12, 0.055, 0.055), N.y * 0.5 + 0.5)
-      : mix(vec3(0.016, 0.020, 0.028), vec3(0.09, 0.115, 0.16), N.y * 0.5 + 0.5);
+      ? mix(vec3(0.016, 0.009, 0.013), vec3(0.11, 0.052, 0.054), N.y * 0.5 + 0.5)
+      : mix(vec3(0.015, 0.019, 0.027), vec3(0.088, 0.115, 0.16), N.y * 0.5 + 0.5);
 
   vec3 refl = reflect(-V, N);
   vec3 fEnv = fresnelRough(ndv, f0, roughness);
   vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
-  vec3 specEnv = (isDark ? vec3(0.015) : envRadiance(refl, roughness, keyDir, keyCol * 0.45))
-    * fEnv * (1.0 - roughness * 0.55) * mix(0.35, 1.0, shadow);
+  vec3 specEnv = (isDark ? vec3(0.012) : envRadiance(refl, roughness, keyDir, keyCol * 0.45))
+    * fEnv * (1.0 - roughness * 0.55) * mix(0.30, 1.0, shadow);
 
-  float fresRim = pow(1.0 - ndv, 2.7) * smoothstep(-0.20, 0.80, N.y) * (isDark ? 0.12 : 0.42);
+  float fresRim = pow(1.0 - ndv, 2.6) * smoothstep(-0.25, 0.80, N.y) * (isDark ? 0.12 : 0.44);
   vec3 rimLight = rimCol * fresRim * mix(0.30, 1.0, shadow) * cavityAo;
 
-  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 7.5));
-  vec3 lit = (ambient + total) * inkCrevice * undersideFade + specEnv * undersideFade + rimLight * undersideFade;
+  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.8));
+  vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + rimLight * undersideFade;
 
-  float floorEmDamp = (!isHud && vWorldPos.y < 0.04 && N.y > 0.75) ? 0.62 : 1.0;
+  float floorEmDamp = (!isHud && vWorldPos.y < 0.04 && N.y > 0.75) ? 0.82 : 1.0;
   float emBoost = (isHud ? 1.55 : isDark ? 1.15 : 1.42) * floorEmDamp;
   lit += matEmissive * emBoost + vEmissive;
 

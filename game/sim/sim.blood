@@ -1,8 +1,8 @@
 namespace yendor
 
 pub const MAP_W: i32 = 25
-pub const MAP_H: i32 = 9
-pub const MAP_SIZE: u64 = 225
+pub const MAP_H: i32 = 11
+pub const MAP_SIZE: u64 = 275
 
 pub const TILE_VOID: u8 = 0
 pub const TILE_FLOOR: u8 = 1
@@ -95,9 +95,10 @@ pub struct SimState {
     pub msg_len: u32,
     pub msg_buf: [u8; 72],
     pub rooms: [Room; 3],
-    pub tiles: [u8; 225],
-    pub vis: [u8; 225],
-    pub room_of: [i8; 225],
+    pub tiles: [u8; 275],
+    pub vis: [u8; 275],
+    pub room_of: [i8; 275],
+    pub rune_floor: [u8; 275],
     pub monsters: [Monster; 8],
     pub monster_count: u32,
     pub relics: [Relic; 16],
@@ -269,14 +270,14 @@ pub fn SimState.init(mut sim: SimState) {
     sim.depth = 3
     sim.turn = 0
     sim.px = 12
-    sim.py = 5
+    sim.py = 6
     sim.hp = 24
     sim.max_hp = 28
     sim.str_cur = 16
     sim.arm = 5
     sim.gold = 518
     sim.exp_pts = 48
-    sim.hunger = 920
+    sim.hunger = 820
     sim.pack_count = 4
     sim.rng_state = 0x54a7c319
     sim.monster_count = 0
@@ -288,11 +289,12 @@ pub fn SimState.init(mut sim: SimState) {
         sim.tiles[i] = TILE_VOID
         sim.vis[i] = VIS_UNEXPLORED
         sim.room_of[i] = -1
+        sim.rune_floor[i] = 0
     }
 
-    sim.rooms[0] = Room { x0: 2, y0: 2, x1: 6, y1: 6, mood: ROOM_BONE, dark: 0, pad0: 0, pad1: 0 }
-    sim.rooms[1] = Room { x0: 11, y0: 2, x1: 15, y1: 6, mood: ROOM_CRIMSON, dark: 0, pad0: 0, pad1: 0 }
-    sim.rooms[2] = Room { x0: 20, y0: 3, x1: 23, y1: 6, mood: ROOM_DARK, dark: 1, pad0: 0, pad1: 0 }
+    sim.rooms[0] = Room { x0: 2, y0: 1, x1: 6, y1: 5, mood: ROOM_BONE, dark: 0, pad0: 0, pad1: 0 }
+    sim.rooms[1] = Room { x0: 11, y0: 3, x1: 15, y1: 7, mood: ROOM_CRIMSON, dark: 0, pad0: 0, pad1: 0 }
+    sim.rooms[2] = Room { x0: 20, y0: 4, x1: 23, y1: 8, mood: ROOM_DARK, dark: 1, pad0: 0, pad1: 0 }
 
     for r_i in 0u64..MAX_ROOMS {
         let rm = sim.rooms[r_i]
@@ -323,42 +325,51 @@ pub fn SimState.init(mut sim: SimState) {
         }
     }
 
-    sim.tiles[sim_idx(4, 1)] = TILE_DOOR
-    sim.tiles[sim_idx(7, 4)] = TILE_DOOR
-    sim.tiles[sim_idx(10, 4)] = TILE_DOOR
-    sim.tiles[sim_idx(13, 1)] = TILE_DOOR
-    sim.tiles[sim_idx(16, 4)] = TILE_DOOR
-    sim.tiles[sim_idx(19, 4)] = TILE_DOOR
-    sim.tiles[sim_idx(21, 2)] = TILE_DOOR
+    sim.tiles[sim_idx(4, 0)] = TILE_DOOR
+    sim.tiles[sim_idx(7, 3)] = TILE_DOOR
+    sim.tiles[sim_idx(10, 3)] = TILE_DOOR
+    sim.tiles[sim_idx(13, 2)] = TILE_DOOR
+    sim.tiles[sim_idx(16, 5)] = TILE_DOOR
+    sim.tiles[sim_idx(19, 5)] = TILE_DOOR
+    sim.tiles[sim_idx(21, 3)] = TILE_DOOR
 
     for x in 8i32..=9i32 {
-        let idx = sim_idx(x, 4)
+        let idx = sim_idx(x, 3)
         sim.tiles[idx] = TILE_CORRIDOR
         sim.vis[idx] = VIS_EXPLORED
     }
     for x in 17i32..=18i32 {
-        let idx = sim_idx(x, 4)
+        let idx = sim_idx(x, 5)
         sim.tiles[idx] = TILE_CORRIDOR
         sim.vis[idx] = VIS_EXPLORED
     }
 
-    sim.tiles[sim_idx(3, 2)] = TILE_OBELISK
-    sim.tiles[sim_idx(5, 5)] = TILE_OBELISK
-    sim.tiles[sim_idx(13, 4)] = TILE_STAIRS
+    for x in 2i32..=6i32 { sim.rune_floor[sim_idx(x, 3)] = 1 }
+    for y in 1i32..=5i32 { sim.rune_floor[sim_idx(4, y)] = 1 }
 
-    sim.add_monster(14, 2, MON_DRAGON, 26, -0.55)
-    sim.add_monster(14, 5, MON_XEROC, 16, -1.25)
-    sim.add_monster(21, 4, MON_PHANTOM, 18, -0.35)
+    sim.rune_floor[sim_idx(13, 4)] = 1
+    sim.rune_floor[sim_idx(13, 6)] = 1
+    sim.rune_floor[sim_idx(12, 5)] = 1
+    sim.rune_floor[sim_idx(14, 5)] = 1
+    sim.rune_floor[sim_idx(13, 3)] = 1
 
-    sim.add_relic(3, 4, RELIC_GOLD, 0.4)
-    sim.add_relic(2, 5, RELIC_SCROLL, 0.25)
-    sim.add_relic(5, 3, RELIC_RING, -0.5)
+    sim.tiles[sim_idx(3, 1)] = TILE_OBELISK
+    sim.tiles[sim_idx(5, 4)] = TILE_OBELISK
+    sim.tiles[sim_idx(13, 5)] = TILE_STAIRS
 
-    sim.add_relic(11, 5, RELIC_POTION, 0.2)
-    sim.add_relic(11, 6, RELIC_SCROLL, -0.35)
-    sim.add_relic(13, 6, RELIC_GOLD, 0.7)
-    sim.add_relic(14, 6, RELIC_RING, 0.15)
-    sim.add_relic(15, 3, RELIC_POTION, -0.4)
+    sim.add_monster(14, 3, MON_DRAGON, 26, -0.55)
+    sim.add_monster(14, 6, MON_XEROC, 16, -1.25)
+    sim.add_monster(21, 5, MON_PHANTOM, 18, -0.45)
+
+    sim.add_relic(3, 3, RELIC_GOLD, 0.4)
+    sim.add_relic(2, 4, RELIC_SCROLL, 0.25)
+    sim.add_relic(5, 2, RELIC_RING, -0.5)
+
+    sim.add_relic(11, 6, RELIC_POTION, 0.2)
+    sim.add_relic(11, 7, RELIC_SCROLL, -0.35)
+    sim.add_relic(13, 7, RELIC_GOLD, 0.7)
+    sim.add_relic(14, 7, RELIC_RING, 0.15)
+    sim.add_relic(15, 4, RELIC_POTION, -0.4)
 
     sim.update_fov()
     sim.set_msg("A BLOOD-MOON SHAFT ILLUMINATES THE DRAGON'S CHAMBER.")
@@ -522,10 +533,10 @@ pub fn SimState.compute_bfs_path(
     if !sim_tile_walkable(sim.tiles[g_idx]) { return 0 }
 
     let goal_is_mon = sim.monster_at(gx, gy) >= 0
-    let visited = [0u8; 225]
-    let parent = [-1i32; 225]
-    let qx = [0i32; 225]
-    let qy = [0i32; 225]
+    let visited = [0u8; 275]
+    let parent = [-1i32; 275]
+    let qx = [0i32; 275]
+    let qy = [0i32; 275]
     let head: u64 = 0
     let tail: u64 = 0
 

@@ -14,5 +14,6 @@
   {"id": 12, "name": "relics-gold", "path": "models/relics-gold.glb"},
   {"id": 13, "name": "relics-ring", "path": "models/relics-ring.glb"},
   {"id": 14, "name": "hud-console", "path": "models/hud-console.glb"},
-  {"id": 15, "name": "hud-ruby-well", "path": "models/hud-ruby-well.glb"}
+  {"id": 15, "name": "hud-ruby-well", "path": "models/hud-ruby-well.glb"},
+  {"id": 16, "name": "dungeon-floor-plain", "path": "models/dungeon-floor-plain.glb"}
 ]

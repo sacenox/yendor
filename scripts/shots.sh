@@ -46,8 +46,8 @@ sleep 0.9
 tab screenshot "build/gate2-closeup.png" >/dev/null
 echo "gate2-closeup: ok"
 
-tab eval 'window.__yendor.key(114, 0, 1, 0); window.__yendor.key(107, 0, 1, 0); for (let i = 0; i < 8; i++) setTimeout(() => window.__yendor.key(108, 0, 1, 0), 160 * (i + 1)); "dark"' >/dev/null
-sleep 2.2
+tab eval 'window.__yendor.key(114, 0, 1, 0); window.__yendor.key(107, 0, 1, 0); const s=[108,108,108,108,108,108,108,108,106,108]; s.forEach((k,i)=>setTimeout(()=>window.__yendor.key(k,0,1,0),160*(i+1))); "dark"' >/dev/null
+sleep 2.6
 tab screenshot "build/gate2-dark-room.png" >/dev/null
 echo "gate2-dark-room: ok"
 

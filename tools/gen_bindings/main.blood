@@ -131,7 +131,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 12, \"name\": \"relics-gold\", \"path\": \"models/relics-gold.glb\"},\n")
         manifest.push("  {\"id\": 13, \"name\": \"relics-ring\", \"path\": \"models/relics-ring.glb\"},\n")
         manifest.push("  {\"id\": 14, \"name\": \"hud-console\", \"path\": \"models/hud-console.glb\"},\n")
-        manifest.push("  {\"id\": 15, \"name\": \"hud-ruby-well\", \"path\": \"models/hud-ruby-well.glb\"}\n")
+        manifest.push("  {\"id\": 15, \"name\": \"hud-ruby-well\", \"path\": \"models/hud-ruby-well.glb\"},\n")
+        manifest.push("  {\"id\": 16, \"name\": \"dungeon-floor-plain\", \"path\": \"models/dungeon-floor-plain.glb\"}\n")
         manifest.push("]\n")
         std.sys.write_text("web/models/manifest.json", manifest)?
 
@@ -151,7 +152,8 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("pub const ASSET_RELIC_GOLD: u32 = 12\n")
         out.push("pub const ASSET_RELIC_RING: u32 = 13\n")
         out.push("pub const ASSET_HUD_CONSOLE: u32 = 14\n")
-        out.push("pub const ASSET_HUD_RUBY_WELL: u32 = 15\n\n")
+        out.push("pub const ASSET_HUD_RUBY_WELL: u32 = 15\n")
+        out.push("pub const ASSET_DUNGEON_FLOOR_PLAIN: u32 = 16\n\n")
 
         out.push("@derive(Copy)\n")
         out.push("pub struct HudRect {\n")
