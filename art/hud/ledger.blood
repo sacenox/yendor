@@ -1,0 +1,37 @@
+use baku;
+
+pub fn build_hud_ledger(s: baku.Scene, m: HudMats) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let stone_b = buf_new()
+    let well_b = buf_new()
+    let iron_b = buf_new()
+    let brass_b = buf_new()
+
+    let hw: f32 = 2.65
+    let hh: f32 = 0.78
+    let th: f32 = 0.14
+
+    add_chamfer_box(mut stone_b, -hw, hw, -th, 0.0, -hh, hh, 0.055, 0.045)
+    add_bevel_frame(mut iron_b, 0.0, 0.0, hw * 2.04, hh * 2.08, hw * 1.90, hh * 1.80, -0.02, 0.075, 0.005, 0.035)
+    add_top_quad(mut well_b, -hw * 0.94, hw * 0.94, 0.012, -hh * 0.88, hh * 0.88)
+
+    let cxs: [f32; 4] = [-hw + 0.13, hw - 0.13, -hw + 0.13, hw - 0.13]
+    let czs: [f32; 4] = [-hh + 0.13, -hh + 0.13, hh - 0.13, hh - 0.13]
+    for k in 0u64..4u64 {
+        let cx = cxs[k]
+        let cz = czs[k]
+        let sx: f32 = if cx < 0.0 { -1.0 } else { 1.0 }
+        let sz: f32 = if cz < 0.0 { -1.0 } else { 1.0 }
+        add_chamfer_box(mut brass_b, cx - 0.19, cx + 0.19, -0.01, 0.095, cz - 0.15, cz + 0.15, 0.022, 0.02)
+        add_chamfer_box(mut brass_b, cx - 0.15, cx + 0.15, -0.01, 0.095, cz - 0.19, cz + 0.19, 0.022, 0.02)
+        add_rivet(mut brass_b, cx + sx * 0.06, 0.095, cz + sz * 0.06, 0.040, 0.030)
+        add_rivet(mut brass_b, cx - sx * 0.10, 0.095, cz + sz * 0.06, 0.028, 0.022)
+        add_rivet(mut brass_b, cx + sx * 0.06, 0.095, cz - sz * 0.10, 0.028, 0.022)
+    }
+
+    let root = to_obj(s, "HudLedger", stone_b, m.stone_body, 0.0)?
+    let well = to_obj(s, "HudLedgerWell", well_b, m.stone_well, 0.0)?
+    let iron = to_obj(s, "HudLedgerIron", iron_b, m.iron_forged, 35.0)?
+    let brass = to_obj(s, "HudLedgerBrass", brass_b, m.brass_aged, 35.0)?
+    let _ = root.join([well, iron, brass])?
+    root
+}

@@ -19,6 +19,112 @@ pub struct HudMats {
     pub preview_glass: baku.Mat
 }
 
+@overflow(wrap)
+priv fn tex_hash(x: i32, y: i32, seed: i32) -> f32 {
+    let h = x * 374761393 + y * 668265263 + seed * 1442695041
+    let h2 = (h ^ (h >> 13)) * 1274126177
+    let h3 = (h2 ^ (h2 >> 16)) & 65535
+    h3.to_f32() / 65535.0
+}
+
+priv fn tile_noise(u: f32, v: f32, period: i32, seed: i32) -> f32 {
+    let fu = u * period.to_f32()
+    let fv = v * period.to_f32()
+    let x0 = fu.floor().to_i32()
+    let y0 = fv.floor().to_i32()
+    let tx = fu - x0.to_f32()
+    let ty = fv - y0.to_f32()
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sy = ty * ty * (3.0 - 2.0 * ty)
+    let ix0 = ((x0 % period) + period) % period
+    let iy0 = ((y0 % period) + period) % period
+    let ix1 = (ix0 + 1) % period
+    let iy1 = (iy0 + 1) % period
+    let a = tex_hash(ix0, iy0, seed)
+    let b = tex_hash(ix1, iy0, seed)
+    let c = tex_hash(ix0, iy1, seed)
+    let d = tex_hash(ix1, iy1, seed)
+    let ab = a + (b - a) * sx
+    let cd = c + (d - c) * sx
+    ab + (cd - ab) * sy
+}
+
+priv fn tile_fbm(u: f32, v: f32, p0: i32, seed: i32) -> f32 {
+    0.55 * tile_noise(u, v, p0, seed)
+        + 0.30 * tile_noise(u, v, p0 * 2, seed + 17)
+        + 0.15 * tile_noise(u, v, p0 * 4, seed + 37)
+}
+
+priv fn clamp_u8(v: f32) -> u8 {
+    let c = v.max(0.0).min(1.0)
+    (c * 255.0 + 0.5).to_u8()
+}
+
+priv fn build_pbr_tex_pair(
+    s: baku.Scene,
+    name: str,
+    size: u32,
+    r0: f32, g0: f32, b0: f32,
+    contrast: f32,
+    freq: i32,
+    seed: i32,
+    bump_scale: f32,
+) -> (baku.Image, baku.Image) needs { baku.Baku } fails { baku.BaError } {
+    let n = (size * size).to_u64()
+    let heights = Vec.filled<f32>(n, 0.5)
+    let sf = size.to_f32()
+    for y in 0u32..size {
+        let v = y.to_f32() / sf
+        for x in 0u32..size {
+            let u = x.to_f32() / sf
+            let f1 = tile_fbm(u, v, freq, seed)
+            let pit = tile_noise(u, v, freq * 3, seed + 91)
+            let h = f1 * 0.80 + pit * 0.20
+            heights[(y * size + x).to_u64()] = h
+        }
+    }
+
+    let alb: Vec<u8> = Vec.with_capacity(n * 4)
+    let nrm: Vec<u8> = Vec.with_capacity(n * 4)
+    let sz_i = size.to_i32()
+    for y in 0u32..size {
+        let yi = y.to_i32()
+        let ym = (((yi - 1) % sz_i) + sz_i) % sz_i
+        let yp = (yi + 1) % sz_i
+        for x in 0u32..size {
+            let xi = x.to_i32()
+            let xm = (((xi - 1) % sz_i) + sz_i) % sz_i
+            let xp = (xi + 1) % sz_i
+            let h = heights[(y * size + x).to_u64()]
+            let hl = heights[(yi * sz_i + xm).to_u64()]
+            let hr = heights[(yi * sz_i + xp).to_u64()]
+            let hd = heights[(ym * sz_i + xi).to_u64()]
+            let hu = heights[(yp * sz_i + xi).to_u64()]
+
+            let m = 1.0 + (h - 0.5) * contrast
+            alb.push(clamp_u8(r0 * m))
+            alb.push(clamp_u8(g0 * m))
+            alb.push(clamp_u8(b0 * m))
+            alb.push(255u8)
+
+            let dx = (hl - hr) * bump_scale
+            let dy = (hd - hu) * bump_scale
+            let dz: f32 = 1.0
+            let inv = 1.0 / (dx * dx + dy * dy + dz * dz).sqrt()
+            nrm.push(clamp_u8((dx * inv) * 0.5 + 0.5))
+            nrm.push(clamp_u8((dy * inv) * 0.5 + 0.5))
+            nrm.push(clamp_u8((dz * inv) * 0.5 + 0.5))
+            nrm.push(255u8)
+        }
+    }
+
+    let img_a = s.image_from_rgba8("${name}Alb", size, size, alb, baku.ColorSpace { space: "sRGB" })?
+    let img_n = s.image_from_rgba8("${name}Nrm", size, size, nrm, baku.ColorSpace { space: "Non-Color" })?
+    s.image_pack(img_a)?
+    s.image_pack(img_n)?
+    (img_a, img_n)
+}
+
 priv fn make_preview_glass(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
     let g = s.graph("PreviewBlownGlass")?
     let shine = g.principled()?.vec("base_color", [0.95, 0.97, 1.0])?.float("metallic", 0.25)?.float("roughness", 0.04)?
@@ -34,68 +140,87 @@ priv fn make_preview_glass(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails 
 }
 
 pub fn build_hud_mats(s: baku.Scene) -> HudMats needs { baku.Baku } fails { baku.BaError } {
+    let (st_a, st_n) = build_pbr_tex_pair(s, "HudStone", 128u32, 0.24, 0.28, 0.34, 0.42, 8, 11, 2.6)?
+    let (st_trim_a, st_trim_n) = build_pbr_tex_pair(s, "HudStoneTrim", 128u32, 0.31, 0.36, 0.44, 0.36, 8, 23, 2.2)?
+    let (iron_a, iron_n) = build_pbr_tex_pair(s, "HudIron", 128u32, 0.17, 0.20, 0.24, 0.34, 12, 41, 1.8)?
+    let (brass_a, brass_n) = build_pbr_tex_pair(s, "HudBrass", 128u32, 0.72, 0.52, 0.24, 0.26, 10, 59, 1.4)?
+    let (key_a, key_n) = build_pbr_tex_pair(s, "HudBrassKey", 128u32, 0.79, 0.60, 0.31, 0.22, 10, 73, 1.1)?
+    let (ivory_a, ivory_n) = build_pbr_tex_pair(s, "HudIvory", 128u32, 0.84, 0.78, 0.66, 0.14, 10, 89, 0.6)?
+
     let stone_body = s.material("HudStoneBody", baku.Pbr {
-        base_color: baku.srgb(0.20, 0.25, 0.32),
+        base_color: [1.0, 1.0, 1.0],
         metallic: 0.0,
         roughness: 0.82,
-    })?
+    })?.map_image(0, st_a, 1.0)?.map_image(1, st_n, 0.55)?.uv_scale(0.85, 0.85)?
+
     let stone_trim = s.material("HudStoneTrim", baku.Pbr {
-        base_color: baku.srgb(0.27, 0.33, 0.42),
+        base_color: [1.0, 1.0, 1.0],
         metallic: 0.0,
-        roughness: 0.74,
-    })?
+        roughness: 0.76,
+    })?.map_image(0, st_trim_a, 1.0)?.map_image(1, st_trim_n, 0.45)?.uv_scale(0.85, 0.85)?
+
     let stone_well = s.material("HudStoneWell", baku.Pbr {
-        base_color: baku.srgb(0.07, 0.09, 0.13),
+        base_color: baku.srgb(0.06, 0.08, 0.11),
         metallic: 0.0,
-        roughness: 0.92,
+        roughness: 0.94,
     })?
+
     let stone_ankh = s.material("HudStoneAnkh", baku.Pbr {
-        base_color: baku.srgb(0.30, 0.36, 0.45),
-        metallic: 0.08,
-        roughness: 0.62,
-    })?
+        base_color: [1.0, 1.0, 1.0],
+        metallic: 0.06,
+        roughness: 0.68,
+    })?.map_image(0, st_trim_a, 1.0)?.map_image(1, st_trim_n, 0.50)?.uv_scale(1.2, 1.2)?
+
     let iron_forged = s.material("HudIronForged", baku.Pbr {
-        base_color: baku.srgb(0.14, 0.17, 0.21),
-        metallic: 0.82,
-        roughness: 0.42,
-    })?
-    let brass_aged = s.material("HudBrassAged", baku.Pbr {
-        base_color: baku.srgb(0.70, 0.51, 0.23),
-        metallic: 0.86,
-        roughness: 0.31,
-    })?
-    let brass_plate = s.material("HudBrassPlate", baku.Pbr {
-        base_color: baku.srgb(0.50, 0.36, 0.18),
-        metallic: 0.76,
-        roughness: 0.42,
-    })?
-    let brass_key = s.material("HudBrassKey", baku.Pbr {
-        base_color: baku.srgb(0.78, 0.59, 0.31),
+        base_color: [1.0, 1.0, 1.0],
         metallic: 0.84,
-        roughness: 0.27,
-    })?
+        roughness: 0.40,
+    })?.map_image(0, iron_a, 1.0)?.map_image(1, iron_n, 0.42)?.uv_scale(1.2, 1.2)?
+
+    let brass_aged = s.material("HudBrassAged", baku.Pbr {
+        base_color: [1.0, 1.0, 1.0],
+        metallic: 0.88,
+        roughness: 0.28,
+    })?.map_image(0, brass_a, 1.0)?.map_image(1, brass_n, 0.34)?.uv_scale(1.2, 1.2)?
+
+    let brass_plate = s.material("HudBrassPlate", baku.Pbr {
+        base_color: baku.srgb(0.46, 0.33, 0.16),
+        metallic: 0.78,
+        roughness: 0.38,
+    })?.map_image(1, brass_n, 0.30)?.uv_scale(1.4, 1.4)?
+
+    let brass_key = s.material("HudBrassKey", baku.Pbr {
+        base_color: [1.0, 1.0, 1.0],
+        metallic: 0.86,
+        roughness: 0.26,
+    })?.map_image(0, key_a, 1.0)?.map_image(1, key_n, 0.26)?.uv_scale(1.6, 1.6)?
+
     let ivory_drum = s.material("HudIvoryDrum", baku.Pbr {
-        base_color: baku.srgb(0.81, 0.75, 0.63),
+        base_color: [1.0, 1.0, 1.0],
         metallic: 0.0,
-        roughness: 0.64,
-    })?
+        roughness: 0.62,
+    })?.map_image(0, ivory_a, 1.0)?.map_image(1, ivory_n, 0.18)?.uv_scale(1.6, 1.6)?
+
     let lamp_glass = s.material("HudLampGlass", baku.Pbr {
-        base_color: baku.srgb(0.16, 0.12, 0.08),
-        metallic: 0.10,
-        roughness: 0.18,
+        base_color: baku.srgb(0.88, 0.56, 0.18),
+        metallic: 0.04,
+        roughness: 0.20,
+        emission: baku.srgb(0.95, 0.54, 0.12),
+        emission_strength: 0.42,
     })?
+
     let liquid_core = s.material("HudLiquidCore", baku.Pbr {
-        base_color: baku.srgb(0.96, 0.94, 0.92),
+        base_color: baku.srgb(0.98, 0.98, 0.98),
         metallic: 0.0,
-        roughness: 0.16,
-        emission: baku.srgb(0.96, 0.94, 0.92),
-        emission_strength: 0.28,
+        roughness: 0.12,
     })?
+
     let blown_glass = s.material("HudBlownGlass", baku.Pbr {
-        base_color: [0.85, 0.90, 0.95],
-        metallic: 0.12,
-        roughness: 0.08,
-    })?.set_alpha(0.24)?
+        base_color: [0.92, 0.96, 1.0],
+        metallic: 0.08,
+        roughness: 0.04,
+    })?.set_alpha(0.18)?
+
     let preview_hp = s.material("PreviewHpLiquid", baku.Pbr {
         base_color: baku.srgb(0.68, 0.03, 0.04),
         metallic: 0.0,

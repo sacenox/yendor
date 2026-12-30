@@ -197,15 +197,19 @@ pub fn build_hud_console(s: baku.Scene, m: HudMats) -> baku.Obj needs { baku.Bak
 
     let plate_cx: [f32; 4] = [-4.24, -0.54, 0.78, 2.04]
     let plate_w: [f32; 4] = [0.96, 1.48, 0.88, 1.36]
+    let plate_div: [f32; 4] = [-4.12, -0.74, 0.86, 1.90]
     for k in 0u64..4u64 {
         let px = plate_cx[k]
         let pw = plate_w[k]
         add_bevel_frame(mut brass_b, px, PLATE_Z, pw, 0.56, pw - 0.14, 0.42, 0.45, 0.53, PLATE_Y, 0.035)
         add_top_quad(mut ivory_b, px - (pw - 0.14) * 0.5, px + (pw - 0.14) * 0.5, PLATE_Y, PLATE_Z - 0.21, PLATE_Z + 0.21)
+        let dx = plate_div[k]
+        add_box(mut iron_b, dx - 0.012, dx + 0.012, PLATE_Y, PLATE_Y + 0.010, PLATE_Z - 0.20, PLATE_Z + 0.20)
     }
 
     add_bevel_frame(mut brass_b, -2.52, PLATE_Z, 2.20, 0.56, 2.06, 0.42, 0.45, 0.53, PLATE_Y, 0.035)
     add_top_quad(mut ivory_b, -3.55, -2.01, PLATE_Y, PLATE_Z - 0.21, PLATE_Z + 0.21)
+    add_box(mut iron_b, -2.86, -2.835, PLATE_Y, PLATE_Y + 0.010, PLATE_Z - 0.20, PLATE_Z + 0.20)
     let dish_rim: [[f32; 2]; 4] = [
         [0.24, 0.46],
         [0.22, 0.52],

@@ -55,12 +55,12 @@ pub fn build_dragon(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
     add_z_tube(mut p_red, body_rings, 12u32, true, true)
 
     let belly_specs: [[f32; 5]; 6] = [
-        [0.30, -0.175, 0.145, 0.068, 0.055]
-        [0.41, -0.195, 0.158, 0.068, 0.058]
-        [0.52, -0.192, 0.152, 0.064, 0.056]
-        [0.63, -0.178, 0.136, 0.058, 0.052]
-        [0.74, -0.168, 0.108, 0.052, 0.048]
-        [0.84, -0.198, 0.082, 0.046, 0.044]
+        [0.31, -0.186, 0.138, 0.048, 0.054]
+        [0.41, -0.206, 0.148, 0.048, 0.056]
+        [0.52, -0.204, 0.142, 0.046, 0.054]
+        [0.63, -0.188, 0.128, 0.042, 0.050]
+        [0.74, -0.176, 0.104, 0.038, 0.046]
+        [0.84, -0.204, 0.080, 0.034, 0.042]
     ]
     for i in 0u64..6u64 {
         let bs = belly_specs[i]
@@ -71,7 +71,7 @@ pub fn build_dragon(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
         } else {
             w_neck
         }
-        add_superbox(mut p_belly, v3(0.0, bs[1u64], bs[0u64]), v3(bs[2u64], bs[3u64], bs[4u64]), q4_euler(-0.18, 0.0, 0.0), 0.68, 0.65, 8u32, 3u32, bw)
+        add_ellipsoid(mut p_belly, v3(0.0, bs[1u64], bs[0u64]), v3(bs[2u64], bs[3u64], bs[4u64]), q4_euler(-0.18, 0.0, 0.0), 8u32, 4u32, bw)
     }
 
     for si in 0u32..2u32 {
@@ -132,6 +132,7 @@ pub fn build_dragon(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
         add_superbox(mut p_red, v3(sx * 0.078, -0.285, 1.112), v3(0.056, 0.065, 0.030), q4_euler(0.22, -sx * 0.25, -sx * 0.20), 0.55, 0.55, 6u32, 3u32, w_head)
         add_ellipsoid(mut p_eye, v3(sx * 0.092, -0.292, 1.062), v3(0.034, 0.032, 0.030), q4_euler(0.0, 0.0, -sx * 0.38), 6u32, 4u32, w_head)
         add_ellipsoid(mut p_mouth, v3(sx * 0.108, -0.314, 1.062), v3(0.010, 0.014, 0.022), q4_euler(0.0, 0.0, -sx * 0.38), 5u32, 3u32, w_head)
+        add_ellipsoid(mut p_ivory, v3(sx * 0.112 - 0.005, -0.323, 1.070), v3(0.006, 0.005, 0.006), Q4_ID, 4u32, 3u32, w_head)
 
         add_ellipsoid(mut p_dark, v3(sx * 0.052, -0.458, 1.015), v3(0.016, 0.012, 0.014), Q4_ID, 4u32, 3u32, w_head)
 
@@ -191,13 +192,13 @@ pub fn build_dragon(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
         add_wing_sheet(mut p_memb, top_edge, bot_edge, 0.010, sx, D_TORSO, wb)
     }
 
-    let m_red = pbr_srgb(s, "${prefix}Crimson", 0.78, 0.14, 0.12, 0.0, 0.48)?
-    let m_dark = pbr_srgb(s, "${prefix}DarkRed", 0.52, 0.08, 0.08, 0.0, 0.54)?
-    let m_belly = pbr_srgb(s, "${prefix}BellyGold", 0.94, 0.78, 0.42, 0.0, 0.56)?
-    let m_memb = pbr_srgb(s, "${prefix}WingAmber", 0.90, 0.44, 0.15, 0.0, 0.62)?
-    let m_ivory = pbr_srgb(s, "${prefix}Ivory", 0.95, 0.90, 0.76, 0.0, 0.36)?
-    let m_eye = pbr_emit(s, "${prefix}EyeGold", 1.0, 0.80, 0.14, 0.45, 0.18)?
-    let m_mouth = pbr_srgb(s, "${prefix}MouthDark", 0.14, 0.04, 0.06, 0.0, 0.28)?
+    let m_red = pbr_scales(s, "${prefix}Crimson", 0.82, 0.15, 0.12)?
+    let m_dark = pbr_srgb(s, "${prefix}DarkRed", 0.50, 0.08, 0.08, 0.0, 0.52)?
+    let m_belly = pbr_textured(s, "${prefix}BellyGold", 0.95, 0.80, 0.44, 0.0, 0.54, 0.14, 10, 10, 67, 0.7, 2.5)?
+    let m_memb = pbr_textured(s, "${prefix}WingAmber", 0.88, 0.36, 0.14, 0.0, 0.60, 0.18, 8, 8, 79, 0.8, 2.5)?
+    let m_ivory = pbr_srgb(s, "${prefix}Ivory", 0.96, 0.91, 0.78, 0.0, 0.34)?
+    let m_eye = pbr_emit(s, "${prefix}EyeGold", 1.0, 0.82, 0.16, 0.52, 0.16)?
+    let m_mouth = pbr_srgb(s, "${prefix}MouthDark", 0.12, 0.04, 0.05, 0.0, 0.24)?
 
     let names: Vec<str> = []
     let n0 = "${prefix}Scales"

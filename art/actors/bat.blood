@@ -56,7 +56,8 @@ pub fn build_bat(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.Obj,
     for si in 0u32..2u32 {
         let sx: f32 = if si == 0u32 { -1.0 } else { 1.0 }
         add_ellipsoid(mut p_eye, v3(sx * 0.054, -0.148, 0.742), v3(0.037, 0.024, 0.037), q4_euler(0.0, 0.0, -sx * 0.25), 10u32, 6u32, w_head)
-        add_ellipsoid(mut p_pupil, v3(sx * 0.052, -0.168, 0.742), v3(0.016, 0.012, 0.020), q4_euler(0.0, 0.0, -sx * 0.25), 6u32, 4u32, w_head)
+        add_ellipsoid(mut p_pupil, v3(sx * 0.052, -0.168, 0.742), v3(0.017, 0.012, 0.021), q4_euler(0.0, 0.0, -sx * 0.25), 6u32, 4u32, w_head)
+        add_ellipsoid(mut p_fang, v3(sx * 0.052 - 0.006, -0.178, 0.750), v3(0.006, 0.004, 0.006), Q4_ID, 4u32, 3u32, w_head)
 
         add_cone(mut p_fur, v3(sx * 0.076, -0.034, 0.782), v3(sx * 0.148, -0.048, 0.920), 0.058, 0.034, 6u32, w_ears)
         add_cone(mut p_memb, v3(sx * 0.078, -0.056, 0.788), v3(sx * 0.136, -0.072, 0.892), 0.038, 0.018, 5u32, w_ears)
@@ -107,13 +108,13 @@ pub fn build_bat(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.Obj,
         add_wing_sheet(mut p_memb, top_edge, bot_edge, 0.008, sx, B_BODY, wb)
     }
 
-    let m_fur = pbr_srgb(s, "${prefix}Fur", 0.35, 0.21, 0.50, 0.0, 0.78)?
-    let m_belly = pbr_srgb(s, "${prefix}Belly", 0.22, 0.12, 0.34, 0.0, 0.84)?
-    let m_dark = pbr_srgb(s, "${prefix}Dark", 0.18, 0.10, 0.28, 0.0, 0.66)?
-    let m_memb = pbr_srgb(s, "${prefix}Membrane", 0.66, 0.35, 0.68, 0.0, 0.68)?
-    let m_eye = pbr_emit(s, "${prefix}EyeGlow", 1.0, 0.86, 0.16, 0.45, 0.20)?
-    let m_pupil = pbr_srgb(s, "${prefix}Pupil", 0.08, 0.04, 0.10, 0.0, 0.15)?
-    let m_fang = pbr_srgb(s, "${prefix}Fang", 0.96, 0.95, 0.90, 0.0, 0.30)?
+    let m_fur = pbr_textured(s, "${prefix}Fur", 0.37, 0.22, 0.52, 0.0, 0.76, 0.22, 12, 12, 53, 1.1, 3.0)?
+    let m_belly = pbr_srgb(s, "${prefix}Belly", 0.24, 0.13, 0.36, 0.0, 0.82)?
+    let m_dark = pbr_srgb(s, "${prefix}Dark", 0.18, 0.10, 0.28, 0.0, 0.64)?
+    let m_memb = pbr_srgb(s, "${prefix}Membrane", 0.68, 0.36, 0.70, 0.0, 0.64)?
+    let m_eye = pbr_emit(s, "${prefix}EyeGlow", 1.0, 0.88, 0.18, 0.52, 0.18)?
+    let m_pupil = pbr_srgb(s, "${prefix}Pupil", 0.07, 0.03, 0.09, 0.0, 0.14)?
+    let m_fang = pbr_srgb(s, "${prefix}Fang", 0.98, 0.97, 0.94, 0.0, 0.24)?
 
     let names: Vec<str> = []
     let n0 = "${prefix}Fur"

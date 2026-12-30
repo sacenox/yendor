@@ -350,5 +350,6 @@ pub fn finish_part(s: baku.Scene, name: str, m: Mesh, mat: baku.Mat, crease: f32
     } else {
         let _ = o.smooth(crease)?
     }
+    let _ = o.uv_unwrap("UVMap", "box", 0.0)?
     o.mat(mat)?
 }

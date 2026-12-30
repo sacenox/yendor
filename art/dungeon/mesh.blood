@@ -449,6 +449,6 @@ pub fn join_parts(parts: Vec<baku.Obj>) -> baku.Obj needs { baku.Baku } fails { 
         }
         let _ = first.join(rest)?
     }
-    let _ = first.uv_smart_project(66.0, 0.02)?
+    let _ = first.uv_unwrap("UVMap", "box", 0.0)?
     first
 }

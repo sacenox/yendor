@@ -19,12 +19,16 @@ priv fn export_opts(names: Vec<str>) -> baku.ExportOptions {
 priv fn run_export(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
     let m = build_hud_mats(s)?
     let _ = build_hud_console(s, m)?
-    let _ = build_hud_globe(s, m, "00_GlobeLiquid", "01_GlobeGlass")?
+    let g = build_hud_globe(s, m, "HudGlobe", "HudMeniscus", "HudGlobeGlass")?
+    let _ = g.liquid.join([g.glass])?
     let _ = build_hud_key(s, m, "HudKey")?
+    let _ = build_hud_ledger(s, m)?
 
     s.export_asset_ex("web/models/hud-console.glb", export_opts(["HudConsole"]))?
-    s.export_asset_ex("web/models/hud-globe.glb", export_opts(["00_GlobeLiquid", "01_GlobeGlass"]))?
+    s.export_asset_ex("web/models/hud-globe.glb", export_opts(["HudGlobe"]))?
+    s.export_asset_ex("web/models/hud-meniscus.glb", export_opts(["HudMeniscus"]))?
     s.export_asset_ex("web/models/hud-key.glb", export_opts(["HudKey"]))?
+    s.export_asset_ex("web/models/hud-ledger.glb", export_opts(["HudLedger"]))?
 }
 
 priv fn run_preview(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
@@ -36,12 +40,14 @@ priv fn run_preview(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
 
     let _ = build_hud_console(s, m)?
 
-    let hp_g = build_hud_globe(s, m, "HpLiquid", "HpGlass")?
+    let hp_g = build_hud_globe(s, m, "HpLiquid", "HpMeniscus", "HpGlass")?
     let _ = hp_g.liquid.mat(m.preview_hp)?.scale(1.0, 1.0, 0.44)?.at(GLOBE_L_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.38)?
+    let _ = hp_g.meniscus.mat(m.preview_hp)?.scale(0.75, 0.75, 1.0)?.at(GLOBE_L_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.16)?
     let _ = hp_g.glass.mat(m.preview_glass)?.at(GLOBE_L_X, -GLOBE_Z, GLOBE_CENTER_Y)?
 
-    let food_g = build_hud_globe(s, m, "FoodLiquid", "FoodGlass")?
+    let food_g = build_hud_globe(s, m, "FoodLiquid", "FoodMeniscus", "FoodGlass")?
     let _ = food_g.liquid.mat(m.preview_food)?.scale(1.0, 1.0, 0.38)?.at(GLOBE_R_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.43)?
+    let _ = food_g.meniscus.mat(m.preview_food)?.scale(0.72, 0.72, 1.0)?.at(GLOBE_R_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.22)?
     let _ = food_g.glass.mat(m.preview_glass)?.at(GLOBE_R_X, -GLOBE_Z, GLOBE_CENTER_Y)?
 
     for k in 0u64..3u64 {

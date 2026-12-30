@@ -499,7 +499,7 @@ pub fn finish_part(
     offset: V3,
 ) -> baku.Obj needs { baku.Baku, baku.BakuExt } fails { baku.BaError } {
     let n_verts = part.weights.len()
-    let obj = s.mesh(name, part.xyz, part.tris)?.recalc_normals(false)?.smooth(smooth_deg)?.mat(mat)?
+    let obj = s.mesh(name, part.xyz, part.tris)?.recalc_normals(false)?.smooth(smooth_deg)?.uv_unwrap("UVMap", "box", 0.0)?.mat(mat)?
     let _ = obj.parent(arm)?
     let _ = obj.add_modifier("Armature", baku.ModifierSpec { kind: baku.ModifierKind.Armature, target: .Some { value: arm } })?
     let n_bones = bone_names.len
@@ -529,6 +529,236 @@ pub fn finish_part(
     }
     let _ = offset
     obj
+}
+
+@overflow(wrap)
+priv fn atex_hash(x: i32, y: i32, seed: i32) -> f32 {
+    let h = x * 374761393 + y * 668265263 + seed * 1442695041
+    let h2 = (h ^ (h >> 13)) * 1274126177
+    let h3 = (h2 ^ (h2 >> 16)) & 65535
+    h3.to_f32() / 65535.0
+}
+
+priv fn atex_noise(u: f32, v: f32, px: i32, py: i32, seed: i32) -> f32 {
+    let fu = u * px.to_f32()
+    let fv = v * py.to_f32()
+    let x0 = fu.floor().to_i32()
+    let y0 = fv.floor().to_i32()
+    let tx = fu - x0.to_f32()
+    let ty = fv - y0.to_f32()
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sy = ty * ty * (3.0 - 2.0 * ty)
+    let ix0 = ((x0 % px) + px) % px
+    let iy0 = ((y0 % py) + py) % py
+    let ix1 = (ix0 + 1) % px
+    let iy1 = (iy0 + 1) % py
+    let a = atex_hash(ix0, iy0, seed)
+    let b = atex_hash(ix1, iy0, seed)
+    let c = atex_hash(ix0, iy1, seed)
+    let d = atex_hash(ix1, iy1, seed)
+    let ab = a + (b - a) * sx
+    let cd = c + (d - c) * sx
+    ab + (cd - ab) * sy
+}
+
+priv fn aclamp_u8(v: f32) -> u8 {
+    let c = v.max(0.0).min(1.0)
+    (c * 255.0 + 0.5).to_u8()
+}
+
+pub fn pbr_chainmail(s: baku.Scene, name: str) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let size: u32 = 96
+    let sf = size.to_f32()
+    let n = (size * size).to_u64()
+    let heights = Vec.filled<f32>(n, 0.0)
+    let rx: f32 = 9.0
+    let ry: f32 = 12.0
+    for y in 0u32..size {
+        let v = y.to_f32() / sf
+        for x in 0u32..size {
+            let u = x.to_f32() / sf
+            let best: f32 = 0.0
+            for pass in 0u32..2u32 {
+                let ox: f32 = if pass == 1u32 { 0.5 } else { 0.0 }
+                let oy: f32 = if pass == 1u32 { 0.5 } else { 0.0 }
+                let gx = u * rx + ox
+                let gy = v * ry + oy
+                let fx = gx - gx.floor() - 0.5
+                let fy = gy - gy.floor() - 0.5
+                let d = (fx * fx + fy * fy * 1.15).sqrt()
+                let rd = (d - 0.34).abs()
+                if rd < 0.14 {
+                    let t = 1.0 - rd / 0.14
+                    let h = (t * (2.0 - t)).sqrt()
+                    if h > best { best = h }
+                }
+            }
+            heights[(y * size + x).to_u64()] = best
+        }
+    }
+    let alb: Vec<u8> = Vec.with_capacity(n * 4)
+    let nrm: Vec<u8> = Vec.with_capacity(n * 4)
+    let sz_i = size.to_i32()
+    for y in 0u32..size {
+        let yi = y.to_i32()
+        let ym = (((yi - 1) % sz_i) + sz_i) % sz_i
+        let yp = (yi + 1) % sz_i
+        for x in 0u32..size {
+            let xi = x.to_i32()
+            let xm = (((xi - 1) % sz_i) + sz_i) % sz_i
+            let xp = (xi + 1) % sz_i
+            let h = heights[(y * size + x).to_u64()]
+            let hl = heights[(yi * sz_i + xm).to_u64()]
+            let hr = heights[(yi * sz_i + xp).to_u64()]
+            let hd = heights[(ym * sz_i + xi).to_u64()]
+            let hu = heights[(yp * sz_i + xi).to_u64()]
+            let lum = 0.16 + 0.64 * h
+            alb.push(aclamp_u8(lum * 0.94))
+            alb.push(aclamp_u8(lum * 0.98))
+            alb.push(aclamp_u8(lum * 1.06))
+            alb.push(255u8)
+            let dx = (hl - hr) * 3.4
+            let dy = (hd - hu) * 3.4
+            let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt()
+            nrm.push(aclamp_u8((dx * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8((dy * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8(inv * 0.5 + 0.5))
+            nrm.push(255u8)
+        }
+    }
+    let img_a = s.image_from_rgba8("${name}Alb", size, size, alb, baku.ColorSpace { space: "sRGB" })?
+    let img_n = s.image_from_rgba8("${name}Nrm", size, size, nrm, baku.ColorSpace { space: "Non-Color" })?
+    s.image_pack(img_a)?
+    s.image_pack(img_n)?
+    s.material(name, baku.Pbr { base_color: [1.0, 1.0, 1.0], metallic: 0.78, roughness: 0.38 })?
+        .map_image(0, img_a, 1.0)?
+        .map_image(1, img_n, 0.80)?
+        .uv_scale(3.6, 3.6)?
+}
+
+pub fn pbr_scales(s: baku.Scene, name: str, r0: f32, g0: f32, b0: f32) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let size: u32 = 96
+    let sf = size.to_f32()
+    let n = (size * size).to_u64()
+    let heights = Vec.filled<f32>(n, 0.5)
+    let sx: f32 = 8.0
+    let sy: f32 = 10.0
+    for y in 0u32..size {
+        let v = y.to_f32() / sf
+        for x in 0u32..size {
+            let u = x.to_f32() / sf
+            let row = (v * sy).floor()
+            let gx = u * sx + (if (row.to_i32() & 1) != 0 { 0.5 } else { 0.0 })
+            let gy = v * sy
+            let fx = gx - gx.floor() - 0.5
+            let fy = gy - gy.floor()
+            let d = (fx * fx * 1.4 + (fy - 0.15) * (fy - 0.15)).sqrt()
+            let scale_h = (1.0 - (d / 0.62).min(1.0)) * 0.75 + fy * 0.25
+            let m = atex_noise(u, v, 12, 12, 71)
+            heights[(y * size + x).to_u64()] = (scale_h * 0.82 + m * 0.18).max(0.0).min(1.0)
+        }
+    }
+    let alb: Vec<u8> = Vec.with_capacity(n * 4)
+    let nrm: Vec<u8> = Vec.with_capacity(n * 4)
+    let sz_i = size.to_i32()
+    for y in 0u32..size {
+        let yi = y.to_i32()
+        let ym = (((yi - 1) % sz_i) + sz_i) % sz_i
+        let yp = (yi + 1) % sz_i
+        for x in 0u32..size {
+            let xi = x.to_i32()
+            let xm = (((xi - 1) % sz_i) + sz_i) % sz_i
+            let xp = (xi + 1) % sz_i
+            let h = heights[(y * size + x).to_u64()]
+            let hl = heights[(yi * sz_i + xm).to_u64()]
+            let hr = heights[(yi * sz_i + xp).to_u64()]
+            let hd = heights[(ym * sz_i + xi).to_u64()]
+            let hu = heights[(yp * sz_i + xi).to_u64()]
+            let shade = 0.72 + 0.42 * h
+            alb.push(aclamp_u8(r0 * shade))
+            alb.push(aclamp_u8(g0 * shade))
+            alb.push(aclamp_u8(b0 * shade))
+            alb.push(255u8)
+            let dx = (hl - hr) * 2.6
+            let dy = (hd - hu) * 2.6
+            let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt()
+            nrm.push(aclamp_u8((dx * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8((dy * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8(inv * 0.5 + 0.5))
+            nrm.push(255u8)
+        }
+    }
+    let img_a = s.image_from_rgba8("${name}Alb", size, size, alb, baku.ColorSpace { space: "sRGB" })?
+    let img_n = s.image_from_rgba8("${name}Nrm", size, size, nrm, baku.ColorSpace { space: "Non-Color" })?
+    s.image_pack(img_a)?
+    s.image_pack(img_n)?
+    s.material(name, baku.Pbr { base_color: [1.0, 1.0, 1.0], metallic: 0.04, roughness: 0.44 })?
+        .map_image(0, img_a, 1.0)?
+        .map_image(1, img_n, 0.58)?
+        .uv_scale(2.8, 2.8)?
+}
+
+pub fn pbr_textured(
+    s: baku.Scene,
+    name: str,
+    r0: f32, g0: f32, b0: f32,
+    metallic: f32, roughness: f32,
+    contrast: f32,
+    px: i32, py: i32,
+    seed: i32,
+    bump: f32,
+    uv_s: f32,
+) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let size: u32 = 64
+    let sf = size.to_f32()
+    let n = (size * size).to_u64()
+    let heights = Vec.filled<f32>(n, 0.5)
+    for y in 0u32..size {
+        let v = y.to_f32() / sf
+        for x in 0u32..size {
+            let u = x.to_f32() / sf
+            let h = 0.65 * atex_noise(u, v, px, py, seed) + 0.35 * atex_noise(u, v, px * 2, py * 2, seed + 17)
+            heights[(y * size + x).to_u64()] = h
+        }
+    }
+    let alb: Vec<u8> = Vec.with_capacity(n * 4)
+    let nrm: Vec<u8> = Vec.with_capacity(n * 4)
+    let sz_i = size.to_i32()
+    for y in 0u32..size {
+        let yi = y.to_i32()
+        let ym = (((yi - 1) % sz_i) + sz_i) % sz_i
+        let yp = (yi + 1) % sz_i
+        for x in 0u32..size {
+            let xi = x.to_i32()
+            let xm = (((xi - 1) % sz_i) + sz_i) % sz_i
+            let xp = (xi + 1) % sz_i
+            let h = heights[(y * size + x).to_u64()]
+            let hl = heights[(yi * sz_i + xm).to_u64()]
+            let hr = heights[(yi * sz_i + xp).to_u64()]
+            let hd = heights[(ym * sz_i + xi).to_u64()]
+            let hu = heights[(yp * sz_i + xi).to_u64()]
+            let m = 1.0 + (h - 0.5) * contrast
+            alb.push(aclamp_u8(r0 * m))
+            alb.push(aclamp_u8(g0 * m))
+            alb.push(aclamp_u8(b0 * m))
+            alb.push(255u8)
+            let dx = (hl - hr) * bump
+            let dy = (hd - hu) * bump
+            let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt()
+            nrm.push(aclamp_u8((dx * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8((dy * inv) * 0.5 + 0.5))
+            nrm.push(aclamp_u8(inv * 0.5 + 0.5))
+            nrm.push(255u8)
+        }
+    }
+    let img_a = s.image_from_rgba8("${name}Alb", size, size, alb, baku.ColorSpace { space: "sRGB" })?
+    let img_n = s.image_from_rgba8("${name}Nrm", size, size, nrm, baku.ColorSpace { space: "Non-Color" })?
+    s.image_pack(img_a)?
+    s.image_pack(img_n)?
+    s.material(name, baku.Pbr { base_color: [1.0, 1.0, 1.0], metallic, roughness })?
+        .map_image(0, img_a, 1.0)?
+        .map_image(1, img_n, 0.36)?
+        .uv_scale(uv_s, uv_s)?
 }
 
 pub fn pbr_srgb(s: baku.Scene, name: str, r: f32, g: f32, b: f32, metallic: f32, roughness: f32) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {

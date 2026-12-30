@@ -172,14 +172,14 @@ pub fn build_hobgoblin(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (bak
         add_cone(mut p_tusk, v3(sx * 0.052, -0.208, 0.790), v3(sx * 0.066, -0.236, 0.846), 0.017, 0.015, 4u32, w_head)
     }
 
-    let m_skin = pbr_srgb(s, "${prefix}Skin", 0.78, 0.34, 0.18, 0.0, 0.68)?
-    let m_vest = pbr_srgb(s, "${prefix}Vest", 0.44, 0.27, 0.14, 0.0, 0.78)?
-    let m_ldark = pbr_srgb(s, "${prefix}LeatherDark", 0.24, 0.14, 0.08, 0.0, 0.68)?
-    let m_iron = pbr_srgb(s, "${prefix}Iron", 0.44, 0.47, 0.52, 0.78, 0.38)?
-    let m_wood = pbr_srgb(s, "${prefix}Wood", 0.38, 0.22, 0.11, 0.0, 0.76)?
-    let m_eye = pbr_emit(s, "${prefix}EyeGlow", 0.98, 0.82, 0.14, 0.38, 0.22)?
-    let m_dark = pbr_srgb(s, "${prefix}Dark", 0.09, 0.04, 0.04, 0.0, 0.25)?
-    let m_tusk = pbr_srgb(s, "${prefix}Tusk", 0.94, 0.90, 0.78, 0.0, 0.38)?
+    let m_skin = pbr_textured(s, "${prefix}Skin", 0.80, 0.35, 0.18, 0.0, 0.64, 0.20, 10, 10, 17, 1.0, 2.5)?
+    let m_vest = pbr_textured(s, "${prefix}Vest", 0.46, 0.28, 0.14, 0.0, 0.74, 0.28, 12, 12, 29, 1.5, 3.0)?
+    let m_ldark = pbr_srgb(s, "${prefix}LeatherDark", 0.24, 0.14, 0.08, 0.0, 0.64)?
+    let m_iron = pbr_srgb(s, "${prefix}Iron", 0.48, 0.51, 0.56, 0.82, 0.34)?
+    let m_wood = pbr_textured(s, "${prefix}Wood", 0.40, 0.23, 0.11, 0.0, 0.74, 0.34, 4, 14, 41, 1.6, 3.2)?
+    let m_eye = pbr_emit(s, "${prefix}EyeGlow", 1.0, 0.84, 0.16, 0.45, 0.20)?
+    let m_dark = pbr_srgb(s, "${prefix}Dark", 0.09, 0.04, 0.04, 0.0, 0.22)?
+    let m_tusk = pbr_srgb(s, "${prefix}Tusk", 0.95, 0.91, 0.79, 0.0, 0.34)?
 
     let names: Vec<str> = []
     let n0 = "${prefix}Skin"

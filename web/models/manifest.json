@@ -20,5 +20,7 @@
   { "id": 18, "path": "models/item-amulet.glb" },
   { "id": 19, "path": "models/hud-console.glb" },
   { "id": 20, "path": "models/hud-globe.glb" },
-  { "id": 21, "path": "models/hud-key.glb" }
+  { "id": 21, "path": "models/hud-key.glb" },
+  { "id": 22, "path": "models/hud-ledger.glb" },
+  { "id": 23, "path": "models/hud-meniscus.glb" }
 ]

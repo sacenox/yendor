@@ -362,6 +362,7 @@ pub fn to_obj(s: baku.Scene, name: str, b: MeshBuf, mat: baku.Mat, smooth_deg: f
     } else {
         let _ = o.flat()?
     }
+    let _ = o.uv_unwrap("UVMap", "box", 0.0)?
     let _ = o.mat(mat)?
     o
 }

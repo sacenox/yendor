@@ -170,9 +170,10 @@ pub fn build_rodney(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
 
     for si in 0u32..2u32 {
         let sx: f32 = if si == 0u32 { -1.0 } else { 1.0 }
-        add_ellipsoid(mut p_ewhite, v3(sx * 0.056, -0.128, 0.712), v3(0.032, 0.020, 0.034), q4_euler(0.0, 0.0, -sx * 0.25), 8u32, 5u32, w_head)
-        add_ellipsoid(mut p_edark, v3(sx * 0.055, -0.143, 0.712), v3(0.021, 0.012, 0.024), q4_euler(0.0, 0.0, -sx * 0.25), 6u32, 4u32, w_head)
-        add_superbox(mut p_hair, v3(sx * 0.058, -0.132, 0.758), v3(0.034, 0.014, 0.011), q4_euler(0.0, -sx * 0.08, -sx * 0.24), 0.5, 0.5, 6u32, 3u32, w_head)
+        add_ellipsoid(mut p_ewhite, v3(sx * 0.056, -0.128, 0.712), v3(0.034, 0.022, 0.036), q4_euler(0.0, 0.0, -sx * 0.24), 8u32, 5u32, w_head)
+        add_ellipsoid(mut p_edark, v3(sx * 0.055, -0.144, 0.712), v3(0.023, 0.013, 0.026), q4_euler(0.0, 0.0, -sx * 0.24), 6u32, 4u32, w_head)
+        add_ellipsoid(mut p_ewhite, v3(sx * 0.055 - 0.008, -0.155, 0.722), v3(0.008, 0.005, 0.008), Q4_ID, 4u32, 2u32, w_head)
+        add_superbox(mut p_hair, v3(sx * 0.058, -0.132, 0.760), v3(0.036, 0.015, 0.012), q4_euler(0.0, -sx * 0.08, -sx * 0.24), 0.5, 0.5, 6u32, 3u32, w_head)
     }
     let smile_rings: [Ring; 3] = [
         Ring { c: v3(-0.026, -0.136, 0.642), rx: 0.005, ry: 0.005, w: w_head }
@@ -181,29 +182,32 @@ pub fn build_rodney(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.O
     ]
     add_loft(mut p_hair, smile_rings, 4u32, true, true)
 
-    add_ellipsoid(mut p_hair, v3(0.0, 0.014, 0.736), v3(0.156, 0.148, 0.122), Q4_ID, 12u32, 6u32, w_head)
-    add_ellipsoid(mut p_hair, v3(0.0, 0.048, 0.695), v3(0.150, 0.125, 0.095), Q4_ID, 8u32, 5u32, w_head)
-    add_cone(mut p_hair, v3(-0.045, -0.052, 0.806), v3(-0.098, -0.138, 0.768), 0.046, 0.030, 5u32, w_head)
-    add_cone(mut p_hair, v3(0.005, -0.056, 0.816), v3(-0.012, -0.152, 0.768), 0.048, 0.030, 5u32, w_head)
-    add_cone(mut p_hair, v3(0.055, -0.050, 0.806), v3(0.098, -0.136, 0.768), 0.046, 0.030, 5u32, w_head)
-    add_cone(mut p_hair, v3(-0.055, 0.005, 0.815), v3(-0.145, -0.030, 0.862), 0.048, 0.036, 5u32, w_head)
-    add_cone(mut p_hair, v3(0.050, 0.010, 0.815), v3(0.148, -0.020, 0.858), 0.048, 0.034, 5u32, w_head)
-    add_cone(mut p_hair, v3(-0.015, 0.020, 0.820), v3(-0.045, 0.032, 0.890), 0.050, 0.040, 5u32, w_head)
-    add_cone(mut p_hair, v3(0.030, 0.035, 0.818), v3(0.070, 0.082, 0.884), 0.046, 0.036, 5u32, w_head)
-    add_cone(mut p_hair, v3(-0.125, 0.005, 0.735), v3(-0.168, -0.045, 0.695), 0.034, 0.028, 5u32, w_head)
-    add_cone(mut p_hair, v3(0.125, 0.005, 0.735), v3(0.168, -0.045, 0.695), 0.034, 0.028, 5u32, w_head)
+    add_ellipsoid(mut p_hair, v3(0.0, 0.018, 0.742), v3(0.164, 0.154, 0.128), Q4_ID, 12u32, 6u32, w_head)
+    add_ellipsoid(mut p_hair, v3(0.0, 0.052, 0.695), v3(0.156, 0.130, 0.100), Q4_ID, 8u32, 5u32, w_head)
+    add_ellipsoid(mut p_hair, v3(-0.082, -0.055, 0.798), v3(0.078, 0.068, 0.054), q4_euler(0.22, -0.25, 0.15), 6u32, 4u32, w_head)
+    add_ellipsoid(mut p_hair, v3(0.078, -0.055, 0.798), v3(0.078, 0.068, 0.054), q4_euler(0.22, 0.25, -0.15), 6u32, 4u32, w_head)
+    add_ellipsoid(mut p_hair, v3(0.0, -0.068, 0.808), v3(0.086, 0.070, 0.052), q4_euler(0.28, 0.0, 0.0), 6u32, 4u32, w_head)
+    add_cone(mut p_hair, v3(-0.055, -0.065, 0.812), v3(-0.118, -0.132, 0.762), 0.056, 0.036, 5u32, w_head)
+    add_cone(mut p_hair, v3(-0.005, -0.072, 0.822), v3(-0.025, -0.150, 0.768), 0.060, 0.038, 5u32, w_head)
+    add_cone(mut p_hair, v3(0.052, -0.065, 0.812), v3(0.112, -0.130, 0.762), 0.056, 0.036, 5u32, w_head)
+    add_cone(mut p_hair, v3(-0.062, 0.005, 0.822), v3(-0.152, -0.020, 0.868), 0.058, 0.042, 5u32, w_head)
+    add_cone(mut p_hair, v3(0.055, 0.010, 0.822), v3(0.155, -0.015, 0.864), 0.056, 0.040, 5u32, w_head)
+    add_cone(mut p_hair, v3(-0.010, 0.022, 0.828), v3(-0.038, 0.035, 0.898), 0.060, 0.046, 5u32, w_head)
+    add_cone(mut p_hair, v3(0.032, 0.038, 0.824), v3(0.075, 0.088, 0.888), 0.054, 0.042, 5u32, w_head)
+    add_cone(mut p_hair, v3(-0.132, 0.005, 0.735), v3(-0.174, -0.040, 0.688), 0.042, 0.032, 5u32, w_head)
+    add_cone(mut p_hair, v3(0.132, 0.005, 0.735), v3(0.174, -0.040, 0.688), 0.042, 0.032, 5u32, w_head)
 
-    let m_skin = pbr_srgb(s, "${prefix}Skin", 0.93, 0.72, 0.56, 0.0, 0.62)?
-    let m_hair = pbr_srgb(s, "${prefix}Hair", 0.42, 0.22, 0.11, 0.0, 0.74)?
-    let m_mail = pbr_srgb(s, "${prefix}Mail", 0.56, 0.59, 0.65, 0.56, 0.46)?
-    let m_tunic = pbr_srgb(s, "${prefix}Tunic", 0.64, 0.21, 0.15, 0.0, 0.76)?
-    let m_cloth = pbr_srgb(s, "${prefix}Cloth", 0.28, 0.29, 0.25, 0.0, 0.82)?
-    let m_leather = pbr_srgb(s, "${prefix}Leather", 0.46, 0.27, 0.14, 0.0, 0.64)?
-    let m_ldark = pbr_srgb(s, "${prefix}LeatherDark", 0.25, 0.14, 0.08, 0.0, 0.66)?
-    let m_bedroll = pbr_srgb(s, "${prefix}Bedroll", 0.85, 0.77, 0.61, 0.0, 0.86)?
-    let m_brass = pbr_srgb(s, "${prefix}Brass", 0.84, 0.65, 0.23, 0.86, 0.28)?
-    let m_ewhite = pbr_srgb(s, "${prefix}EyeWhite", 0.97, 0.96, 0.94, 0.0, 0.22)?
-    let m_edark = pbr_srgb(s, "${prefix}EyeDark", 0.10, 0.06, 0.04, 0.0, 0.12)?
+    let m_skin = pbr_srgb(s, "${prefix}Skin", 0.94, 0.73, 0.56, 0.0, 0.60)?
+    let m_hair = pbr_textured(s, "${prefix}Hair", 0.45, 0.24, 0.12, 0.0, 0.72, 0.24, 12, 6, 11, 1.2, 2.8)?
+    let m_mail = pbr_chainmail(s, "${prefix}Mail")?
+    let m_tunic = pbr_textured(s, "${prefix}Tunic", 0.68, 0.20, 0.14, 0.0, 0.74, 0.18, 10, 10, 23, 0.9, 3.0)?
+    let m_cloth = pbr_textured(s, "${prefix}Cloth", 0.36, 0.30, 0.22, 0.0, 0.82, 0.22, 10, 10, 31, 1.0, 3.0)?
+    let m_leather = pbr_textured(s, "${prefix}Leather", 0.48, 0.28, 0.14, 0.0, 0.60, 0.28, 12, 12, 47, 1.4, 3.2)?
+    let m_ldark = pbr_srgb(s, "${prefix}LeatherDark", 0.25, 0.14, 0.08, 0.0, 0.64)?
+    let m_bedroll = pbr_textured(s, "${prefix}Bedroll", 0.86, 0.78, 0.62, 0.0, 0.84, 0.16, 8, 8, 59, 0.8, 2.5)?
+    let m_brass = pbr_srgb(s, "${prefix}Brass", 0.86, 0.66, 0.23, 0.88, 0.26)?
+    let m_ewhite = pbr_srgb(s, "${prefix}EyeWhite", 0.98, 0.97, 0.96, 0.0, 0.16)?
+    let m_edark = pbr_srgb(s, "${prefix}EyeDark", 0.08, 0.05, 0.04, 0.0, 0.10)?
 
     let names: Vec<str> = []
     let n0 = "${prefix}Skin"

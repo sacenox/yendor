@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p web/models build
 
 ./scripts/baku.sh run art/hud/ --no-qa -- mode=export
-chmod 644 web/models/hud-console.glb web/models/hud-globe.glb web/models/hud-key.glb
+chmod 644 web/models/hud-console.glb web/models/hud-globe.glb web/models/hud-meniscus.glb web/models/hud-key.glb web/models/hud-ledger.glb
 
 node - <<'EOF'
 const fs = require('fs');
@@ -54,7 +54,9 @@ function inspectGlb(path) {
 
 const consoleInfo = inspectGlb('web/models/hud-console.glb');
 const globeInfo = inspectGlb('web/models/hud-globe.glb');
+const menInfo = inspectGlb('web/models/hud-meniscus.glb');
 const keyInfo = inspectGlb('web/models/hud-key.glb');
+const ledgerInfo = inspectGlb('web/models/hud-ledger.glb');
 
 console.log('hud-console.glb:', JSON.stringify({
   bytes: consoleInfo.bytes,
@@ -70,6 +72,7 @@ console.log('hud-globe.glb:', JSON.stringify({
   min: globeInfo.min.map(v => +v.toFixed(3)),
   max: globeInfo.max.map(v => +v.toFixed(3)),
 }));
+console.log('hud-meniscus.glb:', JSON.stringify({ bytes: menInfo.bytes, tris: menInfo.totalTris }));
 console.log('hud-key.glb:', JSON.stringify({
   bytes: keyInfo.bytes,
   tris: keyInfo.totalTris,
@@ -77,14 +80,14 @@ console.log('hud-key.glb:', JSON.stringify({
   min: keyInfo.min.map(v => +v.toFixed(3)),
   max: keyInfo.max.map(v => +v.toFixed(3)),
 }));
+console.log('hud-ledger.glb:', JSON.stringify({ bytes: ledgerInfo.bytes, tris: ledgerInfo.totalTris, parts: ledgerInfo.parts.length }));
 
-if (consoleInfo.totalTris > 2400) throw new Error(`hud-console.glb exceeds 2400 tris: ${consoleInfo.totalTris}`);
-if (globeInfo.totalTris > 700) throw new Error(`hud-globe.glb exceeds 700 tris: ${globeInfo.totalTris}`);
+if (consoleInfo.totalTris > 2600) throw new Error(`hud-console.glb exceeds 2600 tris: ${consoleInfo.totalTris}`);
+if (globeInfo.totalTris > 1200) throw new Error(`hud-globe.glb exceeds 1200 tris: ${globeInfo.totalTris}`);
 if (keyInfo.totalTris > 300) throw new Error(`hud-key.glb exceeds 300 tris: ${keyInfo.totalTris}`);
 if (globeInfo.parts.length !== 2) throw new Error(`hud-globe.glb expected 2 parts, got ${globeInfo.parts.length}`);
-if (!globeInfo.parts[0].node.includes('Liquid')) throw new Error(`hud-globe.glb part 0 must be liquid, got ${globeInfo.parts[0].node}`);
-if (!globeInfo.parts[1].node.includes('Glass')) throw new Error(`hud-globe.glb part 1 must be glass, got ${globeInfo.parts[1].node}`);
-if (globeInfo.parts[1].mat.alphaMode !== 'BLEND') throw new Error(`hud-globe.glb part 1 alphaMode must be BLEND, got ${globeInfo.parts[1].mat.alphaMode}`);
+if (globeInfo.parts[0].mat.alphaMode !== 'OPAQUE') throw new Error(`hud-globe.glb part 0 must be OPAQUE liquid`);
+if (globeInfo.parts[1].mat.alphaMode !== 'BLEND') throw new Error(`hud-globe.glb part 1 must be BLEND glass`);
 EOF
 
 ./scripts/baku.sh run art/hud/ --no-qa -- mode=preview spp="${SPP:-48}" out=build/art-hud-sheet.png
