@@ -1,0 +1,223 @@
+use baku;
+
+fn make_basalt_mat(s: baku.Scene, name: str) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let rm = make_rich_mat(s, RichMatSpec {
+        name: name.clone(),
+        base_col: col_basalt_dark(),
+        var_col: col_basalt_light(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.05,
+        rough_min: 0.68,
+        rough_max: 0.90,
+        ao_dist: 0.14,
+        ao_strength: 0.92,
+        edge_radius: 0.014,
+        edge_strength: 0.34,
+        noise_scale: 14.0,
+        bump_strength: 0.28,
+        bump_dist: 0.006,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+    rm.mat
+}
+
+fn make_blood_channel_mat(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("BloodChannelMat")?
+    let bsdf = g.bsdf()
+        .vec("Base Color", col_crimson_deep())?
+        .float("Roughness", 0.15)?
+        .vec("Emission Color", col_crimson_mid())?
+        .float("Emission Strength", 1.1)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+    g.mat
+}
+
+fn build_plinth(s: baku.Scene, name: str, x: f32, y: f32, mat: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.box("${name}_Top", 0.56, 0.56, 0.08)?
+        .at(x, y, -0.04)?
+        .bevel(0.018, 2)?
+        .flat()?
+        .mat(mat)?
+    let _ = s.box("${name}_Step", 0.62, 0.62, 0.12)?
+        .at(x, y, -0.14)?
+        .bevel(0.020, 2)?
+        .flat()?
+        .mat(mat)?
+    let _ = s.box("${name}_Base", 0.48, 0.48, 0.22)?
+        .at(x, y, -0.31)?
+        .bevel(0.025, 1)?
+        .flat()?
+        .mat(mat)?
+}
+
+fn build_dungeon_floor(s: baku.Scene, mat: baku.Mat, blood_mat: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    for ix in 0u64..4u64 {
+        for iy in 0u64..3u64 {
+            let tx = -1.5f32 + ix.to_f32() * 1.0f32
+            let ty = -1.0f32 + iy.to_f32() * 1.0f32
+            let _ = s.box("Tile_${ix}_${iy}", 0.94, 0.94, 0.14)?
+                .at(tx, ty, -0.07)?
+                .bevel(0.024, 2)?
+                .flat()?
+                .mat(mat)?
+        }
+    }
+    let _ = s.box("SubSlab", 4.10, 3.10, 0.45)?
+        .at(0.0, 0.0, -0.36)?
+        .bevel(0.04, 1)?
+        .flat()?
+        .mat(mat)?
+    let _ = s.box("BloodChanX1", 4.00, 0.032, 0.012)?
+        .at(0.0, -0.50, -0.004)?
+        .mat(blood_mat)?
+    let _ = s.box("BloodChanX2", 4.00, 0.032, 0.012)?
+        .at(0.0, 0.50, -0.004)?
+        .mat(blood_mat)?
+    let _ = s.box("BloodChanY1", 0.032, 2.80, 0.012)?
+        .at(-1.00, 0.0, -0.004)?
+        .mat(blood_mat)?
+    let _ = s.box("BloodChanY2", 0.032, 2.80, 0.012)?
+        .at(0.00, 0.0, -0.004)?
+        .mat(blood_mat)?
+    let _ = s.box("BloodChanY3", 0.032, 2.80, 0.012)?
+        .at(1.00, 0.0, -0.004)?
+        .mat(blood_mat)?
+}
+
+fn setup_chiaroscuro_lights(s: baku.Scene, wide: bool) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.003, 0.004, 0.007)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.15, gamma: 1.0 })?
+
+    let key_e = if wide { 115.0f32 } else { 88.0f32 }
+    let rim_e = if wide { 130.0f32 } else { 105.0f32 }
+    let fill_e = if wide { 20.0f32 } else { 16.0f32 }
+
+    let _ = s.light(
+        baku.area(key_e, 1.45)
+            .at(-1.8, -2.2, 2.6)
+            .look_at(0.0, 0.0, 0.22)
+            .color(0.92, 0.94, 1.00)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(rim_e, 1.35)
+            .at(2.1, 1.9, 1.8)
+            .look_at(0.0, 0.0, 0.20)
+            .color(1.00, 0.16, 0.18)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(fill_e, 2.2)
+            .at(0.6, -2.4, 0.75)
+            .look_at(0.0, 0.0, 0.22)
+            .color(0.42, 0.52, 0.68)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(42.0, 1.6)
+            .at(-0.2, 0.4, 2.9)
+            .look_at(0.0, 0.0, 0.18)
+            .color(0.88, 0.90, 0.96)
+    )?.hide_from_camera()?
+}
+
+pub fn render_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "HeroPlinthBasalt")?
+    let xs: [f32] = [-1.02, -0.34, 0.34, 1.02]
+    let blends: [str] = [
+        "build/relics-potion.blend",
+        "build/relics-scroll.blend",
+        "build/relics-gold.blend",
+        "build/relics-ring.blend",
+    ]
+    let names: [str] = ["Potion", "Scroll", "Gold", "Ring"]
+
+    for i in 0u64..4u64 {
+        build_plinth(s, "Plinth_${names[i]}", xs[i], 0.0, basalt)?
+        let before = s.scene_objects()?.len()
+        let _ = s.import_blend(blends[i])?
+        let after = s.scene_objects()?
+        for j in before..after.len() {
+            let o = after[j]
+            if o.kind()? == .Mesh {
+                let _ = o.move_by(xs[i], 0.0, 0.0)?
+            }
+        }
+    }
+
+    setup_chiaroscuro_lights(s, false)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "HeroSheet",
+        camera: baku.camera(42.0).at(0.0, -3.55, 1.38).look_at(0.0, 0.0, 0.16),
+    })?
+
+    let film = baku.Film {
+        width: 1280,
+        height: 680,
+        samples: 48,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.render(film, "build/relics-cycles-hero.png", 0u32)?
+}
+
+pub fn render_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "GameFloorBasalt")?
+    let blood = make_blood_channel_mat(s)?
+    build_dungeon_floor(s, basalt, blood)?
+
+    let xs: [f32] = [-1.50, -0.50, 0.50, 1.50]
+    let glbs: [str] = [
+        "web/models/relics-potion.glb",
+        "web/models/relics-scroll.glb",
+        "web/models/relics-gold.glb",
+        "web/models/relics-ring.glb",
+    ]
+
+    for i in 0u64..4u64 {
+        let before = s.scene_objects()?.len()
+        let _ = s.import_glb(glbs[i])?
+        let after = s.scene_objects()?
+        for j in before..after.len() {
+            let o = after[j]
+            if o.kind()? == .Mesh {
+                let _ = o.move_by(xs[i], 0.0, 0.0)?
+            }
+        }
+    }
+
+    setup_chiaroscuro_lights(s, true)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GlbClose",
+        camera: baku.camera(45.0).at(0.0, -4.15, 1.32).look_at(0.0, 0.0, 0.18),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "GlbGameplay",
+        camera: baku.camera(40.0).at(0.0, -4.10, 5.10).look_at(0.0, 0.0, 0.06),
+    })?
+
+    let film = baku.Film {
+        width: 1280,
+        height: 540,
+        samples: 40,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/relics-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32],
+        columns: 1,
+    })?
+}

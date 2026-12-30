@@ -1,0 +1,67 @@
+use baku;
+
+pub fn check_glb(s: baku.Scene, name: str, path: str) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.import_glb(path)?
+    let objs = s.scene_objects()?
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+    let total_tris = 0u64
+    let total_verts = 0u64
+    let mesh_count = 0u64
+    let mat_slots = 0u64
+
+    for o in objs {
+        if o.kind()? == .Mesh {
+            mesh_count = mesh_count + 1u64
+            let b = o.bounds()?
+            if b.min[0] < min_x { min_x = b.min[0] }
+            if b.max[0] > max_x { max_x = b.max[0] }
+            if b.min[1] < min_y { min_y = b.min[1] }
+            if b.max[1] > max_y { max_y = b.max[1] }
+            if b.min[2] < min_z { min_z = b.min[2] }
+            if b.max[2] > max_z { max_z = b.max[2] }
+            let mc = o.mesh_counts()?
+            total_tris = total_tris + mc.tris
+            total_verts = total_verts + mc.verts
+            let sl = o.material_slots()?
+            mat_slots = mat_slots + sl.len()
+        }
+    }
+
+    let sx = max_x - min_x
+    let sy = max_y - min_y
+    let sz = max_z - min_z
+    let cx = 0.5f32 * (min_x + max_x)
+    let cy = 0.5f32 * (min_y + max_y)
+    let footprint = if sx > sy { sx } else { sy }
+    let mats = s.materials()?
+
+    let report = "${name}: meshes=${mesh_count} tris=${total_tris} verts=${total_verts} mats=${mats.len()} slots=${mat_slots} width=${sx} depth=${sy} height=${sz} base_y=${min_z} center=(${cx},${cy})\n"
+    let _ = try { std.sys.write_text("build/qa_${name}.txt", report)? } catch { _ => () }
+
+    if mesh_count == 0u64 {
+        let _ = s.object("QA_FAIL_${name}_NO_MESHES")?
+    }
+    if total_tris == 0u64 || total_tris > 1500u64 {
+        let _ = s.object("QA_FAIL_${name}_TRIS_${total_tris}")?
+    }
+    if min_z < -0.002f32 || min_z > 0.002f32 {
+        let _ = s.object("QA_FAIL_${name}_BASE_Y_${min_z}")?
+    }
+    if cx < -0.015f32 || cx > 0.015f32 || cy < -0.015f32 || cy > 0.015f32 {
+        let _ = s.object("QA_FAIL_${name}_CENTER")?
+    }
+    if footprint < 0.30f32 || footprint > 0.49f32 {
+        let _ = s.object("QA_FAIL_${name}_FOOTPRINT_${footprint}")?
+    }
+    if sz < 0.22f32 || sz > 0.48f32 {
+        let _ = s.object("QA_FAIL_${name}_HEIGHT_${sz}")?
+    }
+    if mats.len() == 0u64 || mat_slots == 0u64 {
+        let _ = s.object("QA_FAIL_${name}_NO_MATERIALS")?
+    }
+}

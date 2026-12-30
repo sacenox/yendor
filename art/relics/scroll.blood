@@ -1,0 +1,323 @@
+use baku;
+
+fn dist_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    let t0 = if l2 > 1e-8f32 { ((px - ax) * dx + (py - ay) * dy) / l2 } else { 0.0f32 }
+    let t = if t0 < 0.0f32 { 0.0f32 } else if t0 > 1.0f32 { 1.0f32 } else { t0 }
+    let qx = ax + t * dx
+    let qy = ay + t * dy
+    let ex = px - qx
+    let ey = py - qy
+    std.f32.sqrt(ex * ex + ey * ey)
+}
+
+fn min_f(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+fn rune_sdf(u: f32, v: f32) -> f32 {
+    let d = 10.0f32
+
+    let b_left = dist_seg(u, v, 0.11, 0.10, 0.11, 0.89)
+    let b_right = dist_seg(u, v, 0.89, 0.10, 0.89, 0.89)
+    let b_top = dist_seg(u, v, 0.11, 0.89, 0.89, 0.89)
+    let b_bot = dist_seg(u, v, 0.11, 0.10, 0.89, 0.10)
+    d = min_f(d, b_left * 1.45)
+    d = min_f(d, b_right * 1.45)
+    d = min_f(d, b_top * 1.45)
+    d = min_f(d, b_bot * 1.45)
+
+    let cx = 0.50f32
+    let cy = 0.72f32
+    d = min_f(d, dist_seg(u, v, cx, cy + 0.11, cx + 0.15, cy))
+    d = min_f(d, dist_seg(u, v, cx + 0.15, cy, cx, cy - 0.11))
+    d = min_f(d, dist_seg(u, v, cx, cy - 0.11, cx - 0.15, cy))
+    d = min_f(d, dist_seg(u, v, cx - 0.15, cy, cx, cy + 0.11))
+    d = min_f(d, dist_seg(u, v, cx, cy - 0.065, cx, cy + 0.065))
+    d = min_f(d, dist_seg(u, v, cx - 0.24, cy, cx - 0.18, cy))
+    d = min_f(d, dist_seg(u, v, cx + 0.18, cy, cx + 0.24, cy))
+
+    d = min_f(d, dist_seg(u, v, 0.22, 0.54, 0.78, 0.54) * 1.35)
+
+    d = min_f(d, dist_seg(u, v, 0.23, 0.36, 0.23, 0.49))
+    d = min_f(d, dist_seg(u, v, 0.23, 0.48, 0.31, 0.43))
+    d = min_f(d, dist_seg(u, v, 0.23, 0.42, 0.31, 0.37))
+
+    d = min_f(d, dist_seg(u, v, 0.42, 0.36, 0.42, 0.49))
+    d = min_f(d, dist_seg(u, v, 0.37, 0.44, 0.47, 0.49))
+    d = min_f(d, dist_seg(u, v, 0.42, 0.41, 0.49, 0.36))
+
+    d = min_f(d, dist_seg(u, v, 0.58, 0.36, 0.62, 0.49))
+    d = min_f(d, dist_seg(u, v, 0.62, 0.49, 0.67, 0.36))
+    d = min_f(d, dist_seg(u, v, 0.57, 0.42, 0.68, 0.42))
+
+    d = min_f(d, dist_seg(u, v, 0.76, 0.36, 0.76, 0.49))
+    d = min_f(d, dist_seg(u, v, 0.76, 0.49, 0.82, 0.45))
+    d = min_f(d, dist_seg(u, v, 0.82, 0.45, 0.76, 0.41))
+
+    d = min_f(d, dist_seg(u, v, 0.24, 0.19, 0.24, 0.30))
+    d = min_f(d, dist_seg(u, v, 0.20, 0.26, 0.29, 0.30))
+    d = min_f(d, dist_seg(u, v, 0.24, 0.23, 0.31, 0.19))
+
+    d = min_f(d, dist_seg(u, v, 0.41, 0.19, 0.41, 0.30))
+    d = min_f(d, dist_seg(u, v, 0.37, 0.20, 0.46, 0.29))
+    d = min_f(d, dist_seg(u, v, 0.46, 0.19, 0.46, 0.30))
+
+    d = min_f(d, dist_seg(u, v, 0.55, 0.19, 0.55, 0.30))
+    d = min_f(d, dist_seg(u, v, 0.55, 0.25, 0.61, 0.30))
+
+    d
+}
+
+fn make_rune_image(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let w = 512u32
+    let h = 512u32
+    let pixels: Vec<u8> = []
+    for yi in 0u32..h {
+        let v = 1.0f32 - (yi.to_f32() + 0.5f32) / h.to_f32()
+        for xi in 0u32..w {
+            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
+            let d = rune_sdf(u, v)
+            let w_groove = 0.017f32
+            let height_f = if d < w_groove {
+                let t = d / w_groove
+                0.08f32 + 0.42f32 * t * t
+            } else if d < w_groove * 1.65f32 {
+                let t = (d - w_groove) / (w_groove * 0.65f32)
+                0.50f32 + 0.28f32 * (1.0f32 - t)
+            } else {
+                0.50f32
+            }
+            let ink_f = if d < w_groove * 0.92f32 {
+                1.0f32
+            } else if d < w_groove * 1.30f32 {
+                1.0f32 - (d - w_groove * 0.92f32) / (w_groove * 0.38f32)
+            } else {
+                0.0f32
+            }
+            let lip_f = if d >= w_groove * 1.0f32 && d < w_groove * 1.85f32 {
+                let mid = w_groove * 1.35f32
+                let span = w_groove * 0.50f32
+                let diff = std.f32.abs(d - mid)
+                let k = 1.0f32 - diff / span
+                if k > 0.0f32 { k } else { 0.0f32 }
+            } else {
+                0.0f32
+            }
+            let r_b = (ink_f * 255.0f32).to_i32()
+            let g_b = (height_f * 255.0f32).to_i32()
+            let b_b = (lip_f * 255.0f32).to_i32()
+            let r_c = if r_b < 0 { 0u8 } else if r_b > 255 { 255u8 } else { r_b.to_u8() }
+            let g_c = if g_b < 0 { 0u8 } else if g_b > 255 { 255u8 } else { g_b.to_u8() }
+            let b_c = if b_b < 0 { 0u8 } else if b_b > 255 { 255u8 } else { b_b.to_u8() }
+            pixels.push(r_c)
+            pixels.push(g_c)
+            pixels.push(b_c)
+            pixels.push(255u8)
+        }
+    }
+    let img = s.image_from_rgba8("RuneMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img)?
+    img
+}
+
+fn make_tablet_mat(s: baku.Scene, rune_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("ScrollBoneMat")?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(18.0, 6.0, 0.65)?.input("Vector", tc, "Object")?
+    let n2 = g.voronoi(12.0, "F1")?.input("Vector", tc, "Object")?
+
+    let bone_var = g.mix_color("MIX", 0.42)?
+        .vec("A", col_bone_base())?
+        .vec("B", baku.srgb(0.68, 0.64, 0.58))?
+        .input("Factor", n1, "Fac")?
+
+    let map_uv = g.mapping([0.50, 0.0, 0.50], [0.0, 0.0, 0.0], [3.03, 1.0, 2.56])?
+        .input("Vector", tc, "Object")?
+    let sep_uv = g.node("separate_xyz")?.input("Vector", map_uv, "Vector")?
+    let comb_uv = g.node("combine_xyz")?
+        .input("X", sep_uv, "X")?
+        .input("Y", sep_uv, "Z")?
+        .float("Z", 0.0)?
+    let rune_tex = g.image_tex_id(rune_img, "Non-Color")?.input("Vector", comb_uv, "Vector")?
+    let rune_rgb = g.node("separate_color")?.input("Color", rune_tex, "Color")?
+
+    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
+    let front_mask = g.map_range(-0.036, -0.022, 1.0, 0.0, true)?.input("Value", sep_pos, "Y")?
+
+    let ink_mask = g.math("MULTIPLY")?
+        .input("Value", rune_rgb, "Red")?
+        .input("Value_001", front_mask, "Result")?
+    let lip_mask = g.math("MULTIPLY")?
+        .input("Value", rune_rgb, "Blue")?
+        .input("Value_001", front_mask, "Result")?
+    let rune_h = g.math("MULTIPLY")?
+        .input("Value", rune_rgb, "Green")?
+        .input("Value_001", front_mask, "Result")?
+
+    let ao = g.ao(0.08, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.18, color: [0.03, 0.035, 0.045, 1.0] },
+        baku.RampStop { pos: 0.58, color: [0.64, 0.63, 0.62, 1.0] },
+        baku.RampStop { pos: 0.88, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+
+    let bone_ao = g.mix_color("MULTIPLY", 0.88)?
+        .input("A", bone_var, "Result")?
+        .input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(0.012, 4)?
+    let edge_dist = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let edge_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.08, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.40, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", edge_dist, "Value")?
+
+    let edge_add = g.math("MAXIMUM")?
+        .input("Value", edge_ramp, "Color")?
+        .input("Value_001", lip_mask, "Value")?
+    let edge_fac = g.math("MULTIPLY")?
+        .input("Value", edge_add, "Value")?
+        .float("Value_001", 0.52)?
+
+    let bone_hi = g.mix_color("MIX", 1.0)?
+        .input("Factor", edge_fac, "Value")?
+        .input("A", bone_ao, "Result")?
+        .vec("B", col_bone_hi())?
+
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", ink_mask, "Value")?
+        .input("A", bone_hi, "Result")?
+        .vec("B", col_ink())?
+
+    let rough_base = g.map_range(0.25, 0.78, 0.58, 0.82, true)?.input("Value", n1, "Fac")?
+    let rough_final = g.mix_color("MIX", 1.0)?
+        .input("Factor", ink_mask, "Value")?
+        .input("A", rough_base, "Result")?
+        .vec("B", [0.88, 0.88, 0.88])?
+
+    let grain_h = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
+    let grain_bump = g.bump(0.16, 0.003)?.input("Height", grain_h, "Value")?.input("Normal", bev, "Normal")?
+    let rune_bump = g.bump(0.82, 0.012)?.input("Height", rune_h, "Value")?.input("Normal", grain_bump, "Normal")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", final_col, "Result")?
+        .float("Metallic", 0.0)?
+        .input("Roughness", rough_final, "Result")?
+        .input("Normal", rune_bump, "Normal")?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: final_col,
+        albedo_out: "Result",
+        metallic: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    }
+}
+
+pub fn build_scroll(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let rune_img = make_rune_image(s)?
+    let bone_mat = make_tablet_mat(s, rune_img)?
+
+    let seal_mat = make_rich_mat(s, RichMatSpec {
+        name: "ScrollWaxSealMat",
+        base_col: col_crimson_mid(),
+        var_col: col_crimson_deep(),
+        edge_col: col_crimson_core(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.14,
+        rough_max: 0.28,
+        ao_dist: 0.05,
+        ao_strength: 0.88,
+        edge_radius: 0.008,
+        edge_strength: 0.45,
+        noise_scale: 30.0,
+        bump_strength: 0.12,
+        bump_dist: 0.002,
+        emit_col: baku.srgb(0.82, 0.04, 0.05),
+        emit_strength: 0.25,
+        coat: 1.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let tab = s.box("RelicScroll", 0.33, 0.092, 0.39)?
+        .at(0.0, 0.0, 0.195)?
+        .bevel(0.016, 2)?
+        .mat(bone_mat.mat)?
+
+    let c1 = s.box("Chip1", 0.075, 0.18, 0.068)?.rot(0.14, 0.58, 0.10)?.at(-0.156, 0.0, 0.382)?
+    let c2 = s.box("Chip2", 0.058, 0.18, 0.058)?.rot(-0.10, -0.52, 0.18)?.at(0.162, 0.0, 0.285)?
+    let c3 = s.box("Chip3", 0.055, 0.18, 0.055)?.rot(0.08, 0.45, -0.12)?.at(-0.162, 0.0, 0.128)?
+    let c4 = s.box("Chip4", 0.060, 0.18, 0.052)?.rot(0.0, -0.68, 0.08)?.at(0.156, 0.0, 0.384)?
+
+    let _ = tab.boolean("difference", c1)?
+    let _ = tab.boolean("difference", c2)?
+    let _ = tab.boolean("difference", c3)?
+    let _ = tab.boolean("difference", c4)?
+    let _ = c1.delete()?
+    let _ = c2.delete()?
+    let _ = c3.delete()?
+    let _ = c4.delete()?
+
+    let heel = s.box("HeelCut", 0.60, 0.40, 0.30)?.rot(0.58, 0.0, 0.0)?.at(0.0, 0.04, -0.145)?
+    let _ = tab.boolean("difference", heel)?
+    let _ = heel.delete()?
+    let _ = tab.apply_modifiers()?
+    let _ = tab.flat()?
+    let _ = tab.recalc_normals(false)?
+
+    let seal_pts: [f32] = [
+        0.000, 0.000,
+        0.052, 0.000,
+        0.054, 0.014,
+        0.044, 0.024,
+        0.032, 0.024,
+        0.026, 0.014,
+        0.014, 0.018,
+        0.000, 0.020,
+    ]
+    let seal = s.lathe("WaxSeal", seal_pts, 10, true)?
+        .rot(1.5708, 0.0, 0.0)?
+        .at(0.096, -0.042, 0.088)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(seal_mat.mat)?
+
+    let drip1 = s.sphere("WaxDrip1", 0.015, 8)?
+        .scale(0.85, 0.55, 1.40)?
+        .at(0.118, -0.046, 0.048)?
+        .flat()?
+        .mat(seal_mat.mat)?
+
+    let drip2 = s.sphere("WaxDrip2", 0.011, 8)?
+        .scale(0.90, 0.50, 1.25)?
+        .at(0.080, -0.046, 0.042)?
+        .flat()?
+        .mat(seal_mat.mat)?
+
+    let _ = tab.join([seal, drip1, drip2])?
+    let _ = tab.rot(-0.58, 0.0, 0.22)?
+    let _ = tab.apply_modifiers()?
+    let _ = tab.recalc_normals(false)?
+
+    center_and_ground(s, [tab])?
+
+    let _ = s.save_blend_ex("build/relics-scroll.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    bake_to_game_pbr(s, tab, [bone_mat, seal_mat], "scroll", true, true, 0.25, 1.0, 0.15, 0.0, 1.45)?
+    export_clean_glb(s, "web/models/relics-scroll.glb")?
+}

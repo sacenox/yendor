@@ -1,0 +1,23 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let task = baku.arg_str("task", "potion")
+    if task == "potion" {
+        build_potion(s)?
+    } else if task == "scroll" {
+        build_scroll(s)?
+    } else if task == "gold" {
+        build_gold(s)?
+    } else if task == "ring" {
+        build_ring(s)?
+    } else if task == "qa" {
+        let name = baku.arg_str("name", "potion")
+        check_glb(s, name, "web/models/relics-${name}.glb")?
+    } else if task == "hero" {
+        render_cycles_hero(s)?
+    } else if task == "game" {
+        render_game_glb(s)?
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}

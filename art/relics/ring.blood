@@ -1,0 +1,211 @@
+use baku;
+
+fn build_signet_band(s: baku.Scene, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n_ring = 18u32
+    let n_prof = 8u32
+    let pi = 3.14159265f64
+    let r_mid = 0.144f64
+
+    let px_base: [f64] = [0.72, 1.00, 1.00, 0.72, -0.72, -1.00, -1.00, -0.72]
+    let py_base: [f64] = [-1.00, -0.62, 0.62, 1.00, 1.00, 0.62, -0.62, -1.00]
+
+    let verts: Vec<f32> = []
+    let indices: Vec<u32> = []
+
+    for i in 0u32..n_ring {
+        let theta = 2.0 * pi * (i.to_f64() / n_ring.to_f64())
+        let ct = std.f64.cos(theta)
+        let st = std.f64.sin(theta)
+        let crown_t = 0.5 * (1.0 + st)
+        let crown_s = crown_t * crown_t
+        let half_rad = 0.025 + 0.019 * crown_s
+        let half_wid = 0.036 + 0.036 * crown_s
+        let r_c = r_mid + 0.009 * crown_s
+
+        for j in 0u32..n_prof {
+            let rr = r_c + half_rad * px_base[j.to_u64()]
+            let yy = half_wid * py_base[j.to_u64()]
+            let xx = rr * ct
+            let zz = rr * st
+            verts.push(xx.to_f32())
+            verts.push(yy.to_f32())
+            verts.push(zz.to_f32())
+        }
+    }
+
+    for i in 0u32..n_ring {
+        let inext = (i + 1u32) % n_ring
+        for j in 0u32..n_prof {
+            let jnext = (j + 1u32) % n_prof
+            let a = i * n_prof + j
+            let b = inext * n_prof + j
+            let c = inext * n_prof + jnext
+            let d = i * n_prof + jnext
+            indices.push(a)
+            indices.push(b)
+            indices.push(c)
+            indices.push(a)
+            indices.push(c)
+            indices.push(d)
+        }
+    }
+
+    s.mesh("RelicRing", verts, indices)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(mat)?
+}
+
+pub fn build_ring(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let band_mat = make_rich_mat(s, RichMatSpec {
+        name: "RingObsidianBandMat",
+        base_col: baku.srgb(0.18, 0.19, 0.23),
+        var_col: col_iron_dark(),
+        edge_col: baku.srgb(0.64, 0.58, 0.54),
+        ink_col: col_ink_deep(),
+        metallic: 0.56,
+        rough_min: 0.30,
+        rough_max: 0.50,
+        ao_dist: 0.06,
+        ao_strength: 0.90,
+        edge_radius: 0.011,
+        edge_strength: 0.72,
+        noise_scale: 26.0,
+        bump_strength: 0.20,
+        bump_dist: 0.003,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.28,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let bezel_mat = make_rich_mat(s, RichMatSpec {
+        name: "RingGoldBezelMat",
+        base_col: col_gold_deep(),
+        var_col: col_gold_hi(),
+        edge_col: baku.srgb(1.00, 0.91, 0.62),
+        ink_col: col_ink_deep(),
+        metallic: 0.92,
+        rough_min: 0.18,
+        rough_max: 0.36,
+        ao_dist: 0.055,
+        ao_strength: 0.92,
+        edge_radius: 0.008,
+        edge_strength: 0.56,
+        noise_scale: 30.0,
+        bump_strength: 0.18,
+        bump_dist: 0.002,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.20,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let ruby_mat = make_rich_mat(s, RichMatSpec {
+        name: "RingRubyGemMat",
+        base_col: col_crimson_deep(),
+        var_col: col_crimson_mid(),
+        edge_col: col_crimson_mid(),
+        ink_col: baku.srgb(0.32, 0.02, 0.03),
+        metallic: 0.04,
+        rough_min: 0.02,
+        rough_max: 0.07,
+        ao_dist: 0.05,
+        ao_strength: 0.50,
+        edge_radius: 0.010,
+        edge_strength: 0.65,
+        noise_scale: 18.0,
+        bump_strength: 0.02,
+        bump_dist: 0.001,
+        emit_col: baku.srgb(0.92, 0.02, 0.03),
+        emit_strength: 0.72,
+        coat: 1.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.77,
+    })?
+
+    let band = build_signet_band(s, band_mat.mat)?
+
+    let rib_l = s.box("RibL", 0.026, 0.148, 0.062)?
+        .rot(0.0, 0.52, 0.0)?
+        .at(-0.108, 0.0, 0.144)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(band_mat.mat)?
+
+    let rib_r = s.box("RibR", 0.026, 0.148, 0.062)?
+        .rot(0.0, -0.52, 0.0)?
+        .at(0.108, 0.0, 0.144)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(band_mat.mat)?
+
+    let bezel_pts: [f32] = [
+        0.000, 0.158,
+        0.072, 0.158,
+        0.098, 0.182,
+        0.108, 0.216,
+        0.096, 0.238,
+        0.078, 0.238,
+        0.072, 0.208,
+        0.000, 0.204,
+    ]
+    let bezel = s.lathe("RingBezel", bezel_pts, 8, true)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(bezel_mat.mat)?
+
+    let prongs: Vec<baku.Obj> = []
+    let pang: [f32] = [0.7854, 2.3562, 3.9270, 5.4978]
+    for i in 0u64..4u64 {
+        let a = pang[i]
+        let px = 0.088f32 * std.f32.cos(a)
+        let py = 0.088f32 * std.f32.sin(a)
+        let pr = s.box("Prong_${i}", 0.026, 0.026, 0.068)?
+            .rot(0.0, 0.0, a)?
+            .at(px, py, 0.242)?
+            .bevel(0.004, 1)?
+            .flat()?
+            .mat(bezel_mat.mat)?
+        prongs.push(pr)
+    }
+
+    let ruby_pts: [f32] = [
+        0.000, 0.192,
+        0.068, 0.218,
+        0.092, 0.240,
+        0.088, 0.260,
+        0.058, 0.288,
+        0.030, 0.300,
+        0.000, 0.300,
+    ]
+    let ruby = s.lathe("RingRuby", ruby_pts, 8, true)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(ruby_mat.mat)?
+
+    let parts: Vec<baku.Obj> = [rib_l, rib_r, bezel, ruby]
+    for pr in prongs {
+        parts.push(pr)
+    }
+    let _ = band.join(parts)?
+    let _ = band.rot(-0.62, 0.10, 0.26)?
+    let _ = band.recalc_normals(false)?
+
+    center_and_ground(s, [band])?
+
+    let _ = s.save_blend_ex("build/relics-ring.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    bake_to_game_pbr(s, band, [band_mat, bezel_mat, ruby_mat], "ring", false, true, 0.72, 1.0, 0.45, 0.0, 1.45)?
+    export_clean_glb(s, "web/models/relics-ring.glb")?
+}

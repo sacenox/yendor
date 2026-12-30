@@ -1,0 +1,203 @@
+use baku;
+
+pub fn build_potion(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let liquid_mat = make_rich_mat(s, RichMatSpec {
+        name: "PotionLiquidMat",
+        base_col: col_crimson_mid(),
+        var_col: col_crimson_deep(),
+        edge_col: col_crimson_core(),
+        ink_col: col_crimson_deep(),
+        metallic: 0.0,
+        rough_min: 0.05,
+        rough_max: 0.14,
+        ao_dist: 0.08,
+        ao_strength: 0.45,
+        edge_radius: 0.012,
+        edge_strength: 0.55,
+        noise_scale: 16.0,
+        bump_strength: 0.05,
+        bump_dist: 0.002,
+        emit_col: baku.srgb(0.96, 0.05, 0.06),
+        emit_strength: 1.45,
+        coat: 1.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let iron_mat = make_rich_mat(s, RichMatSpec {
+        name: "PotionIronMat",
+        base_col: col_iron_dark(),
+        var_col: col_iron_light(),
+        edge_col: baku.srgb(0.62, 0.56, 0.52),
+        ink_col: col_ink_deep(),
+        metallic: 0.86,
+        rough_min: 0.28,
+        rough_max: 0.50,
+        ao_dist: 0.07,
+        ao_strength: 0.92,
+        edge_radius: 0.010,
+        edge_strength: 0.52,
+        noise_scale: 28.0,
+        bump_strength: 0.22,
+        bump_dist: 0.003,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let stopper_mat = make_rich_mat(s, RichMatSpec {
+        name: "PotionStopperMat",
+        base_col: col_bone_base(),
+        var_col: baku.srgb(0.66, 0.62, 0.56),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.52,
+        rough_max: 0.76,
+        ao_dist: 0.06,
+        ao_strength: 0.90,
+        edge_radius: 0.010,
+        edge_strength: 0.45,
+        noise_scale: 22.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.0,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let glass_mat = make_rich_mat(s, RichMatSpec {
+        name: "PotionGlassMat",
+        base_col: baku.srgb(0.36, 0.42, 0.52),
+        var_col: baku.srgb(0.22, 0.26, 0.34),
+        edge_col: col_bone_hi(),
+        ink_col: col_basalt_dark(),
+        metallic: 0.0,
+        rough_min: 0.04,
+        rough_max: 0.11,
+        ao_dist: 0.06,
+        ao_strength: 0.36,
+        edge_radius: 0.012,
+        edge_strength: 0.72,
+        noise_scale: 12.0,
+        bump_strength: 0.02,
+        bump_dist: 0.001,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 1.0,
+        alpha: 1.0,
+        transmission: 0.86,
+        ior: 1.18,
+    })?
+
+    let glass_pts: [f32] = [
+        0.000, 0.000,
+        0.118, 0.000,
+        0.160, 0.028,
+        0.186, 0.096,
+        0.180, 0.172,
+        0.134, 0.236,
+        0.072, 0.268,
+        0.068, 0.328,
+        0.098, 0.348,
+        0.094, 0.372,
+        0.056, 0.372,
+        0.050, 0.322,
+        0.000, 0.322,
+    ]
+    let glass = s.lathe("PotionGlass", glass_pts, 10, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(glass_mat.mat)?
+
+    let liq_pts: [f32] = [
+        0.000, 0.018,
+        0.108, 0.020,
+        0.146, 0.042,
+        0.168, 0.098,
+        0.164, 0.156,
+        0.150, 0.168,
+        0.085, 0.160,
+        0.000, 0.156,
+    ]
+    let liquid = s.lathe("PotionCore", liq_pts, 10, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(liquid_mat.mat)?
+
+    let collar_pts: [f32] = [
+        0.068, 0.260,
+        0.098, 0.262,
+        0.098, 0.278,
+        0.084, 0.282,
+        0.084, 0.308,
+        0.098, 0.312,
+        0.098, 0.328,
+        0.068, 0.330,
+        0.068, 0.260,
+    ]
+    let collar = s.lathe("PotionCollar", collar_pts, 10, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(iron_mat.mat)?
+
+    let rivets: Vec<baku.Obj> = []
+    let r_ang: [f32] = [0.40, 1.97, 3.54, 5.11]
+    for i in 0u64..4u64 {
+        let a = r_ang[i]
+        let rx = 0.088f32 * std.f32.cos(a)
+        let ry = 0.088f32 * std.f32.sin(a)
+        let rv = s.box("Rivet_${i}", 0.025, 0.025, 0.024)?
+            .rot(0.0, 0.0, a)?
+            .at(rx, ry, 0.295)?
+            .bevel(0.004, 1)?
+            .flat()?
+            .mat(iron_mat.mat)?
+        rivets.push(rv)
+    }
+
+    let stop_pts: [f32] = [
+        0.000, 0.330,
+        0.048, 0.330,
+        0.056, 0.372,
+        0.076, 0.394,
+        0.064, 0.404,
+        0.082, 0.418,
+        0.078, 0.438,
+        0.058, 0.452,
+        0.000, 0.452,
+    ]
+    let stopper = s.lathe("PotionStopper", stop_pts, 8, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(stopper_mat.mat)?
+
+    let parts: Vec<baku.Obj> = [collar, stopper]
+    for rv in rivets {
+        parts.push(rv)
+    }
+    let _ = liquid.join(parts)?
+    let _ = liquid.recalc_normals(false)?
+
+    center_and_ground(s, [liquid, glass])?
+
+    let _ = s.save_blend_ex("build/relics-potion.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    let _ = glass.hide()?
+    bake_to_game_pbr(s, liquid, [liquid_mat, iron_mat, stopper_mat], "potion_core", false, true, 1.45, 1.0, 0.65, 0.0, 1.45)?
+    let _ = glass.show()?
+    let _ = liquid.hide()?
+    bake_to_game_pbr(s, glass, [glass_mat], "potion_glass", false, false, 0.0, 1.0, 1.0, 0.88, 1.18)?
+    let _ = liquid.show()?
+    export_clean_glb(s, "web/models/relics-potion.glb")?
+}

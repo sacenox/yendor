@@ -1,0 +1,142 @@
+use baku;
+
+fn make_hero_coin(
+    s: baku.Scene,
+    name: str,
+    mat: baku.Mat,
+    r: f32,
+    h: f32,
+    px: f32,
+    py: f32,
+    pz: f32,
+    rx: f32,
+    ry: f32,
+    rz: f32,
+) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let pts: [f32] = [
+        0.000, 0.000,
+        r * 0.90, 0.000,
+        r, h * 0.22,
+        r, h * 0.78,
+        r * 0.92, h,
+        r * 0.74, h,
+        r * 0.68, h * 0.74,
+        r * 0.28, h * 0.74,
+        r * 0.16, h * 0.96,
+        0.000, h * 0.98,
+    ]
+    let coin = s.lathe(name, pts, 10, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(mat)?
+
+    let sig = s.box("${name}_Sig", r * 0.62, r * 0.62, h * 0.36)?
+        .rot(0.0, 0.0, 0.7854)?
+        .at(0.0, 0.0, h * 0.80)?
+        .flat()?
+        .mat(mat)?
+    let _ = coin.join([sig])?
+    let _ = coin.rot(rx, ry, rz)?.at(px, py, pz)?
+    coin
+}
+
+fn make_stack_coin(
+    s: baku.Scene,
+    name: str,
+    mat: baku.Mat,
+    r: f32,
+    h: f32,
+    px: f32,
+    py: f32,
+    pz: f32,
+    rz: f32,
+) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let pts: [f32] = [
+        0.000, 0.000,
+        r * 0.91, 0.000,
+        r, h * 0.24,
+        r, h * 0.76,
+        r * 0.91, h,
+        0.000, h,
+    ]
+    s.lathe(name, pts, 8, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .rot(0.0, 0.0, rz)?
+        .at(px, py, pz)?
+        .mat(mat)?
+}
+
+pub fn build_gold(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let gold_mat = make_rich_mat(s, RichMatSpec {
+        name: "HammeredGoldMat",
+        base_col: col_gold_deep(),
+        var_col: col_gold_hi(),
+        edge_col: baku.srgb(1.00, 0.91, 0.62),
+        ink_col: col_ink_deep(),
+        metallic: 0.90,
+        rough_min: 0.18,
+        rough_max: 0.38,
+        ao_dist: 0.065,
+        ao_strength: 0.92,
+        edge_radius: 0.008,
+        edge_strength: 0.56,
+        noise_scale: 32.0,
+        bump_strength: 0.24,
+        bump_dist: 0.003,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+        coat: 0.18,
+        alpha: 1.0,
+        transmission: 0.0,
+        ior: 1.45,
+    })?
+
+    let r = 0.095f32
+    let h = 0.042f32
+    let root = make_stack_coin(s, "RelicGold", gold_mat.mat, r, h, -0.042, 0.035, 0.0, 0.0)?
+    let parts: Vec<baku.Obj> = []
+
+    let ox1: [f32] = [-0.036, -0.048, -0.039, -0.045]
+    let oy1: [f32] = [0.039, 0.031, 0.037, 0.042]
+    let rz1: [f32] = [0.42, 0.88, 1.31, 1.85]
+    for i in 0u64..4u64 {
+        let z = (i.to_f32() + 1.0f32) * h
+        let c = make_stack_coin(s, "S1_${i}", gold_mat.mat, r, h, ox1[i], oy1[i], z, rz1[i])?
+        parts.push(c)
+    }
+    let top1 = make_hero_coin(s, "Top1", gold_mat.mat, r, h, -0.043, 0.036, 5.0f32 * h, 0.0, 0.0, 0.35)?
+    parts.push(top1)
+
+    let ox2: [f32] = [-0.158, -0.152]
+    let oy2: [f32] = [-0.058, -0.064]
+    let rz2: [f32] = [0.60, 1.15]
+    for i in 0u64..2u64 {
+        let z = i.to_f32() * h
+        let c = make_stack_coin(s, "S2_${i}", gold_mat.mat, r * 0.96, h, ox2[i], oy2[i], z, rz2[i])?
+        parts.push(c)
+    }
+    let top2 = make_hero_coin(s, "Top2", gold_mat.mat, r * 0.96, h, -0.154, -0.059, 2.0f32 * h, 0.0, 0.0, 0.92)?
+    parts.push(top2)
+
+    let sc1 = make_hero_coin(s, "Scat1", gold_mat.mat, r * 0.98, h, 0.115, -0.065, 0.0, 0.0, 0.0, 0.48)?
+    parts.push(sc1)
+
+    let sc2 = make_hero_coin(s, "Scat2", gold_mat.mat, r * 0.96, h, 0.025, -0.135, 0.024, -0.18, 0.24, 1.15)?
+    parts.push(sc2)
+
+    let sc3 = make_hero_coin(s, "Scat3", gold_mat.mat, r * 0.98, h, 0.088, 0.058, 0.072, -0.84, 0.56, -0.35)?
+    parts.push(sc3)
+
+    let _ = root.join(parts)?
+    let _ = root.recalc_normals(false)?
+    center_and_ground(s, [root])?
+
+    let _ = s.save_blend_ex("build/relics-gold.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    bake_to_game_pbr(s, root, [gold_mat], "gold", false, false, 0.0, 1.0, 0.18, 0.0, 1.45)?
+    export_clean_glb(s, "web/models/relics-gold.glb")?
+}
