@@ -13,6 +13,12 @@ pub const CMD_DRAW_MESH: u32 = 6
 pub const CMD_DRAW_INSTANCED: u32 = 7
 pub const CMD_UI_QUADS: u32 = 8
 pub const CMD_AUDIO_EVENTS: u32 = 9
+pub const CMD_DRAW_ASSET: u32 = 10
+pub const CMD_DRAW_ASSET_INSTANCED: u32 = 11
+
+pub const CLEAR_COLOR: u32 = 1
+pub const CLEAR_DEPTH: u32 = 2
+pub const CLEAR_BOTH: u32 = 3
 
 pub const FLAG_NO_DEPTH: u32 = 1
 pub const FLAG_ALPHA_BLEND: u32 = 2
@@ -94,6 +100,19 @@ pub fn CmdWriter.push_cmd5(mut w: CmdWriter, mut cmd: [u32], op: u32, a0: u32, a
     w.cmd_len += 7
 }
 
+pub fn CmdWriter.push_cmd6(mut w: CmdWriter, mut cmd: [u32], op: u32, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32) {
+    if w.cmd_len + 8 > cmd.len { return }
+    cmd[w.cmd_len] = op
+    cmd[w.cmd_len + 1] = 6
+    cmd[w.cmd_len + 2] = a0
+    cmd[w.cmd_len + 3] = a1
+    cmd[w.cmd_len + 4] = a2
+    cmd[w.cmd_len + 5] = a3
+    cmd[w.cmd_len + 6] = a4
+    cmd[w.cmd_len + 7] = a5
+    w.cmd_len += 8
+}
+
 pub fn CmdWriter.emit_clear(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], r: f32, g: f32, b: f32, a: f32) {
     if w.data_len + 4 > data.len { return }
     let off = w.data_len.to_u32()
@@ -103,6 +122,10 @@ pub fn CmdWriter.emit_clear(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], r
     data[w.data_len + 3] = a
     w.data_len += 4
     w.push_cmd1(mut cmd, CMD_CLEAR, off)
+}
+
+pub fn CmdWriter.emit_clear_depth(mut w: CmdWriter, mut cmd: [u32]) {
+    w.push_cmd2(mut cmd, CMD_CLEAR, 0, CLEAR_DEPTH)
 }
 
 pub fn CmdWriter.emit_camera(
@@ -241,6 +264,88 @@ pub fn CmdWriter.emit_draw_instanced(
 ) {
     if instance_count == 0 { return }
     w.push_cmd4(mut cmd, CMD_DRAW_INSTANCED, mesh_id, instance_count, flags, data_off)
+}
+
+pub fn CmdWriter.emit_draw_asset(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    asset_id: u32,
+    part_mask: u32,
+    flags: u32,
+    model: Mat4,
+    tint_r: f32, tint_g: f32, tint_b: f32, tint_a: f32,
+    em_r: f32, em_g: f32, em_b: f32,
+    mat_override: f32,
+) {
+    if w.data_len + 24 > data.len { return }
+    let off = w.data_len.to_u32()
+    for i in 0u64..16u64 {
+        data[w.data_len + i] = model.m[i]
+    }
+    data[w.data_len + 16] = tint_r
+    data[w.data_len + 17] = tint_g
+    data[w.data_len + 18] = tint_b
+    data[w.data_len + 19] = tint_a
+    data[w.data_len + 20] = em_r
+    data[w.data_len + 21] = em_g
+    data[w.data_len + 22] = em_b
+    data[w.data_len + 23] = mat_override
+    w.data_len += 24
+    w.push_cmd6(mut cmd, CMD_DRAW_ASSET, asset_id, part_mask, flags, off, 0, 0)
+}
+
+pub fn CmdWriter.emit_draw_skinned_asset(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    asset_id: u32,
+    part_mask: u32,
+    flags: u32,
+    model: Mat4,
+    tint_r: f32, tint_g: f32, tint_b: f32, tint_a: f32,
+    em_r: f32, em_g: f32, em_b: f32,
+    mat_override: f32,
+    bones: [Mat4],
+    bone_count: u32,
+) {
+    let bc = if bone_count > 16 { 16 } else { bone_count }
+    if bc.to_u64() > bones.len { return }
+    let needed = 24 + bc.to_u64() * 16
+    if w.data_len + needed > data.len { return }
+    let off = w.data_len.to_u32()
+    for i in 0u64..16u64 {
+        data[w.data_len + i] = model.m[i]
+    }
+    data[w.data_len + 16] = tint_r
+    data[w.data_len + 17] = tint_g
+    data[w.data_len + 18] = tint_b
+    data[w.data_len + 19] = tint_a
+    data[w.data_len + 20] = em_r
+    data[w.data_len + 21] = em_g
+    data[w.data_len + 22] = em_b
+    data[w.data_len + 23] = mat_override
+    w.data_len += 24
+    let skin_off = w.data_len.to_u32()
+    for b in 0u64..bc.to_u64() {
+        for i in 0u64..16u64 {
+            data[w.data_len + i] = bones[b].m[i]
+        }
+        w.data_len += 16
+    }
+    w.push_cmd6(mut cmd, CMD_DRAW_ASSET, asset_id, part_mask, flags, off, skin_off, bc)
+}
+
+pub fn CmdWriter.emit_draw_asset_instanced(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    asset_id: u32,
+    instance_count: u32,
+    flags: u32,
+    data_off: u32,
+) {
+    if instance_count == 0 { return }
+    w.push_cmd4(mut cmd, CMD_DRAW_ASSET_INSTANCED, asset_id, instance_count, flags, data_off)
 }
 
 pub fn CmdWriter.push_ui_quad(

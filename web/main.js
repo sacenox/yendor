@@ -1,4 +1,5 @@
 import { createGpuShell } from './gpu.js';
+import { loadGlb } from './glb.js';
 
 const SPECIAL_KEYS = {
   ArrowUp: 256,
@@ -70,6 +71,23 @@ async function boot() {
   blood.yendor_init(statePtr);
 
   const gpu = createGpuShell(gl, canvas);
+
+  try {
+    const manifestResp = await fetch('models/manifest.json');
+    if (manifestResp.ok) {
+      const manifest = await manifestResp.json();
+      await Promise.all(manifest.map(async entry => {
+        try {
+          const asset = await loadGlb(gl, entry.path, gpu.fallbacks, gpu.instanceVbo);
+          gpu.setAsset(entry.id, asset);
+        } catch (err) {
+          console.warn(`Asset ${entry.id} (${entry.path}) skipped: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }));
+    }
+  } catch (err) {
+    console.warn(`Asset manifest unavailable: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   let memBuf = null;
   let memLen = 0;
@@ -151,6 +169,7 @@ async function boot() {
 
   window.__yendor = {
     ready: true,
+    assetsLoaded: gpu.getAssetCount(),
     key(code, mods = 0, down = 1, repeat = 0) {
       blood.yendor_input_key(statePtr, code >>> 0, mods >>> 0, down ? 1 : 0, repeat ? 1 : 0);
     },
