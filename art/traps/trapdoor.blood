@@ -1,0 +1,47 @@
+use baku;
+
+pub fn build_trapdoor(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "TrapdoorBasaltMat")?
+    let abyss = abyss_mat(s, "TrapdoorAbyssMat")?
+    let voidm = void_mat(s, "TrapdoorVoidMat")?
+
+    let g = 0.005f32
+    let a = block(s, "CurbFront", 0.68 - g, 0.16 - g, 0.070, -0.08, -0.34, 0.0, 0.016, basalt.mat)?
+    let b = block(s, "CurbRight", 0.16 - g, 0.68 - g, 0.066, 0.34, -0.08, 0.0, 0.016, basalt.mat)?
+    let c = block(s, "CurbBack", 0.68 - g, 0.16 - g, 0.068, 0.08, 0.34, 0.0, 0.016, basalt.mat)?
+    let d = block(s, "CurbLeft", 0.16 - g, 0.68 - g, 0.064, -0.34, 0.08, 0.0, 0.016, basalt.mat)?
+
+    let ca1 = s.box("ChipA1", 0.08, 0.08, 0.08)?.rot(0.62, 0.48, 0.30)?.at(-0.42, -0.42, 0.074)?
+    let ca2 = s.box("ChipA2", 0.17, 0.034, 0.034)?.rot(0.86, 0.0, 0.05)?.at(0.06, -0.42, 0.071)?
+    cut_all(a, [ca1, ca2])?
+    let cb1 = s.box("ChipB1", 0.08, 0.08, 0.08)?.rot(-0.50, 0.66, 0.24)?.at(0.42, -0.42, 0.068)?
+    let cb2 = s.box("ChipB2", 0.030, 0.13, 0.030)?.rot(0.0, 0.80, 0.06)?.at(0.42, 0.10, 0.066)?
+    cut_all(b, [cb1, cb2])?
+    let cc1 = s.box("ChipC1", 0.085, 0.085, 0.085)?.rot(0.58, 0.42, -0.36)?.at(0.42, 0.42, 0.072)?
+    let cc2 = s.box("ChipC2", 0.15, 0.030, 0.030)?.rot(0.78, 0.0, -0.06)?.at(-0.02, 0.26, 0.068)?
+    cut_all(c, [cc1, cc2])?
+    let cd1 = s.box("ChipD1", 0.075, 0.075, 0.075)?.rot(0.70, -0.40, 0.50)?.at(-0.42, 0.42, 0.066)?
+    let cd2 = s.box("ChipD2", 0.032, 0.16, 0.032)?.rot(0.0, 0.82, 0.04)?.at(-0.42, -0.06, 0.064)?
+    cut_all(d, [cd1, cd2])?
+
+    let r1 = ledge_ring(s, "LedgeHi", 0.26, 0.070, 0.036, abyss.mat)?
+    let r2 = ledge_ring(s, "LedgeLo", 0.19, 0.045, 0.024, voidm.mat)?
+    let pit = block(s, "AbyssVoid", 0.53, 0.53, 0.010, 0.0, 0.0, 0.0, 0.0, voidm.mat)?
+
+    let parts: Vec<baku.Obj> = [b, c, d, pit]
+    for o in r1 { parts.push(o) }
+    for o in r2 { parts.push(o) }
+    let _ = a.join(parts)?
+    finish_and_bake(s, a, [basalt, abyss, voidm], "trapdoor", 0.0)?
+}
+
+fn ledge_ring(s: baku.Scene, name: str, half: f32, lw: f32, lh: f32, mat: baku.Mat) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let g = 0.005f32
+    let span = 2.0f32 * half - lw - g
+    let out: Vec<baku.Obj> = []
+    out.push(block(s, "${name}F", span, lw - g, lh, -0.5 * lw, -half + 0.5 * lw, 0.0, 0.007, mat)?)
+    out.push(block(s, "${name}R", lw - g, span, lh, half - 0.5 * lw, -0.5 * lw, 0.0, 0.007, mat)?)
+    out.push(block(s, "${name}B", span, lw - g, lh, 0.5 * lw, half - 0.5 * lw, 0.0, 0.007, mat)?)
+    out.push(block(s, "${name}L", lw - g, span, lh, -half + 0.5 * lw, 0.5 * lw, 0.0, 0.007, mat)?)
+    out
+}

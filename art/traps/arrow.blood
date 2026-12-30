@@ -1,0 +1,64 @@
+use baku;
+
+pub fn build_arrow(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "ArrowBasaltMat")?
+    let abyss = abyss_mat(s, "ArrowAbyssMat")?
+    let iron = blackiron_mat(s, "ArrowIronMat")?
+    let steel = steel_mat(s, "ArrowSteelMat")?
+
+    let plinth = block(s, "ArrowPlinth", 0.80, 0.30, 0.032, 0.0, 0.29, 0.0, 0.010, basalt.mat)?
+    let body = block(s, "ArrowBody", 0.56, 0.22, 0.36, 0.0, 0.30, 0.030, 0.018, basalt.mat)?
+    let cap = block(s, "ArrowCap", 0.64, 0.28, 0.07, 0.0, 0.295, 0.390, 0.016, basalt.mat)?
+
+    let reveal = s.box("SlitReveal", 0.17, 0.06, 0.30)?.at(0.0, 0.19, 0.225)?
+    let slit = s.box("SlitCut", 0.064, 0.24, 0.22)?.at(0.0, 0.22, 0.225)?
+    let bc1 = s.box("BodyChip1", 0.032, 0.032, 0.20)?.rot(0.0, 0.0, 0.80)?.at(0.28, 0.19, 0.12)?
+    let bc2 = s.box("BodyChip2", 0.030, 0.030, 0.16)?.rot(0.06, 0.0, 0.76)?.at(-0.28, 0.19, 0.28)?
+    cut_all(body, [reveal, slit, bc1, bc2])?
+
+    let cc1 = s.box("CapChip1", 0.10, 0.10, 0.10)?.rot(0.62, 0.45, 0.30)?.at(-0.32, 0.155, 0.462)?
+    let cc2 = s.box("CapChip2", 0.20, 0.036, 0.036)?.rot(0.84, 0.0, 0.04)?.at(0.16, 0.155, 0.46)?
+    let cc3 = s.box("CapChip3", 0.036, 0.14, 0.036)?.rot(0.0, 0.80, 0.05)?.at(0.32, 0.30, 0.46)?
+    cut_all(cap, [cc1, cc2, cc3])?
+
+    let pc1 = s.box("PlinthChip1", 0.06, 0.06, 0.06)?.rot(0.62, 0.45, 0.30)?.at(0.40, 0.14, 0.032)?
+    cut_all(plinth, [pc1])?
+
+    let back = block(s, "SlitThroat", 0.07, 0.02, 0.21, 0.0, 0.325, 0.12, 0.0, abyss.mat)?
+
+    let zc = 0.222f32
+    let shaft = tube(s, "ArrowShaft", [
+        0.0, 0.12, zc,
+        0.0, -0.06, zc,
+        0.0, -0.22, zc,
+    ], [0.012, 0.012, 0.012], 6u64, 0.0, iron.mat)?
+    let ferrule = tube(s, "ArrowFerrule", [
+        0.0, -0.190, zc,
+        0.0, -0.218, zc,
+        0.0, -0.240, zc,
+    ], [0.0155, 0.0185, 0.0135], 6u64, 0.0, iron.mat)?
+    let head = s.mesh("ArrowHead", [
+        0.0, -0.415, zc,
+        0.056, -0.220, zc,
+        0.0, -0.246, zc,
+        -0.056, -0.220, zc,
+        0.0, -0.280, zc + 0.016,
+        0.0, -0.280, zc - 0.016,
+    ], [
+        0u32, 1u32, 4u32,
+        1u32, 2u32, 4u32,
+        2u32, 3u32, 4u32,
+        3u32, 0u32, 4u32,
+        0u32, 5u32, 1u32,
+        1u32, 5u32, 2u32,
+        2u32, 5u32, 3u32,
+        3u32, 5u32, 0u32,
+    ])?
+    let _ = head.recalc_normals(false)?
+    let _ = head.flat()?.mat(steel.mat)?
+    let _ = shaft.join([ferrule, head])?
+    let _ = shaft.rot(0.0, 0.0, 0.62)?.at(0.0, 0.20, 0.0)?
+
+    let _ = plinth.join([body, cap, back, shaft])?
+    finish_and_bake(s, plinth, [basalt, abyss, iron, steel], "arrow", 0.0)?
+}

@@ -1,0 +1,119 @@
+use baku;
+
+fn floor_grid(s: baku.Scene, xs: [f32], ys: [f32], mat: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    for ix in 0u64..xs.len() {
+        for iy in 0u64..ys.len() {
+            let _ = s.box("Tile_${ix}_${iy}", 0.98, 0.98, 0.14)?
+                .at(xs[ix], ys[iy], -0.07)?
+                .bevel(0.02, 2)?
+                .flat()?
+                .mat(mat)?
+        }
+    }
+    let w = xs.len().to_f32() + 0.1f32
+    let d = ys.len().to_f32() + 0.1f32
+    let _ = s.box("SubSlab", w, d, 0.45)?
+        .at(0.5f32 * (xs[0] + xs[xs.len() - 1u64]), 0.5f32 * (ys[0] + ys[ys.len() - 1u64]), -0.36)?
+        .bevel(0.04, 1)?
+        .flat()?
+        .mat(mat)?
+}
+
+fn lights(s: baku.Scene, k: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.003, 0.004, 0.007)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.2, gamma: 1.0 })?
+    let _ = s.light(baku.area(95.0 * k, 1.6).at(-2.0, -2.4, 2.8).look_at(0.0, 0.0, 0.22).color(0.92, 0.94, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.area(120.0 * k, 1.5).at(2.4, 2.0, 1.9).look_at(0.0, 0.0, 0.20).color(1.00, 0.16, 0.18))?.hide_from_camera()?
+    let _ = s.light(baku.area(18.0 * k, 2.4).at(0.6, -2.6, 0.8).look_at(0.0, 0.0, 0.22).color(0.42, 0.52, 0.68))?.hide_from_camera()?
+    let _ = s.light(baku.area(48.0 * k, 1.8).at(-0.2, 0.4, 3.0).look_at(0.0, 0.0, 0.18).color(0.88, 0.90, 0.96))?.hide_from_camera()?
+}
+
+fn pieces() -> Vec<str> {
+    let out: Vec<str> = ["trapdoor", "arrow", "sleep", "beartrap", "teleport", "dart"]
+    out
+}
+
+fn place_all(s: baku.Scene, glb: bool) needs { baku.Baku } fails { baku.BaError } {
+    let px: [f32] = [-1.0, 0.0, 1.0, -1.0, 0.0, 1.0]
+    let py: [f32] = [0.5, 0.5, 0.5, -0.5, -0.5, -0.5]
+    let ps = pieces()
+    for i in 0u64..6u64 {
+        let before = s.scene_objects()?.len()
+        if glb {
+            let _ = s.import_glb("web/models/traps-${ps[i]}.glb")?
+        } else {
+            let _ = s.import_blend("build/traps-${ps[i]}.blend")?
+        }
+        let after = s.scene_objects()?
+        for j in before..after.len() {
+            let o = after[j]
+            if o.kind()? == .Mesh {
+                let _ = o.move_by(px[i], py[i], 0.0)?
+            }
+        }
+    }
+}
+
+pub fn render_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "HeroFloorBasalt")?
+    floor_grid(s, [-1.0, 0.0, 1.0], [-0.5, 0.5], basalt.mat)?
+    place_all(s, false)?
+    lights(s, 1.0)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "TrapsHero",
+        camera: baku.camera(35.0).at(0.0, -3.2, 3.0).look_at(0.0, 0.02, 0.06),
+    })?
+    let film = baku.Film {
+        width: 1600,
+        height: 1000,
+        samples: 64,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.render(film, "build/traps-cycles-hero.png", 0u32)?
+}
+
+pub fn render_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "GameFloorBasalt")?
+    floor_grid(s, [-1.0, 0.0, 1.0], [-0.5, 0.5], basalt.mat)?
+    place_all(s, true)?
+    lights(s, 1.1)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GlbClose",
+        camera: baku.camera(35.0).at(0.0, -3.6, 2.6).look_at(0.0, 0.05, 0.06),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "GlbGameplay",
+        camera: baku.camera(35.0).at(0.0, -6.2, 4.6).look_at(0.0, 0.0, 0.0),
+    })?
+    let film = baku.Film {
+        width: 1600,
+        height: 900,
+        samples: 40,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/traps-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32],
+        columns: 1,
+    })?
+}
+
+pub fn render_look(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "LookFloorBasalt")?
+    floor_grid(s, [0.0], [0.0], basalt.mat)?
+    lights(s, 0.8)?
+    let _ = s.shot(baku.Shot { frame: 0u32, name: "LookFront", camera: baku.camera(45.0).at(0.0, -1.9, 0.55).look_at(0.0, 0.0, 0.14) })?
+    let _ = s.shot(baku.Shot { frame: 1u32, name: "LookIso", camera: baku.camera(45.0).at(1.2, -1.5, 1.25).look_at(0.0, 0.0, 0.10) })?
+    let _ = s.shot(baku.Shot { frame: 2u32, name: "LookSide", camera: baku.camera(45.0).at(1.9, 0.3, 0.55).look_at(0.0, 0.0, 0.14) })?
+    let _ = s.shot(baku.Shot { frame: 3u32, name: "LookGame", camera: baku.camera(45.0).at(0.0, -1.5, 1.6).look_at(0.0, 0.0, 0.06) })?
+    let film = baku.Film { width: 1200, height: 1200, samples: 32, engine: "CYCLES", device: "AUTO", shutter: 0.0, denoise: true }
+    let _ = s.contact_sheet(film, "build/look_${piece}.png", baku.ContactSheet { frames: [0u32, 1u32, 2u32, 3u32], columns: 2 })?
+}

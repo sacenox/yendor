@@ -1,0 +1,704 @@
+use baku;
+
+pub fn col_ink() -> [f32; 3] { baku.srgb(0.031, 0.035, 0.047) }
+pub fn col_ink_deep() -> [f32; 3] { baku.srgb(0.020, 0.020, 0.027) }
+pub fn col_basalt_dark() -> [f32; 3] { baku.srgb(0.110, 0.118, 0.141) }
+pub fn col_basalt_mid() -> [f32; 3] { baku.srgb(0.157, 0.173, 0.204) }
+pub fn col_basalt_light() -> [f32; 3] { baku.srgb(0.204, 0.220, 0.259) }
+pub fn col_slate_light() -> [f32; 3] { baku.srgb(0.263, 0.306, 0.369) }
+pub fn col_iron_dark() -> [f32; 3] { baku.srgb(0.227, 0.204, 0.196) }
+pub fn col_iron_light() -> [f32; 3] { baku.srgb(0.361, 0.322, 0.298) }
+pub fn col_bone_base() -> [f32; 3] { baku.srgb(0.847, 0.827, 0.784) }
+pub fn col_bone_hi() -> [f32; 3] { baku.srgb(0.949, 0.929, 0.886) }
+pub fn col_crimson_deep() -> [f32; 3] { baku.srgb(0.620, 0.067, 0.094) }
+pub fn col_crimson_mid() -> [f32; 3] { baku.srgb(0.902, 0.141, 0.161) }
+pub fn col_crimson_core() -> [f32; 3] { baku.srgb(1.000, 0.290, 0.227) }
+
+pub struct MatSpec {
+    pub name: str
+    pub base_col: [f32; 3]
+    pub var_col: [f32; 3]
+    pub edge_col: [f32; 3]
+    pub ink_col: [f32; 3] = [0.0015, 0.0015, 0.0021]
+    pub metallic: f32 = 0.0
+    pub rough_min: f32 = 0.5
+    pub rough_max: f32 = 0.8
+    pub ao_dist: f32 = 0.06
+    pub ao_strength: f32 = 0.92
+    pub edge_radius: f32 = 0.008
+    pub edge_strength: f32 = 0.5
+    pub noise_scale: f32 = 24.0
+    pub bump_strength: f32 = 0.16
+    pub bump_dist: f32 = 0.003
+    pub emit_col: [f32; 3] = [0.0, 0.0, 0.0]
+    pub emit_strength: f32 = 0.0
+    pub coat: f32 = 0.0
+}
+
+pub struct RichMat {
+    pub graph: baku.MatGraph
+    pub mat: baku.Mat
+    pub albedo_node: baku.ShaderNode
+    pub emit_node: baku.ShaderNode
+    pub metallic: f32
+    pub emit_strength: f32
+}
+
+pub fn make_mat(s: baku.Scene, spec: MatSpec) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph(spec.name)?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(spec.noise_scale, 4.0, 0.55)?.input("Vector", tc, "Object")?
+    let n2 = g.voronoi(spec.noise_scale * 0.65, "F1")?.input("Vector", tc, "Object")?
+    let surf = g.mix_color("MIX", 0.55)?
+        .vec("A", spec.base_col)?
+        .vec("B", spec.var_col)?
+        .input("Factor", n1, "Fac")?
+
+    let ao = g.ao(spec.ao_dist, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.16, color: [spec.ink_col[0], spec.ink_col[1], spec.ink_col[2], 1.0] },
+        baku.RampStop { pos: 0.52, color: [0.74, 0.74, 0.76, 1.0] },
+        baku.RampStop { pos: 0.84, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+    let ao_dark = g.mix_color("MULTIPLY", spec.ao_strength)?
+        .input("A", surf, "Result")?
+        .input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(spec.edge_radius, 8)?
+    let edge_dist = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let edge_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.08, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.40, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", edge_dist, "Value")?
+    let edge_fac = g.math("MULTIPLY")?
+        .input("Value", edge_ramp, "Color")?
+        .float("Value_001", spec.edge_strength)?
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", edge_fac, "Value")?
+        .input("A", ao_dark, "Result")?
+        .vec("B", spec.edge_col)?
+
+    let rough = g.map_range(0.25, 0.78, spec.rough_min, spec.rough_max, true)?
+        .input("Value", n1, "Fac")?
+    let h_mix = g.math("ADD")?
+        .input("Value", n1, "Fac")?
+        .input("Value_001", n2, "Distance")?
+    let bump = g.bump(spec.bump_strength * 0.6, spec.bump_dist)?
+        .input("Height", h_mix, "Value")?
+
+    let glow = g.mix_color("MULTIPLY", 0.72)?
+        .vec("A", spec.emit_col)?
+        .input("B", ao_ramp, "Color")?
+    let glow_hot = g.mix_color("ADD", 0.0)?
+        .input("A", glow, "Result")?
+        .input("Factor", edge_fac, "Value")?
+        .vec("B", col_crimson_core())?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", final_col, "Result")?
+        .float("Metallic", spec.metallic)?
+        .input("Roughness", rough, "Result")?
+        .input("Normal", bump, "Normal")?
+        .input("Emission Color", glow_hot, "Result")?
+        .float("Emission Strength", spec.emit_strength)?
+        .float("Coat Weight", spec.coat)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: final_col,
+        emit_node: glow_hot,
+        metallic: spec.metallic,
+        emit_strength: spec.emit_strength,
+    }
+}
+
+pub fn basalt_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: col_basalt_dark(),
+        var_col: col_basalt_light(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.66,
+        rough_max: 0.90,
+        ao_dist: 0.10,
+        edge_radius: 0.010,
+        edge_strength: 0.55,
+        noise_scale: 16.0,
+        bump_strength: 0.26,
+        bump_dist: 0.005,
+    })?
+}
+
+pub fn abyss_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.047, 0.051, 0.066),
+        var_col: baku.srgb(0.075, 0.080, 0.098),
+        edge_col: col_basalt_mid(),
+        ink_col: col_ink_deep(),
+        metallic: 0.02,
+        rough_min: 0.72,
+        rough_max: 0.92,
+        ao_dist: 0.08,
+        edge_radius: 0.006,
+        edge_strength: 0.35,
+        noise_scale: 18.0,
+        bump_strength: 0.20,
+        bump_dist: 0.004,
+    })?
+}
+
+pub fn void_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.004, 0.004, 0.006),
+        var_col: baku.srgb(0.020, 0.020, 0.027),
+        edge_col: baku.srgb(0.020, 0.020, 0.027),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.92,
+        rough_max: 1.0,
+        ao_dist: 0.10,
+        edge_radius: 0.004,
+        edge_strength: 0.0,
+        noise_scale: 12.0,
+        bump_strength: 0.02,
+        bump_dist: 0.002,
+    })?
+}
+
+pub fn iron_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: col_iron_dark(),
+        var_col: col_iron_light(),
+        edge_col: baku.srgb(0.66, 0.60, 0.55),
+        ink_col: col_ink_deep(),
+        metallic: 0.82,
+        rough_min: 0.32,
+        rough_max: 0.58,
+        ao_dist: 0.05,
+        edge_radius: 0.007,
+        edge_strength: 0.62,
+        noise_scale: 30.0,
+        bump_strength: 0.22,
+        bump_dist: 0.003,
+    })?
+}
+
+pub fn blackiron_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.085, 0.080, 0.084),
+        var_col: col_iron_dark(),
+        edge_col: baku.srgb(0.58, 0.54, 0.50),
+        ink_col: col_ink_deep(),
+        metallic: 0.70,
+        rough_min: 0.40,
+        rough_max: 0.64,
+        ao_dist: 0.05,
+        edge_radius: 0.006,
+        edge_strength: 0.66,
+        noise_scale: 34.0,
+        bump_strength: 0.20,
+        bump_dist: 0.003,
+    })?
+}
+
+pub fn grate_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.110, 0.104, 0.104),
+        var_col: col_iron_dark(),
+        edge_col: baku.srgb(0.52, 0.48, 0.45),
+        ink_col: col_ink_deep(),
+        metallic: 0.45,
+        rough_min: 0.58,
+        rough_max: 0.84,
+        ao_dist: 0.05,
+        edge_radius: 0.006,
+        edge_strength: 0.60,
+        noise_scale: 26.0,
+        bump_strength: 0.24,
+        bump_dist: 0.003,
+    })?
+}
+
+pub fn steel_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.60, 0.62, 0.66),
+        var_col: baku.srgb(0.46, 0.49, 0.54),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink_deep(),
+        metallic: 0.92,
+        rough_min: 0.18,
+        rough_max: 0.34,
+        ao_dist: 0.04,
+        edge_radius: 0.005,
+        edge_strength: 0.75,
+        noise_scale: 40.0,
+        bump_strength: 0.10,
+        bump_dist: 0.002,
+    })?
+}
+
+pub fn obsidian_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: baku.srgb(0.045, 0.045, 0.058),
+        var_col: baku.srgb(0.095, 0.10, 0.125),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.10,
+        rough_min: 0.08,
+        rough_max: 0.22,
+        ao_dist: 0.04,
+        edge_radius: 0.006,
+        edge_strength: 0.70,
+        noise_scale: 22.0,
+        bump_strength: 0.08,
+        bump_dist: 0.002,
+        coat: 0.8,
+    })?
+}
+
+pub fn bone_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: col_bone_base(),
+        var_col: baku.srgb(0.70, 0.66, 0.60),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.48,
+        rough_max: 0.74,
+        ao_dist: 0.04,
+        edge_radius: 0.005,
+        edge_strength: 0.55,
+        noise_scale: 36.0,
+        bump_strength: 0.22,
+        bump_dist: 0.003,
+    })?
+}
+
+pub fn mist_mat(s: baku.Scene, name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: col_bone_hi(),
+        var_col: col_bone_base(),
+        edge_col: baku.srgb(0.98, 0.97, 0.94),
+        ink_col: baku.srgb(0.30, 0.31, 0.34),
+        metallic: 0.0,
+        rough_min: 0.62,
+        rough_max: 0.82,
+        ao_dist: 0.03,
+        ao_strength: 0.55,
+        edge_radius: 0.004,
+        edge_strength: 0.30,
+        noise_scale: 14.0,
+        bump_strength: 0.06,
+        bump_dist: 0.002,
+    })?
+}
+
+pub fn crystal_mat(s: baku.Scene, name: str, glow: f32) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    make_mat(s, MatSpec {
+        name: name.clone(),
+        base_col: col_crimson_deep(),
+        var_col: col_crimson_mid(),
+        edge_col: col_crimson_core(),
+        ink_col: baku.srgb(0.22, 0.01, 0.02),
+        metallic: 0.0,
+        rough_min: 0.03,
+        rough_max: 0.10,
+        ao_dist: 0.03,
+        ao_strength: 0.55,
+        edge_radius: 0.006,
+        edge_strength: 0.70,
+        noise_scale: 20.0,
+        bump_strength: 0.03,
+        bump_dist: 0.001,
+        emit_col: baku.srgb(0.98, 0.10, 0.08),
+        emit_strength: glow,
+        coat: 1.0,
+    })?
+}
+
+pub fn abs_f(x: f32) -> f32 {
+    std.f32.abs(x)
+}
+
+pub fn v3_cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+pub fn v3_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub fn v3_norm(a: [f32; 3]) -> [f32; 3] {
+    let l = std.f32.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    if l > 1e-7f32 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 0.0, 1.0] }
+}
+
+pub fn block(s: baku.Scene, name: str, w: f32, d: f32, h: f32, x: f32, y: f32, z0: f32, bev: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.box(name, w, d, h)?.at(x, y, z0 + 0.5f32 * h)?
+    if bev > 0.0f32 {
+        let _ = o.bevel(bev, 2)?
+        let _ = o.apply_modifiers()?
+    }
+    o.flat()?.mat(mat)?
+}
+
+pub fn prism4(s: baku.Scene, name: str, q: [f32], z0: f32, z1: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let xyz: Vec<f32> = []
+    for i in 0u64..4u64 {
+        xyz.push(q[i * 2u64])
+        xyz.push(q[i * 2u64 + 1u64])
+        xyz.push(z0)
+    }
+    for i in 0u64..4u64 {
+        xyz.push(q[i * 2u64])
+        xyz.push(q[i * 2u64 + 1u64])
+        xyz.push(z1)
+    }
+    let idx: Vec<u32> = [0u32, 2u32, 1u32, 0u32, 3u32, 2u32, 4u32, 5u32, 6u32, 4u32, 6u32, 7u32]
+    for i in 0u32..4u32 {
+        let j = (i + 1u32) % 4u32
+        idx.push(i)
+        idx.push(j)
+        idx.push(4u32 + j)
+        idx.push(i)
+        idx.push(4u32 + j)
+        idx.push(4u32 + i)
+    }
+    let o = s.mesh(name, xyz, idx)?
+    let _ = o.recalc_normals(false)?
+    o.flat()?.mat(mat)?
+}
+
+pub fn strip(s: baku.Scene, name: str, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, z0: f32, z1: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let l = std.f32.sqrt(dx * dx + dy * dy)
+    let px = -dy / l * 0.5f32 * w
+    let py = dx / l * 0.5f32 * w
+    prism4(s, name, [x0 - px, y0 - py, x1 - px, y1 - py, x1 + px, y1 + py, x0 + px, y0 + py], z0, z1, mat)?
+}
+
+pub fn spike(s: baku.Scene, name: str, b: [f32; 3], tip: [f32; 3], uref: [f32; 3], wu: f32, wv: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let d = v3_norm([tip[0] - b[0], tip[1] - b[1], tip[2] - b[2]])
+    let k = v3_dot(uref, d)
+    let u = v3_norm([uref[0] - d[0] * k, uref[1] - d[1] * k, uref[2] - d[2] * k])
+    let v = v3_cross(d, u)
+    let xyz: Vec<f32> = []
+    let su: [f32] = [1.0, 1.0, -1.0, -1.0]
+    let sv: [f32] = [1.0, -1.0, -1.0, 1.0]
+    for i in 0u64..4u64 {
+        for c in 0u64..3u64 {
+            xyz.push(b[c] + u[c] * wu * su[i] + v[c] * wv * sv[i])
+        }
+    }
+    xyz.push(tip[0])
+    xyz.push(tip[1])
+    xyz.push(tip[2])
+    let idx: Vec<u32> = [0u32, 1u32, 4u32, 1u32, 2u32, 4u32, 2u32, 3u32, 4u32, 3u32, 0u32, 4u32, 0u32, 2u32, 1u32, 0u32, 3u32, 2u32]
+    let o = s.mesh(name, xyz, idx)?
+    let _ = o.recalc_normals(false)?
+    o.flat()?.mat(mat)?
+}
+
+pub fn tube(s: baku.Scene, name: str, pts: [f32], rads: [f32], ns: u64, smooth_deg: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let np = pts.len() / 3u64
+    let xyz: Vec<f32> = []
+    let idx: Vec<u32> = []
+    let u = [1.0f32, 0.0f32, 0.0f32]
+    let tau = 6.2831853f32
+    for i in 0u64..np {
+        let i0 = if i == 0u64 { 0u64 } else { i - 1u64 }
+        let i1 = if i == np - 1u64 { i } else { i + 1u64 }
+        let t = v3_norm([
+            pts[i1 * 3u64] - pts[i0 * 3u64],
+            pts[i1 * 3u64 + 1u64] - pts[i0 * 3u64 + 1u64],
+            pts[i1 * 3u64 + 2u64] - pts[i0 * 3u64 + 2u64],
+        ])
+        if i == 0u64 {
+            let r = if abs_f(t[2]) < 0.9f32 { [0.0f32, 0.0f32, 1.0f32] } else { [1.0f32, 0.0f32, 0.0f32] }
+            u = v3_norm(v3_cross(r, t))
+        } else {
+            let k = v3_dot(u, t)
+            u = v3_norm([u[0] - t[0] * k, u[1] - t[1] * k, u[2] - t[2] * k])
+        }
+        let v = v3_cross(t, u)
+        for j in 0u64..ns {
+            let a = tau * j.to_f32() / ns.to_f32()
+            let ca = std.f32.cos(a) * rads[i]
+            let sa = std.f32.sin(a) * rads[i]
+            for c in 0u64..3u64 {
+                xyz.push(pts[i * 3u64 + c] + u[c] * ca + v[c] * sa)
+            }
+        }
+    }
+    let n = ns.to_u32()
+    for i in 0u64..(np - 1u64) {
+        let r0 = i.to_u32() * n
+        let r1 = r0 + n
+        for j in 0u32..n {
+            let j2 = (j + 1u32) % n
+            idx.push(r0 + j)
+            idx.push(r0 + j2)
+            idx.push(r1 + j2)
+            idx.push(r0 + j)
+            idx.push(r1 + j2)
+            idx.push(r1 + j)
+        }
+    }
+    let ca = (np * ns).to_u32()
+    xyz.push(pts[0])
+    xyz.push(pts[1])
+    xyz.push(pts[2])
+    let l = (np - 1u64) * 3u64
+    xyz.push(pts[l])
+    xyz.push(pts[l + 1u64])
+    xyz.push(pts[l + 2u64])
+    let rl = (np - 1u64).to_u32() * n
+    for j in 0u32..n {
+        let j2 = (j + 1u32) % n
+        idx.push(ca)
+        idx.push(j2)
+        idx.push(j)
+        idx.push(ca + 1u32)
+        idx.push(rl + j)
+        idx.push(rl + j2)
+    }
+    let o = s.mesh(name, xyz, idx)?.merge_by_distance(0.00002)?
+    let _ = o.recalc_normals(false)?
+    let _ = if smooth_deg > 1.0f32 { o.smooth(smooth_deg)? } else { o.flat()? }
+    o.mat(mat)?
+}
+
+pub fn arc_bar(s: baku.Scene, name: str, r: f32, w: f32, t: f32, a0: f32, a1: f32, n: u64, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let xyz: Vec<f32> = []
+    let idx: Vec<u32> = []
+    let ri = r - 0.5f32 * w
+    let ro = r + 0.5f32 * w
+    let ht = 0.5f32 * t
+    for i in 0u64..(n + 1u64) {
+        let a = a0 + (a1 - a0) * i.to_f32() / n.to_f32()
+        let c = std.f32.cos(a)
+        let sn = std.f32.sin(a)
+        let rr: [f32] = [ri, ro, ro, ri]
+        let zz: [f32] = [-ht, -ht, ht, ht]
+        for k in 0u64..4u64 {
+            xyz.push(rr[k] * c)
+            xyz.push(rr[k] * sn)
+            xyz.push(zz[k])
+        }
+    }
+    for i in 0u32..n.to_u32() {
+        let b = i * 4u32
+        let nb = b + 4u32
+        for k in 0u32..4u32 {
+            let k2 = (k + 1u32) % 4u32
+            idx.push(b + k)
+            idx.push(b + k2)
+            idx.push(nb + k2)
+            idx.push(b + k)
+            idx.push(nb + k2)
+            idx.push(nb + k)
+        }
+    }
+    let e = n.to_u32() * 4u32
+    let caps: [u32] = [0u32, 2u32, 1u32, 0u32, 3u32, 2u32]
+    for k in 0u64..6u64 {
+        idx.push(caps[k])
+    }
+    let capb: [u32] = [0u32, 1u32, 2u32, 0u32, 2u32, 3u32]
+    for k in 0u64..6u64 {
+        idx.push(e + capb[k])
+    }
+    let o = s.mesh(name, xyz, idx)?
+    let _ = o.recalc_normals(false)?
+    o.flat()?.mat(mat)?
+}
+
+pub fn ring(s: baku.Scene, name: str, r: f32, w: f32, z0: f32, z1: f32, segs: u32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    s.lathe(name, [
+        r - 0.5f32 * w, z0,
+        r + 0.5f32 * w, z0,
+        r + 0.5f32 * w, z1,
+        r - 0.5f32 * w, z1,
+    ], segs, true)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(mat)?
+}
+
+pub fn cut_all(target: baku.Obj, cutters: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let c0 = cutters[0]
+    if cutters.len() > 1u64 {
+        let rest: Vec<baku.Obj> = []
+        for i in 1u64..cutters.len() {
+            rest.push(cutters[i])
+        }
+        let _ = c0.join(rest)?
+    }
+    let _ = target.boolean("difference", c0)?
+    let _ = target.apply_modifiers()?
+    let _ = c0.delete()?
+    let _ = target.flat()?
+    let _ = target.recalc_normals(false)?
+}
+
+pub fn slot_indices(n: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0u64..n {
+        out.push(i.to_u32())
+    }
+    out
+}
+
+fn bake_one(obj: baku.Obj, kind: baku.BakeType, path: str, img: str, spp: u32, nslots: u64) needs { baku.Baku } fails { baku.BaError } {
+    let _ = obj.bake(baku.BakeOptions {
+        kind,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: spp,
+        device: "AUTO",
+        margin: 6,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: path.clone(),
+        image_name: img.clone(),
+        material_slots: slot_indices(nslots),
+    })?
+}
+
+pub fn finish_and_bake(s: baku.Scene, obj: baku.Obj, mats: [RichMat], name: str, emit_scale: f32) needs { baku.Baku } fails { baku.BaError } {
+    ground(s, obj)?
+    if baku.arg_str("task", "bake") == "bake" {
+        bake_all(s, obj, mats, name, emit_scale)?
+    }
+}
+
+fn bake_all(s: baku.Scene, obj: baku.Obj, mats: [RichMat], name: str, emit_scale: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.save_blend_ex("build/traps-${name}.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Standard", look: "", exposure: 0.0, gamma: 1.0 })?
+    let _ = obj.uv_add("UVMap")?
+    let _ = obj.uv_set_active("UVMap")?
+    let _ = obj.uv_smart_project(baku.arg_f32("uv_angle", 55.0), 0.012)?
+    let _ = obj.uv_set_active_render("UVMap")?
+    let ns = mats.len()
+    let t = "build/tex/traps-${name}"
+
+    bake_one(obj, .Normal, "${t}_normal.png", "${name}_nrm", 64u32, ns)?
+    bake_one(obj, .Roughness, "${t}_roughness.png", "${name}_rgh", 16u32, ns)?
+
+    if emit_scale > 0.0 {
+        for rm in mats {
+            let k = rm.emit_strength / emit_scale
+            let em = rm.graph.emission([1.0, 1.0, 1.0], k)?.input("Color", rm.emit_node, "Result")?
+            let _ = rm.graph.output("surface", em, "Emission")?
+        }
+        bake_one(obj, .Emit, "${t}_emission.png", "${name}_emi", 32u32, ns)?
+    }
+
+    for rm in mats {
+        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?.input("Color", rm.albedo_node, "Result")?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    bake_one(obj, .Emit, "${t}_basecolor.png", "${name}_col", 48u32, ns)?
+
+    for rm in mats {
+        let mv = rm.metallic
+        let em = rm.graph.emission([mv, mv, mv], 1.0)?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    bake_one(obj, .Emit, "${t}_metallic.png", "${name}_met", 4u32, ns)?
+
+    let _ = s.save_blend_ex("build/traps-${name}-uv.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: false,
+    })?
+}
+
+pub fn pack_and_export(s: baku.Scene, name: str, emit_scale: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/traps-${name}-uv.blend")?
+    let objs = s.scene_objects()?
+    let meshes: Vec<baku.Obj> = []
+    for o in objs {
+        if o.kind()? == .Mesh {
+            meshes.push(o)
+        }
+    }
+    let t = "build/tex/traps-${name}"
+    let img_col = s.image_load("${t}_basecolor.jpg", baku.ColorSpace {})?
+    let img_orm = s.image_load("${t}_orm.png", baku.ColorSpace { space: "Non-Color" })?
+    let img_nrm = s.image_load("${t}_normal_opt.png", baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img_col)?
+    let _ = s.image_pack(img_orm)?
+    let _ = s.image_pack(img_nrm)?
+
+    let g = s.graph("Traps_${name}_PBR")?
+    let tc = g.image_tex_id(img_col, "sRGB")?
+    let torm = g.image_tex_id(img_orm, "Non-Color")?
+    let sep = g.node("separate_color")?.input("Color", torm, "Color")?
+    let tn = g.image_tex_id(img_nrm, "Non-Color")?
+    let nmap = g.normal_map(1.0, "TANGENT")?.input("Color", tn, "Color")?
+    let bsdf = g.bsdf()
+        .input("Base Color", tc, "Color")?
+        .input("Roughness", sep, "Green")?
+        .input("Metallic", sep, "Blue")?
+        .input("Normal", nmap, "Normal")?
+    if emit_scale > 0.0 {
+        let img_emi = s.image_load("${t}_emission.jpg", baku.ColorSpace {})?
+        let _ = s.image_pack(img_emi)?
+        let te = g.image_tex_id(img_emi, "sRGB")?
+        let _ = bsdf.input("Emission Color", te, "Color")?.float("Emission Strength", emit_scale)?
+    }
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    for m in meshes {
+        let _ = m.uv_set_active("UVMap")?
+        let _ = m.uv_set_active_render("UVMap")?
+        let _ = m.clear_materials()?
+        let _ = m.mat(g.mat)?
+    }
+    let _ = s.export_asset_ex("web/models/traps-${name}.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .None,
+        all_vertex_colors: false,
+        draco: false,
+        selected_only: false,
+    })?
+}
+
+pub fn ground(s: baku.Scene, o: baku.Obj) needs { baku.Baku } fails { baku.BaError } {
+    let ob = o.bounds()?
+    let ox = 0.5f32 * (ob.min[0] + ob.max[0])
+    let oy = 0.5f32 * (ob.min[1] + ob.max[1])
+    let oz = 0.5f32 * (ob.min[2] + ob.max[2])
+    let dup = o.duplicate("_TmpDup")?
+    let probe = s.box("_TmpProbe", 0.00001, 0.00001, 0.00001)?.at(ox, oy, oz)?
+    let _ = probe.join([dup])?
+    let b = probe.bounds()?
+    let _ = probe.delete()?
+    let _ = o.move_by(0.0, 0.0, -b.min[2])?
+}

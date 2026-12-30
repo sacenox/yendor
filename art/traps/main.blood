@@ -1,0 +1,51 @@
+use baku;
+
+fn build_piece(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    if piece == "trapdoor" {
+        build_trapdoor(s)?
+    } else if piece == "arrow" {
+        build_arrow(s)?
+    } else if piece == "sleep" {
+        build_sleep(s)?
+    } else if piece == "beartrap" {
+        build_beartrap(s)?
+    } else if piece == "teleport" {
+        build_teleport(s)?
+    } else if piece == "dart" {
+        build_dart(s)?
+    } else {
+        let _ = s.object("UNKNOWN_PIECE_${piece}")?
+    }
+}
+
+fn emit_scale(piece: str) -> f32 {
+    if piece == "teleport" { 2.4f32 }
+    else if piece == "dart" { 2.4f32 }
+    else { 0.0f32 }
+}
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "trapdoor")
+    if task == "bake" || task == "model" {
+        build_piece(s, piece)?
+    } else if task == "look" {
+        build_piece(s, piece)?
+        render_look(s, piece)?
+    } else if task == "glblook" {
+        let _ = s.import_glb("web/models/traps-${piece}.glb")?
+        render_look(s, "glb_${piece}")?
+    } else if task == "export" {
+        pack_and_export(s, piece, emit_scale(piece))?
+    } else if task == "qa" {
+        check_trap_glb(s, piece)?
+    } else if task == "hero" {
+        render_cycles_hero(s)?
+    } else if task == "game" {
+        render_game_glb(s)?
+    } else if task == "warm" {
+        let _ = piece.len()
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}

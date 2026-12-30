@@ -1,0 +1,109 @@
+use baku;
+
+fn wisp(s: baku.Scene, name: str, cx: f32, cy: f32, yaw: f32, zc: f32, amp: f32, rc: f32, rad: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let ux = std.f32.cos(yaw)
+    let uy = std.f32.sin(yaw)
+    let pts: Vec<f32> = []
+    let rads: Vec<f32> = []
+    let nr = 14u64
+    let z0 = 0.030f32
+    let eu = 0.0f32
+    for i in 0u64..nr {
+        let t = i.to_f32() / (nr - 1u64).to_f32()
+        let u = amp * std.f32.sin(tau * 0.85f32 * t) * (0.4f32 + 0.6f32 * t)
+        pts.push(cx + ux * u)
+        pts.push(cy + uy * u)
+        pts.push(z0 + (zc - z0) * t)
+        rads.push(rad * (1.0f32 - 0.30f32 * t))
+        eu = u
+    }
+    let nc = 14u64
+    let ccu = eu + rc
+    for i in 1u64..nc {
+        let t = i.to_f32() / (nc - 1u64).to_f32()
+        let a = 3.1415926f32 - 1.80f32 * 3.1415926f32 * t
+        let rr = rc * (1.0f32 - 0.62f32 * t)
+        let u = ccu + rr * std.f32.cos(a)
+        pts.push(cx + ux * u)
+        pts.push(cy + uy * u)
+        pts.push(zc + rr * std.f32.sin(a))
+        rads.push(rad * 0.70f32 * (1.0f32 - 0.86f32 * t) + 0.002f32)
+    }
+    tube(s, name, pts, rads, 10u64, 70.0, mat)?
+}
+
+fn puff(s: baku.Scene, name: str, x: f32, y: f32, z: f32, r: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    s.sphere(name, r, 10)?.scale(1.0, 1.0, 0.62)?.at(x, y, z)?.smooth(70.0)?.mat(mat)?
+}
+fn swirl(s: baku.Scene, name: str, r: f32, a0: f32, a1: f32, z0: f32, z1: f32, rad: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let n = 20u64
+    let pts: Vec<f32> = []
+    let rads: Vec<f32> = []
+    for i in 0u64..n {
+        let t = i.to_f32() / (n - 1u64).to_f32()
+        let a = a0 + (a1 - a0) * t
+        let rr = r * (1.0f32 - 0.25f32 * t)
+        pts.push(rr * std.f32.cos(a))
+        pts.push(rr * std.f32.sin(a))
+        pts.push(z0 + (z1 - z0) * t)
+        rads.push(rad * std.f32.sin(3.1415926f32 * (0.08f32 + 0.84f32 * t)) + 0.002f32)
+    }
+    tube(s, name, pts, rads, 8u64, 60.0, mat)?
+}
+
+pub fn build_sleep(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "SleepBasaltMat")?
+    let abyss = abyss_mat(s, "SleepAbyssMat")?
+    let iron = blackiron_mat(s, "SleepIronMat")?
+    let mist = mist_mat(s, "SleepMistMat")?
+
+    let bed = block(s, "SleepBed", 0.82, 0.82, 0.020, 0.0, 0.0, 0.0, 0.008, basalt.mat)?
+    let plate = block(s, "SleepPlate", 0.60, 0.60, 0.034, 0.0, 0.0, 0.018, 0.012, basalt.mat)?
+    let cutters: Vec<baku.Obj> = []
+    for iy in 0u64..5u64 {
+        for ix in 0u64..5u64 {
+            let corner = (ix == 0u64 || ix == 4u64) && (iy == 0u64 || iy == 4u64)
+            if !corner {
+                let x = (ix.to_f32() - 2.0f32) * 0.092f32
+                let y = (iy.to_f32() - 2.0f32) * 0.092f32
+                cutters.push(s.cylinder("SleepHole_${ix}_${iy}", 0.022, 0.05, 8)?.at(x, y, 0.052)?)
+            }
+        }
+    }
+    cutters.push(s.box("SleepChip1", 0.06, 0.06, 0.06)?.rot(0.6, 0.45, 0.3)?.at(0.30, -0.30, 0.054)?)
+    cutters.push(s.box("SleepChip2", 0.05, 0.05, 0.05)?.rot(0.3, 0.7, 0.5)?.at(-0.30, 0.12, 0.054)?)
+    cut_all(plate, cutters)?
+
+    let bc: Vec<baku.Obj> = []
+    bc.push(s.box("BedChip1", 0.06, 0.06, 0.06)?.rot(0.6, 0.45, 0.3)?.at(-0.41, -0.41, 0.02)?)
+    bc.push(s.box("BedChip2", 0.05, 0.05, 0.05)?.rot(0.3, 0.6, 0.7)?.at(0.41, 0.20, 0.02)?)
+    cut_all(bed, bc)?
+
+    let parts: Vec<baku.Obj> = [plate]
+    let floor = block(s, "SleepHoleFloor", 0.44, 0.44, 0.012, 0.0, 0.0, 0.020, 0.0, abyss.mat)?
+    parts.push(floor)
+    let sx: [f32] = [-0.255, 0.255, 0.255, -0.255]
+    let sy: [f32] = [-0.255, -0.255, 0.255, 0.255]
+    for k in 0u64..4u64 {
+        parts.push(s.lathe("SleepStud_${k}", [
+            0.0, 0.050,
+            0.020, 0.050,
+            0.022, 0.058,
+            0.014, 0.066,
+            0.0, 0.068,
+        ], 6, false)?.at(sx[k], sy[k], 0.0)?.flat()?.recalc_normals(false)?.mat(iron.mat)?)
+    }
+
+    parts.push(wisp(s, "MistA", 0.0, 0.03, 0.25, 0.360, 0.035, 0.050, 0.034, mist.mat)?)
+    parts.push(wisp(s, "MistB", -0.11, -0.02, 2.85, 0.250, 0.030, 0.042, 0.029, mist.mat)?)
+    parts.push(wisp(s, "MistC", 0.11, -0.05, -0.35, 0.190, 0.026, 0.036, 0.026, mist.mat)?)
+    parts.push(swirl(s, "MistSwirl", 0.18, 0.4, 5.0, 0.075, 0.150, 0.018, mist.mat)?)
+    parts.push(puff(s, "PuffA", 0.0, 0.02, 0.058, 0.050, mist.mat)?)
+    parts.push(puff(s, "PuffB", -0.10, -0.03, 0.056, 0.040, mist.mat)?)
+    parts.push(puff(s, "PuffC", 0.10, -0.05, 0.055, 0.036, mist.mat)?)
+    parts.push(puff(s, "PuffD", 0.035, -0.09, 0.054, 0.028, mist.mat)?)
+
+    let _ = bed.join(parts)?
+    finish_and_bake(s, bed, [basalt, abyss, iron, mist], "sleep", 0.0)?
+}

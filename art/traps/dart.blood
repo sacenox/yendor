@@ -1,0 +1,93 @@
+use baku;
+
+pub fn build_dart(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let iron = blackiron_mat(s, "DartIronMat")?
+    let grid = grate_mat(s, "DartGrateMat")?
+    let abyss = abyss_mat(s, "DartAbyssMat")?
+    let rust = iron_mat(s, "DartRustMat")?
+    let bone = bone_mat(s, "DartBoneMat")?
+    let ruby = crystal_mat(s, "DartRubyMat", 2.4)?
+
+    let grate = block(s, "DartGrate", 0.66, 0.66, 0.030, 0.0, 0.0, 0.0, 0.009, grid.mat)?
+    let cutters: Vec<baku.Obj> = []
+    for iy in 0u64..5u64 {
+        for ix in 0u64..5u64 {
+            if !(ix == 2u64 && iy == 2u64) {
+                let x = (ix.to_f32() - 2.0f32) * 0.105f32
+                let y = (iy.to_f32() - 2.0f32) * 0.105f32
+                cutters.push(s.cylinder("DartHole_${ix}_${iy}", 0.019, 0.06, 8)?.at(x, y, 0.02)?)
+            }
+        }
+    }
+    cutters.push(s.cylinder("DartCenterHole", 0.040, 0.06, 10)?.at(0.0, 0.0, 0.02)?)
+    cut_all(grate, cutters)?
+
+    let parts: Vec<baku.Obj> = []
+    parts.push(block(s, "DartPitFloor", 0.50, 0.50, 0.010, 0.0, 0.0, 0.0, 0.0, abyss.mat)?)
+    parts.push(s.lathe("DartCollar", [
+        0.040, 0.012,
+        0.056, 0.012,
+        0.060, 0.036,
+        0.052, 0.042,
+        0.040, 0.040,
+    ], 10, true)?.flat()?.recalc_normals(false)?.mat(rust.mat)?)
+
+    let edge = 0.290f32
+    let offs: [f32] = [-0.29, -0.145, 0.0, 0.145, 0.29]
+    for i in 0u64..5u64 {
+        for side in 0u64..4u64 {
+            if !(i == 0u64 || i == 4u64) || side < 2u64 {
+                let o = offs[i]
+                let px = if side == 0u64 { o } else if side == 1u64 { o } else if side == 2u64 { edge } else { 0.0f32 - edge }
+                let py = if side == 0u64 { 0.0f32 - edge } else if side == 1u64 { edge } else { o }
+                let lx = px * 0.25f32
+                let ly = py * 0.25f32
+                let h = if i % 2u64 == 0u64 { 0.072f32 } else { 0.056f32 }
+                parts.push(spike(s, "DartSpike_${i}_${side}", [px, py, 0.024], [px + lx, py + ly, 0.024 + h], [1.0, 0.0, 0.0], 0.015, 0.015, rust.mat)?)
+            }
+        }
+    }
+
+    let ta = 0.47f32
+    let pa = -0.35f32
+    let dx = std.f32.sin(ta) * std.f32.cos(pa)
+    let dy = std.f32.sin(ta) * std.f32.sin(pa)
+    let dz = std.f32.cos(ta)
+    let z0 = 0.012f32
+    let sp: [f32] = [0.0, 0.06, 0.14, 0.205]
+    let shaft_pts: Vec<f32> = []
+    for k in 0u64..4u64 {
+        shaft_pts.push(dx * sp[k])
+        shaft_pts.push(dy * sp[k])
+        shaft_pts.push(z0 + dz * sp[k])
+    }
+    parts.push(tube(s, "DartShaft", shaft_pts, [0.0095, 0.0095, 0.0090, 0.0090], 6u64, 0.0, iron.mat)?)
+    let bp: [f32] = [0.150, 0.162, 0.174]
+    let bands: Vec<f32> = []
+    for k in 0u64..3u64 {
+        bands.push(dx * bp[k])
+        bands.push(dy * bp[k])
+        bands.push(z0 + dz * bp[k])
+    }
+    parts.push(tube(s, "DartBand", bands, [0.0115, 0.0135, 0.0115], 6u64, 0.0, bone.mat)?)
+    let tp: [f32] = [0.196, 0.210, 0.250, 0.300, 0.372]
+    let tips: Vec<f32> = []
+    for k in 0u64..5u64 {
+        tips.push(dx * tp[k])
+        tips.push(dy * tp[k])
+        tips.push(z0 + dz * tp[k])
+    }
+    parts.push(tube(s, "DartTip", tips, [0.010, 0.020, 0.026, 0.014, 0.0008], 6u64, 0.0, ruby.mat)?)
+    for k in 0u64..3u64 {
+        let a = 2.0943951f32 * k.to_f32()
+        let ux = std.f32.cos(a)
+        let uy = std.f32.sin(a)
+        let bx = dx * 0.205f32
+        let by = dy * 0.205f32
+        let bz = z0 + dz * 0.205f32
+        parts.push(spike(s, "DartBarb_${k}", [bx + 0.012 * ux, by + 0.012 * uy, bz], [bx + 0.034 * ux - dx * 0.03, by + 0.034 * uy - dy * 0.03, bz - dz * 0.03], [dx, dy, dz], 0.010, 0.003, ruby.mat)?)
+    }
+
+    let _ = grate.join(parts)?
+    finish_and_bake(s, grate, [grid, iron, abyss, rust, bone, ruby], "dart", 2.4)?
+}
