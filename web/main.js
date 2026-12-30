@@ -1,4 +1,27 @@
-const CMD_CLEAR = 1;
+import { createGpuShell } from './gpu.js';
+
+const SPECIAL_KEYS = {
+  ArrowUp: 256,
+  ArrowDown: 257,
+  ArrowLeft: 258,
+  ArrowRight: 259,
+  Enter: 260,
+  Escape: 261,
+  Tab: 262,
+  Backspace: 263,
+};
+
+const PREVENT_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  ' ',
+  'Tab',
+  '/',
+  "'",
+  'Backspace',
+]);
 
 const canvas = document.getElementById('view');
 const problemEl = document.getElementById('problem');
@@ -8,40 +31,17 @@ function fail(err) {
   problemEl.hidden = false;
 }
 
-function compileShader(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`Shader compile failed: ${gl.getShaderInfoLog(shader)}`);
+function mapKeyCode(key) {
+  if (key.length === 1) {
+    const c = key.charCodeAt(0);
+    if (c >= 32 && c <= 126) return c;
+    return 0;
   }
-  return shader;
+  return SPECIAL_KEYS[key] || 0;
 }
 
-function createClearProgram(gl) {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, `#version 300 es
-const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-void main() {
-  gl_Position = vec4(POS[gl_VertexID], 0.0, 1.0);
-}
-`);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, `#version 300 es
-precision mediump float;
-uniform vec4 uColor;
-out vec4 fragColor;
-void main() {
-  fragColor = uColor;
-}
-`);
-  const prog = gl.createProgram();
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    throw new Error(`Program link failed: ${gl.getProgramInfoLog(prog)}`);
-  }
-  prog.__yendorName = 'clear';
-  return { prog, uColor: gl.getUniformLocation(prog, 'uColor') };
+function keyMods(e) {
+  return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
 }
 
 async function boot() {
@@ -54,17 +54,39 @@ async function boot() {
   const blood = instance.exports;
   blood.__wasm_call_ctors?.();
 
-  const stateBytes = blood.yendor_state_bytes();
+  const stateBytes = blood.yendor_state_bytes() >>> 0;
+  const cmdCap = blood.yendor_cmd_capacity() >>> 0;
+  const dataCap = blood.yendor_data_capacity() >>> 0;
+  const idxCap = blood.yendor_idx_capacity() >>> 0;
+
   const statePtr = blood.blood_alloc(stateBytes, 16) >>> 0;
-  const cmdCapacity = blood.yendor_cmd_capacity();
-  const cmdPtr = blood.blood_alloc(cmdCapacity * 4, 16) >>> 0;
-  if (!statePtr || !cmdPtr) throw new Error('Allocating WASM buffers failed.');
+  const cmdPtr = blood.blood_alloc(cmdCap * 4, 16) >>> 0;
+  const dataPtr = blood.blood_alloc(dataCap * 4, 16) >>> 0;
+  const idxPtr = blood.blood_alloc(idxCap * 4, 16) >>> 0;
+  if (!statePtr || !cmdPtr || !dataPtr || !idxPtr) {
+    throw new Error('Allocating WASM buffers failed.');
+  }
 
   blood.yendor_init(statePtr);
 
-  const clearPass = createClearProgram(gl);
-  const emptyVao = gl.createVertexArray();
-  let lastTime = performance.now();
+  const gpu = createGpuShell(gl, canvas);
+
+  let memBuf = null;
+  let memLen = 0;
+  let cmdView = null;
+  let dataView = null;
+  let idxView = null;
+
+  function syncViews() {
+    const buf = blood.memory.buffer;
+    if (buf !== memBuf || buf.byteLength !== memLen) {
+      memBuf = buf;
+      memLen = buf.byteLength;
+      cmdView = new Uint32Array(buf, cmdPtr, cmdCap);
+      dataView = new Float32Array(buf, dataPtr, dataCap);
+      idxView = new Uint32Array(buf, idxPtr, idxCap);
+    }
+  }
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -76,36 +98,90 @@ async function boot() {
     }
   }
 
-  function executeCommands(words) {
-    let i = 0;
-    while (i + 2 <= words.length) {
-      const op = words[i];
-      const count = words[i + 1];
-      if (i + 2 + count > words.length) break;
-      if (op === CMD_CLEAR && count >= 4) {
-        const r = words[i + 2] / 255;
-        const g = words[i + 3] / 255;
-        const b = words[i + 4] / 255;
-        const a = words[i + 5] / 255;
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.useProgram(clearPass.prog);
-        gl.uniform4f(clearPass.uColor, r, g, b, a);
-        gl.bindVertexArray(emptyVao);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-      i += 2 + count;
-    }
+  function pointerCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    const rw = rect.width || 1;
+    const rh = rect.height || 1;
+    return [
+      (e.clientX - rect.left) * (canvas.width / rw),
+      (e.clientY - rect.top) * (canvas.height / rh),
+    ];
   }
 
-  window.__yendor = { ready: true };
+  window.addEventListener('keydown', e => {
+    if (e.metaKey) return;
+    const code = mapKeyCode(e.key);
+    if (!code) return;
+    if (PREVENT_KEYS.has(e.key)) e.preventDefault();
+    blood.yendor_input_key(statePtr, code, keyMods(e), 1, e.repeat ? 1 : 0);
+  });
+
+  window.addEventListener('keyup', e => {
+    if (e.metaKey) return;
+    const code = mapKeyCode(e.key);
+    if (!code) return;
+    blood.yendor_input_key(statePtr, code, keyMods(e), 0, 0);
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    const [x, y] = pointerCoords(e);
+    blood.yendor_input_pointer(statePtr, 1, x, y, e.button || 0, 0);
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {}
+    const [x, y] = pointerCoords(e);
+    blood.yendor_input_pointer(statePtr, 2, x, y, e.button || 0, 0);
+  });
+
+  canvas.addEventListener('pointerup', e => {
+    const [x, y] = pointerCoords(e);
+    blood.yendor_input_pointer(statePtr, 3, x, y, e.button || 0, 0);
+  });
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [x, y] = pointerCoords(e);
+    blood.yendor_input_pointer(statePtr, 4, x, y, 0, e.deltaY || 0);
+  }, { passive: false });
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  window.__yendor = {
+    ready: true,
+    key(code, mods = 0, down = 1, repeat = 0) {
+      blood.yendor_input_key(statePtr, code >>> 0, mods >>> 0, down ? 1 : 0, repeat ? 1 : 0);
+    },
+    pointer(kind, x, y, button = 0, wheel = 0) {
+      blood.yendor_input_pointer(statePtr, kind >>> 0, x, y, button >>> 0, wheel);
+    },
+  };
+
+  let lastTime = performance.now();
 
   function frame(now) {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     resize();
-    const written = blood.yendor_step(statePtr, dt, canvas.width, canvas.height, cmdPtr, cmdCapacity);
-    const words = new Uint32Array(blood.memory.buffer, cmdPtr, written);
-    executeCommands(words);
+    const written = Math.min(
+      cmdCap,
+      blood.yendor_step(
+        statePtr,
+        dt,
+        canvas.width,
+        canvas.height,
+        cmdPtr,
+        cmdCap,
+        dataPtr,
+        dataCap,
+        idxPtr,
+        idxCap,
+      ) >>> 0,
+    );
+    syncViews();
+    gpu.execute(cmdView, written, dataView, idxView);
     requestAnimationFrame(frame);
   }
 

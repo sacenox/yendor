@@ -1,0 +1,214 @@
+namespace yendor
+
+pub const FONT_TEX_ID: u32 = 0
+pub const FONT_ATLAS_W: u32 = 128
+pub const FONT_ATLAS_H: u32 = 64
+
+priv fn glyph_bitmap(ch: u8) -> u64 {
+    match ch {
+        32 => 0x0000000000000000,
+        33 => 0x183C3C1818001800,
+        34 => 0x6666240000000000,
+        35 => 0x6C6CFE6CFE6C6C00,
+        36 => 0x183E603C067C1800,
+        37 => 0x00C6CC183066C600,
+        38 => 0x386C3876DCCC7600,
+        39 => 0x1818300000000000,
+        40 => 0x0C18303030180C00,
+        41 => 0x30180C0C0C183000,
+        42 => 0x00663CFF3C660000,
+        43 => 0x0018187E18180000,
+        44 => 0x0000000000181830,
+        45 => 0x0000007E00000000,
+        46 => 0x0000000000181800,
+        47 => 0x060C183060C08000,
+        48 => 0x3C666E7666663C00,
+        49 => 0x1838181818187E00,
+        50 => 0x3C66061C30667E00,
+        51 => 0x3C66061C06663C00,
+        52 => 0x0C1C3C6C7E0C0C00,
+        53 => 0x7E607C0606663C00,
+        54 => 0x3C607C6666663C00,
+        55 => 0x7E660C1818181800,
+        56 => 0x3C66663C66663C00,
+        57 => 0x3C66663E060C3800,
+        58 => 0x0018180000181800,
+        59 => 0x0018180000181830,
+        60 => 0x0C18306030180C00,
+        61 => 0x00007E007E000000,
+        62 => 0x30180C060C183000,
+        63 => 0x3C66060C18001800,
+        64 => 0x3C666E6A6E603C00,
+        65 => 0x183C66667E666600,
+        66 => 0x7C66667C66667C00,
+        67 => 0x3C66606060663C00,
+        68 => 0x786C6666666C7800,
+        69 => 0x7E60607860607E00,
+        70 => 0x7E60607860606000,
+        71 => 0x3C66606E66663E00,
+        72 => 0x6666667E66666600,
+        73 => 0x3C18181818183C00,
+        74 => 0x1E0C0C0C6C6C3800,
+        75 => 0x666C7870786C6600,
+        76 => 0x6060606060607E00,
+        77 => 0xC6EEFEFED6C6C600,
+        78 => 0x66767E7E6E666600,
+        79 => 0x3C66666666663C00,
+        80 => 0x7C66667C60606000,
+        81 => 0x3C6666666A6C3600,
+        82 => 0x7C66667C6C666600,
+        83 => 0x3C66603C06663C00,
+        84 => 0x7E18181818181800,
+        85 => 0x6666666666663C00,
+        86 => 0x66666666663C1800,
+        87 => 0xC6C6C6D6FE6C6C00,
+        88 => 0x66663C183C666600,
+        89 => 0x6666663C18181800,
+        90 => 0x7E060C1830607E00,
+        91 => 0x3C30303030303C00,
+        92 => 0xC06030180C060200,
+        93 => 0x3C0C0C0C0C0C3C00,
+        94 => 0x183C660000000000,
+        95 => 0x0000000000007E00,
+        96 => 0x30180C0000000000,
+        97 => 0x00003C063E663E00,
+        98 => 0x60607C6666667C00,
+        99 => 0x00003C6660663C00,
+        100 => 0x06063E6666663E00,
+        101 => 0x00003C667E603C00,
+        102 => 0x1C307C3030303000,
+        103 => 0x00003E66663E063C,
+        104 => 0x60607C6666666600,
+        105 => 0x1800381818183C00,
+        106 => 0x0C001C0C0C6C3800,
+        107 => 0x6060666C786C6600,
+        108 => 0x3818181818183C00,
+        109 => 0x0000CCFEFED6C600,
+        110 => 0x00007C6666666600,
+        111 => 0x00003C6666663C00,
+        112 => 0x00007C66667C6060,
+        113 => 0x00003E66663E0606,
+        114 => 0x00007C6660606000,
+        115 => 0x00003E603C067C00,
+        116 => 0x30307C3030301C00,
+        117 => 0x0000666666663E00,
+        118 => 0x00006666663C1800,
+        119 => 0x0000C6D6FE6C4400,
+        120 => 0x0000663C183C6600,
+        121 => 0x00006666663E063C,
+        122 => 0x00007E0C18307E00,
+        123 => 0x1C3030E030301C00,
+        124 => 0x1818180018181800,
+        125 => 0x380C0C070C0C3800,
+        126 => 0x76DC000000000000,
+        _ => 0x3C66060C18001800,
+    }
+}
+
+pub fn upload_font_atlas(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let pixel_count: u64 = (FONT_ATLAS_W * FONT_ATLAS_H).to_u64()
+    if w.data_len + pixel_count > data.len { return }
+    let off = w.data_len
+    for i in 0u64..pixel_count {
+        data[off + i] = 0.0
+    }
+    for code in 32u32..=126u32 {
+        let idx = code - 32
+        let cell_x = (idx % 16) * 8
+        let cell_y = (idx / 16) * 8
+        let bits = glyph_bitmap(code.to_u8())
+        for py in 0u32..8u32 {
+            let shift = (7 - py) * 8
+            let row = ((bits >> shift.to_u64()) & 0xFF).to_u32()
+            for px in 0u32..8u32 {
+                let bit = (row >> (7 - px)) & 1
+                if bit != 0 {
+                    let ax = cell_x + px
+                    let ay = cell_y + py
+                    data[off + (ay * FONT_ATLAS_W + ax).to_u64()] = 1.0
+                }
+            }
+        }
+    }
+    w.data_len += pixel_count
+    w.emit_upload_texture(mut cmd, FONT_TEX_ID, FONT_ATLAS_W, FONT_ATLAS_H, 1, off.to_u32())
+}
+
+pub fn emit_glyph(
+    mut w: CmdWriter,
+    mut data: [f32],
+    ch: u8,
+    x: f32,
+    y: f32,
+    scale: f32,
+    r: f32, g: f32, b: f32, a: f32,
+) -> u32 {
+    if ch <= 32 || ch > 126 { return 0 }
+    let idx = (ch - 32).to_u32()
+    let col = (idx % 16).to_f32()
+    let row = (idx / 16).to_f32()
+    let u0 = col * 8.0 / 128.0
+    let v0 = row * 8.0 / 64.0
+    let u1 = (col + 1.0) * 8.0 / 128.0
+    let v1 = (row + 1.0) * 8.0 / 64.0
+    let gx = floorf(x)
+    let gy = floorf(y)
+    let sz = floorf(8.0 * scale + 0.5)
+    let sh = maxf(1.0, floorf(scale))
+    let q: u32 = 0
+    if w.push_ui_quad(mut data, gx + sh, gy + sh, sz, sz, u0, v0, u1, v1, 0.03, 0.02, 0.02, a * 0.85) {
+        q += 1
+    }
+    if w.push_ui_quad(mut data, gx, gy, sz, sz, u0, v0, u1, v1, r, g, b, a) {
+        q += 1
+    }
+    q
+}
+
+pub fn emit_text_bytes(
+    mut w: CmdWriter,
+    mut data: [f32],
+    bytes: [u8],
+    count: u64,
+    x: f32,
+    y: f32,
+    scale: f32,
+    r: f32, g: f32, b: f32, a: f32,
+) -> u32 {
+    let adv = floorf(8.0 * scale + 0.5)
+    let cx = x
+    let quads: u32 = 0
+    let n = if count < bytes.len { count } else { bytes.len }
+    for i in 0u64..n {
+        let ch = bytes[i]
+        if ch == 0 { break }
+        quads += emit_glyph(mut w, mut data, ch, cx, y, scale, r, g, b, a)
+        cx += adv
+    }
+    quads
+}
+
+pub fn emit_text(
+    mut w: CmdWriter,
+    mut data: [f32],
+    s: str,
+    x: f32,
+    y: f32,
+    scale: f32,
+    r: f32, g: f32, b: f32, a: f32,
+) -> u32 {
+    let adv = floorf(8.0 * scale + 0.5)
+    let cx = x
+    let quads: u32 = 0
+    let n = s.len()
+    for i in 0u64..n {
+        let ch = s.byte(i)
+        quads += emit_glyph(mut w, mut data, ch, cx, y, scale, r, g, b, a)
+        cx += adv
+    }
+    quads
+}
+
+pub fn text_width(len: u64, scale: f32) -> f32 {
+    len.to_f32() * floorf(8.0 * scale + 0.5)
+}

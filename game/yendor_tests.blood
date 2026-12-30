@@ -1,14 +1,322 @@
 namespace yendor
 
-test "step advances elapsed time and emits clear command" {
-    let s = State { elapsed: 0.0, width: 0, height: 0 }
+priv fn new_test_state() -> State {
+    let s = State {
+        elapsed: 0.0,
+        width: 1280,
+        height: 720,
+        frame_count: 0,
+        assets_uploaded: 0,
+        dungeon_dirty: 1,
+        wall_preset: 1,
+        speed_preset: 1,
+        turn_count: 0,
+        px: 12,
+        py: 11,
+        anim_kind: ANIM_IDLE,
+        running: 0,
+        run_dx: 0,
+        run_dy: 0,
+        anim_from_x: 12.0,
+        anim_from_z: 11.0,
+        anim_to_x: 12.0,
+        anim_to_z: 11.0,
+        anim_t: 0.0,
+        anim_dur: 0.100,
+        rodney_x: 12.0,
+        rodney_y: 0.0,
+        rodney_z: 11.0,
+        rodney_yaw: 0.35,
+        rodney_target_yaw: 0.35,
+        cam_x: 26.0,
+        cam_z: 10.5,
+        zoom_t: 0.0,
+        zoom_target: 0.0,
+        view_proj: mat4_identity(),
+        inv_view_proj: mat4_identity(),
+        mouse_x: -100.0,
+        mouse_y: -100.0,
+        hover_tile_x: -1,
+        hover_tile_y: -1,
+        hover_btn: -1,
+        hover_socket: -1,
+        btn_press: [0.0; 5],
+        queue_head: 0,
+        queue_len: 0,
+        queue_kind: [0; 4],
+        queue_dx: [0; 4],
+        queue_dy: [0; 4],
+        audio_count: 0,
+        audio_queue: [AudioEvent { id: 0.0, vol: 0.0, pitch: 1.0, pan: 0.0 }; 8],
+        log_lines: [LogLine { len: 0, buf: [0; 60] }; 3],
+        rooms: [Room { x: 0, y: 0, w: 0, h: 0, dark: 0, pre_explored: 0, pad0: 0, pad1: 0 }; 9],
+        monsters: [Monster { x: 0, y: 0, kind: 0, alive: 0, pad0: 0, pad1: 0, yaw: 0.0, phase: 0.0 }; 8],
+        monster_count: 0,
+        items: [FloorItem { x: 0, y: 0, kind: 0, active: 0, pad0: 0, pad1: 0 }; 16],
+        item_count: 0,
+        torches: [Torch { x: 0.0, y: 0.0, z: 0.0, room: 0, wall_dir: 0, pad0: 0, pad1: 0, pad2: 0 }; 24],
+        torch_count: 0,
+        tiles: [0; 1760],
+        vis: [0; 1760],
+        room_of: [-1; 1760],
+    }
     s.init()
-    let cmd: [u32; 8] = [0; 8]
-    let written = s.step(0.016, 1280, 720, mut cmd)
-    assert written == 6
-    assert cmd[0] == CMD_CLEAR
-    assert cmd[1] == 4
-    assert s.width == 1280
-    assert s.height == 720
-    assert s.elapsed > 0.015
+    s
 }
+
+priv fn count_opcode(cmd: [u32], len: u32, target_op: u32) -> u32 {
+    let i: u64 = 0
+    let count: u32 = 0
+    let limit = len.to_u64()
+    while i + 2 <= limit {
+        let op = cmd[i]
+        let argc = cmd[i + 1].to_u64()
+        if i + 2 + argc > limit { break }
+        if op == target_op { count += 1 }
+        i += 2 + argc
+    }
+    count
+}
+
+test "math matrix inverse and floor raycast" {
+    let eye = vec3(12.0, 20.0, 26.0)
+    let target = vec3(12.0, 0.0, 11.0)
+    let proj = mat4_perspective(36.0 * DEG_TO_RAD, 1280.0 / 720.0, 1.0, 200.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    let vp = mat4_mul(proj, view)
+    let .Some(inv) = mat4_invert(vp) else {
+        assert false
+        return
+    }
+    let id = mat4_mul(vp, inv)
+    assert absf(id.m[0] - 1.0) < 0.001
+    assert absf(id.m[5] - 1.0) < 0.001
+    assert absf(id.m[10] - 1.0) < 0.001
+    assert absf(id.m[15] - 1.0) < 0.001
+    assert absf(id.m[12]) < 0.001
+
+    let ray = screen_ray(inv, 640.0, 360.0, 1280.0, 720.0)
+    let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
+        assert false
+        return
+    }
+    assert absf(hit.x - target.x) < 0.05
+    assert absf(hit.y) < 0.01
+    assert absf(hit.z - target.z) < 0.05
+}
+
+test "frame 1 uploads font and meshes and frame 2 reuses them" {
+    let s = new_test_state()
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+
+    let len1 = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert len1 > 0
+    assert count_opcode(cmd, len1, CMD_CLEAR) == 1
+    assert count_opcode(cmd, len1, CMD_CAMERA) == 1
+    assert count_opcode(cmd, len1, CMD_LIGHTS) == 1
+    assert count_opcode(cmd, len1, CMD_UPLOAD_TEXTURE) == 1
+    assert count_opcode(cmd, len1, CMD_UPLOAD_MESH) == 10
+    assert count_opcode(cmd, len1, CMD_DRAW_MESH) >= 2
+    assert count_opcode(cmd, len1, CMD_DRAW_INSTANCED) >= 4
+    assert count_opcode(cmd, len1, CMD_UI_QUADS) == 1
+
+    let len2 = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert len2 > 0
+    assert count_opcode(cmd, len2, CMD_UPLOAD_TEXTURE) == 0
+    assert count_opcode(cmd, len2, CMD_UPLOAD_MESH) == 0
+    assert count_opcode(cmd, len2, CMD_DRAW_MESH) >= 2
+    assert count_opcode(cmd, len2, CMD_UI_QUADS) == 1
+}
+
+test "initial 80x22 map has all three visibility states and dark room transitions" {
+    let s = new_test_state()
+    let n_unexp: u32 = 0
+    let n_exp: u32 = 0
+    let n_vis: u32 = 0
+    for i in 0u64..MAP_SIZE {
+        if s.tiles[i] == TILE_VOID { continue }
+        if s.vis[i] == VIS_UNEXPLORED { n_unexp += 1 }
+        else if s.vis[i] == VIS_EXPLORED { n_exp += 1 }
+        else if s.vis[i] == VIS_VISIBLE { n_vis += 1 }
+    }
+    assert n_unexp > 100
+    assert n_exp > 100
+    assert n_vis > 40
+
+    assert s.tiles[tile_idx(12, 8)] == TILE_DOOR
+    assert s.rooms[0].dark == 1
+    assert s.rooms[3].dark == 0
+    assert !s.tile_is_rendered_wall(10, 15)
+    assert !s.tile_is_rendered_wall(12, 15)
+    assert !s.tile_is_rendered_wall(44, 2)
+    assert !s.tile_is_rendered_wall(44, 4)
+    assert s.tile_is_rendered_wall(10, 14)
+    assert s.tile_is_rendered_wall(12, 14)
+
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+
+    for _ in 0..8 {
+        s.handle_key(107, 0, 1, 0)
+        for _ in 0..8 {
+            s.step(0.025, 1280, 720, mut cmd, mut data, mut idx)
+        }
+    }
+    assert s.py == 3
+    assert s.room_of[tile_idx(s.px, s.py)] == 0
+    assert s.vis[tile_idx(12, 3)] == VIS_VISIBLE
+    assert s.vis[tile_idx(18, 3)] == VIS_EXPLORED
+}
+
+test "step queue bump wall preset and step speed controls" {
+    let s = new_test_state()
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+
+    let start_x = s.px
+    s.handle_key(108, 0, 1, 0)
+    s.handle_key(108, 0, 1, 0)
+    assert s.queue_len == 2
+    for _ in 0..12 {
+        s.step(0.025, 1280, 720, mut cmd, mut data, mut idx)
+    }
+    assert s.px == start_x + 2
+    assert s.turn_count == 2
+
+    s.handle_key(50, 0, 1, 0)
+    assert s.wall_preset == 2
+    assert s.dungeon_dirty == 1
+    let len_remesh = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert count_opcode(cmd, len_remesh, CMD_UPLOAD_MESH) == 1
+
+    s.handle_key(51, 0, 1, 0)
+    assert s.speed_preset == 0
+    assert absf(step_dur_for_preset(s.speed_preset) - 0.070) < 0.001
+
+    s.px = 5
+    s.py = 9
+    s.anim_kind = ANIM_IDLE
+    s.handle_key(104, 0, 1, 0)
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert s.px == 5
+    assert s.anim_kind == ANIM_BUMP
+}
+
+test "pointer hit tests console push keys wheel zoom and tile stepping" {
+    let s = new_test_state()
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+
+    let hud = compute_hud_layout(1280, 720)
+    let zb = hud.btns[BTN_ZOOM.to_u64()]
+    s.handle_pointer(PTR_MOVE, zb.x + zb.w * 0.5, zb.y + zb.h * 0.5, 0, 0.0)
+    assert s.hover_btn == BTN_ZOOM
+    assert s.zoom_target < 0.5
+    s.handle_pointer(PTR_DOWN, zb.x + zb.w * 0.5, zb.y + zb.h * 0.5, 0, 0.0)
+    assert s.zoom_target > 0.5
+    assert s.btn_press[BTN_ZOOM.to_u64()] > 0.0
+
+    s.handle_pointer(PTR_WHEEL, 640.0, 300.0, 0, -1.0)
+    assert s.zoom_target < 0.9
+
+    let wb = hud.btns[BTN_WALL.to_u64()]
+    let prev_wall = s.wall_preset
+    s.handle_pointer(PTR_DOWN, wb.x + wb.w * 0.5, wb.y + wb.h * 0.5, 0, 0.0)
+    assert s.wall_preset != prev_wall
+
+    s.zoom_target = 0.0
+    s.zoom_t = 0.0
+    s.cam_x = 12.0
+    s.cam_z = 11.0
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    s.handle_pointer(PTR_MOVE, 640.0, 260.0, 0, 0.0)
+    assert s.hover_tile_x >= 0
+    assert s.hover_tile_y >= 0
+}
+
+test "shift run stops at doorway and audio events flush cleanly" {
+    let s = new_test_state()
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+
+    s.handle_key(75, 1, 1, 0)
+    let saw_audio = false
+    for _ in 0..24 {
+        let n = s.step(0.025, 1280, 720, mut cmd, mut data, mut idx)
+        if count_opcode(cmd, n, CMD_AUDIO_EVENTS) == 1 {
+            saw_audio = true
+        }
+    }
+    assert saw_audio
+    assert s.py == 8
+    assert s.tiles[tile_idx(s.px, s.py)] == TILE_DOOR
+    assert s.running == 0
+    let idle_n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert count_opcode(cmd, idle_n, CMD_AUDIO_EVENTS) == 0
+}
+
+test "font atlas encodes glyphs and full dungeon fits wire capacities" {
+    let s = new_test_state()
+    for i in 0u64..MAP_SIZE {
+        if s.tiles[i] != TILE_VOID {
+            s.vis[i] = VIS_VISIBLE
+        }
+    }
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    let n = s.step(0.016, 1920, 1080, mut cmd, mut data, mut idx)
+    assert n > 0
+    assert n < CMD_CAPACITY
+    assert count_opcode(cmd, n, CMD_UPLOAD_TEXTURE) == 1
+    assert count_opcode(cmd, n, CMD_UPLOAD_MESH) == 10
+
+    let i: u64 = 0
+    let limit = n.to_u64()
+    let tex_off: u64 = 0
+    let max_data_end: u64 = 0
+    let max_idx_end: u64 = 0
+    while i + 2 <= limit {
+        let op = cmd[i]
+        let argc = cmd[i + 1].to_u64()
+        if i + 2 + argc > limit { break }
+        if op == CMD_UPLOAD_TEXTURE && argc == 5 {
+            tex_off = cmd[i + 6].to_u64()
+        } else if op == CMD_UPLOAD_MESH && argc == 5 {
+            let vc = cmd[i + 3].to_u64()
+            let ic = cmd[i + 4].to_u64()
+            let doff = cmd[i + 5].to_u64()
+            let ioff = cmd[i + 6].to_u64()
+            if doff + vc * VERT_STRIDE > max_data_end { max_data_end = doff + vc * VERT_STRIDE }
+            if ioff + ic > max_idx_end { max_idx_end = ioff + ic }
+        }
+        i += 2 + argc
+    }
+    assert max_data_end > 40000
+    assert max_data_end < DATA_CAPACITY.to_u64()
+    assert max_idx_end > 10000
+    assert max_idx_end < IDX_CAPACITY.to_u64()
+
+    let a_cell_x: u64 = 1 * 8
+    let a_cell_y: u64 = 2 * 8
+    let lit_px: u32 = 0
+    for py in 0u64..8u64 {
+        for px in 0u64..8u64 {
+            if data[tex_off + (a_cell_y + py) * 128 + (a_cell_x + px)] > 0.5 {
+                lit_px += 1
+            }
+        }
+    }
+    assert lit_px >= 16
+}
+
