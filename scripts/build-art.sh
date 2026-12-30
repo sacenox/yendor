@@ -3,20 +3,17 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-./art/dungeon/build.sh &
-PID_DUNGEON=$!
-./art/actors/build.sh &
-PID_ACTORS=$!
-./art/items/build.sh &
-PID_ITEMS=$!
-./art/hud/build.sh &
-PID_HUD=$!
+PIDS=""
+for script in art/*/build.sh; do
+    [ -x "$script" ] || continue
+    "$script" &
+    PIDS="$PIDS $!"
+done
 
 FAIL=0
-wait "$PID_DUNGEON" || FAIL=1
-wait "$PID_ACTORS" || FAIL=1
-wait "$PID_ITEMS" || FAIL=1
-wait "$PID_HUD" || FAIL=1
+for pid in $PIDS; do
+    wait "$pid" || FAIL=1
+done
 
 if [ "$FAIL" -ne 0 ]; then
     echo "build-art.sh: one or more art pipelines failed." >&2

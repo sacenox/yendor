@@ -1,0 +1,71 @@
+namespace yendor
+
+priv fn make_state() -> State {
+    let s = State {
+        sim: SimState { depth: 0, turn: 0, hp: 0, max_hp: 0 },
+        input: InputState { last_key: 0, last_mods: 0, pointer_x: 0.0, pointer_y: 0.0, pointer_down: 0 },
+        elapsed: 0.0,
+        width: 1280,
+        height: 720,
+        frame_count: 0,
+    }
+    s.init()
+    s
+}
+
+priv fn count_op(cmd: [u32], len: u32, target: u32) -> u32 {
+    let i: u64 = 0
+    let count: u32 = 0
+    let limit = len.to_u64()
+    while i + 2 <= limit {
+        let op = cmd[i]
+        let argc = cmd[i + 1].to_u64()
+        if i + 2 + argc > limit { break }
+        if op == target { count += 1 }
+        i += 2 + argc
+    }
+    count
+}
+
+test "math matrix inverse and ray plane hit" {
+    let eye = vec3(0.0, 14.0, 16.0)
+    let target = vec3(0.0, 0.0, 0.0)
+    let proj = mat4_perspective(36.0 * DEG_TO_RAD, 1280.0 / 720.0, 0.5, 160.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    let vp = mat4_mul(proj, view)
+    let .Some(inv) = mat4_invert(vp) else {
+        assert false
+        return
+    }
+    let ray = screen_ray(inv, 640.0, 360.0, 1280.0, 720.0)
+    let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
+        assert false
+        return
+    }
+    assert absf(hit.x) < 0.05
+    assert absf(hit.y) < 0.01
+    assert absf(hit.z) < 0.05
+}
+
+test "stub state emits valid blood-moon monolith command stream" {
+    let s = make_state()
+    assert s.sim.depth == 1
+    assert s.sim.hp == 12
+    assert s.sim.turn == 0
+
+    s.handle_key(108, 0, 1, 0)
+    assert s.sim.turn == 1
+    assert s.input.last_key == 108
+
+    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    let written = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert written > 0
+    assert written < CMD_CAPACITY
+    assert count_op(cmd, written, CMD_CLEAR) == 1
+    assert count_op(cmd, written, CMD_CAMERA) == 1
+    assert count_op(cmd, written, CMD_LIGHTS) == 1
+    assert count_op(cmd, written, CMD_UI_QUADS) == 1
+    assert text_width_str("YENDOR", 24.0) > 40.0
+}

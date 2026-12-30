@@ -1,0 +1,44 @@
+namespace yendor
+
+pub fn emit_stub_frame(
+    elapsed: f32,
+    width: u32,
+    height: u32,
+    mut cmd: [u32],
+    mut data: [f32],
+    mut _idx: [u32],
+) -> u32 {
+    let w = CmdWriter.new()
+    let fw = if width > 0 { width.to_f32() } else { 1280.0 }
+    let fh = if height > 0 { height.to_f32() } else { 720.0 }
+    let aspect = fw / maxf(fh, 1.0)
+
+    w.emit_clear(mut cmd, mut data, 0.020, 0.020, 0.027, 1.0)
+
+    let eye = vec3(0.0, 14.0, 16.0)
+    let target = vec3(0.0, 0.0, 0.0)
+    let proj = mat4_perspective(36.0 * DEG_TO_RAD, aspect, 0.5, 160.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    let vp = mat4_mul(proj, view)
+    let key_dir = vec3(-0.45, 0.82, 0.35).normalize()
+    w.emit_camera(mut cmd, mut data, vp, eye, elapsed, key_dir, 0.14, 0.0, 0.0, 1.0)
+
+    let light_off = w.data_len.to_u32()
+    let n_lights: u32 = 0
+    if w.push_light(mut data, 0.0, 6.0, 2.0, 18.0, 0.90, 0.14, 0.16, 1.8) {
+        n_lights += 1
+    }
+    w.emit_lights(mut cmd, n_lights, light_off)
+
+    let ui_off = w.data_len.to_u32()
+    let quads: u32 = 0
+    let title = "YENDOR : BLOOD-MOON MONOLITH"
+    let title_sz = clampf(fh * 0.036, 18.0, 34.0)
+    let tw = text_width_str(title, title_sz)
+    let tx = (fw - tw) * 0.5
+    let ty = fh * 0.48
+    quads += emit_text(mut w, mut data, title, tx, ty, title_sz, 0.91, 0.88, 0.82, 1.0)
+    w.emit_ui_quads(mut cmd, FONT_TEX_ID, quads, ui_off)
+
+    w.cmd_len.to_u32()
+}

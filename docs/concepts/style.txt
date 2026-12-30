@@ -1,1 +1,29 @@
-Style: high-angle tactical 3D overhead diorama matching docs/concepts/05-ui-hud.png, faithful to classic Rogue 5.4.4 and Glenn Wichman's light-hearted, whimsical Spelunky-meets-D&D sensibility (never grimdark, never gory). A classic 3x3 grid of rectangular beveled stone-brick dungeon rooms linked by narrow winding stone corridors with arched wooden doors and sunken square stone staircases, floating in a pitch-black unexplored void. Three crisp visibility states: active rooms illuminated by warm golden flickering wall torches on sandy-ochre stone floor tiles; explored memory rooms and corridors rendered in cool muted blue-slate stone with no monsters shown; unexplored space pure black void. Characters and items have chunky, toy-like, hand-painted stylized 3D silhouettes with vibrant color coding so every actor, potion, scroll, wand, and gold pile reads instantly at whole-floor scale: Rodney is a scruffy wide-eyed adventurer in compact armor with a bulky backpack; monsters are playful, expressive D&D creatures. All in-engine UI is crafted as cohesive physical 3D miniature dungeon hardware matching docs/concepts/05-ui-hud.png and docs/concepts/06-ui-inventory.png—beveled dark dungeon stone, forged iron, aged riveted brass corner brackets, stitched dark leather, and thick blown glass—inspired by Diablo 3's tactile hero-and-globes RPG interface integrated directly into the 3D tabletop scene: physical glass health and food globes in iron claw cradles, recessed equipment sockets holding real 3D miniature gear, empty carved ankh Amulet socket, a 3D hero turntable pedestal and compartmentalized leather pack cubbies in the opened equipment case, riveted beveled-stone ledger plaques for combat logs/prompts/tooltips/tombstone memorials, warm torch-amber (#e5a54b) backlit active indicators and engraved antique-brass mechanical push-keys, crimson (#d9534f) reserved strictly for low health and cursed states, and crisp legible sans-serif and tabular monospace typography. No web/DOM chrome, no neon bloom, no watermarks.
+Blood-Moon Monolith — Yendor Art Direction & Style Spec
+
+Core Aesthetic:
+- Monumental, tactile 3D tabletop dungeon carved from brutalist black basalt monoliths floating over a pitch-black subterranean abyss.
+- Mike Mignola (Hellboy) woodcut/graphic-novel chiaroscuro translated into crisp 3D sculpture: razor-sharp ink-black shadows, chunky chipped beveled stone facets, stark bone-white moonlight highlights, and explosive glossy arterial crimson as the single vivid hero color.
+- Unmistakable silhouettes at full-floor zoom (3 to 9 rooms visible at once) against matte dark basalt.
+
+Strict Hex Palette:
+- Abyss & Ink Shadows:     #050507 to #0c0d11 (pitch-black void, hard shadow faces, hand-inked crevice darkening, recessed silhouettes)
+- Basalt Monolith:         #1c1e24 to #343842 (matte charcoal volcanic stone, beveled ashlar blocks, floating craggy undersides, HUD slab)
+- Cold Slate / Fog:        #272e3a to #434e5e (EXPLORED rooms, corridor masonry, cold bone-moon rim light)
+- Oxidized Iron:           #3a3432 to #5c524c (heavy doors, armor, weapons, portcullises)
+- Stark Bone / Ivory:      #d8d3c8 to #f2ede2 (Wanderer mask, inscribed stone scroll tablets, phantom shroud, hunger bar, chiseled HUD numerals, RIP wildflowers)
+- Hammered Gold (sparse):  #c99b3b to #e6be5c (gold sigil coins, Amulet of Yendor frame, rare gilded inlays only)
+- Arterial Crimson (hero): #9e1118 to #e62429, glowing core #ff4a3a (Wanderer cloak, floor blood-channels, blood-moon shafts, ruby HP well, monster eyes/maws, crimson phials, Amulet heart)
+- Frost Slate (I only):    cold crystalline bone-white/frost-slate reserved strictly for Ice Monster (I)
+
+Material & Sculpting Rules (Non-Negotiable):
+1. Zero generic medieval fantasy clutter: no brown mud, no wooden barrels/crates, no Victorian brass gauges or porcelain knobs. Only carved basalt/obsidian, dark oxidized iron, stark bone/ivory, dark glass, sparse hammered gold, and glossy arterial crimson.
+2. Real chiaroscuro, never flat ambient wash: shadows drop near-black (#08090c); lit surfaces receive dramatic raking arterial crimson or pale bone-moonlight with crisp Fresnel rim highlights.
+3. Chunky beveled geometry + baked cavity AO & ink crevices: sculpt bold faceted silhouettes with chipped bevels, recessed joints, and baked cavity AO / dark crevice ink + subtle edge highlights into clean UV-mapped PBR textures (>= 512x512). NEVER use 64x64 box-UV noise on smooth primitives.
+4. Floating monolith architecture: dungeon rooms and corridors sit on thick carved basalt slabs with craggy stepped undersides dropping into the pitch-black abyss.
+5. Jewel-like pickup readability: floor relics (faceted dark-glass phials, inscribed bone stone tablets, stamped hammered-gold coin stacks, obsidian gemstone rings, bone/iron wands, weapons, armor, Amulet of Yendor) read crisply at both macro close-up and high-angle gameplay distance.
+
+Reference Plates in docs/concepts/:
+- 01-gameplay.jpg      Primary gameplay view, floating monolith rooms, crimson/bone light shafts, floor blood-channels, foreground obsidian HUD
+- 02-actors.jpg        Wanderer (@) and 8 showcase monsters (B H A I P X V D)
+- 03-dungeon-items.jpg Modular basalt dungeon kit, Amulet of Yendor, relics & items, and 6 classic traps
+- 04-hud-rip.jpg       Foreground obsidian HUD close-up, carved stone-tablet Pack overlay (i), and RIP Monolith death screen

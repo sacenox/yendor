@@ -1,0 +1,36 @@
+namespace yendor
+
+@repr(C)
+@derive(Copy)
+pub struct InputState {
+    pub last_key: u32,
+    pub last_mods: u32,
+    pub pointer_x: f32,
+    pub pointer_y: f32,
+    pub pointer_down: u32,
+}
+
+pub fn InputState.init(mut inp: InputState) {
+    inp.last_key = 0
+    inp.last_mods = 0
+    inp.pointer_x = 0.0
+    inp.pointer_y = 0.0
+    inp.pointer_down = 0
+}
+
+pub fn InputState.on_key(mut inp: InputState, key_code: u32, mods: u32, down: u32, _repeat: u32) -> bool {
+    if down == 0 { return false }
+    inp.last_key = key_code
+    inp.last_mods = mods
+    true
+}
+
+pub fn InputState.on_pointer(mut inp: InputState, kind: u32, x: f32, y: f32, _button: u32, _wheel: f32) {
+    inp.pointer_x = x
+    inp.pointer_y = y
+    if kind == 2 {
+        inp.pointer_down = 1
+    } else if kind == 3 {
+        inp.pointer_down = 0
+    }
+}

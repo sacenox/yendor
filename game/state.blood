@@ -1,0 +1,46 @@
+namespace yendor
+
+@repr(C)
+pub struct State {
+    pub sim: SimState,
+    pub input: InputState,
+    pub elapsed: f32,
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: u32,
+}
+
+pub fn State.init(mut s: State) {
+    s.sim.init()
+    s.input.init()
+    s.elapsed = 0.0
+    s.width = 1280
+    s.height = 720
+    s.frame_count = 0
+}
+
+pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repeat: u32) {
+    if s.input.on_key(key_code, mods, down, repeat) {
+        s.sim.advance_turn()
+    }
+}
+
+pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
+    s.input.on_pointer(kind, x, y, button, wheel)
+}
+
+pub fn State.step(
+    mut s: State,
+    dt: f32,
+    width: u32,
+    height: u32,
+    mut cmd: [u32],
+    mut data: [f32],
+    mut idx: [u32],
+) -> u32 {
+    s.elapsed += clampf(dt, 0.0, 0.1)
+    if width > 0 { s.width = width }
+    if height > 0 { s.height = height }
+    s.frame_count += 1
+    emit_stub_frame(s.elapsed, s.width, s.height, mut cmd, mut data, mut idx)
+}

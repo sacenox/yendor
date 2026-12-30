@@ -1,0 +1,21 @@
+namespace yendor
+
+@repr(C)
+@derive(Copy)
+pub struct SimState {
+    pub depth: u32,
+    pub turn: u32,
+    pub hp: i32,
+    pub max_hp: i32,
+}
+
+pub fn SimState.init(mut sim: SimState) {
+    sim.depth = 1
+    sim.turn = 0
+    sim.hp = 12
+    sim.max_hp = 12
+}
+
+pub fn SimState.advance_turn(mut sim: SimState) {
+    sim.turn += 1
+}
