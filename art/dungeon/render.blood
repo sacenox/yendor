@@ -1,66 +1,13 @@
 use baku;
 
-fn setup_dungeon_lights(s: baku.Scene, diorama: bool) needs { baku.Baku } fails { baku.BaError } {
-    let _ = s.sky(0.0010, 0.0014, 0.0026)?
-    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.30, gamma: 1.0 })?
-
-    if diorama {
-        let _ = s.light(
-            baku.area(1100.0, 3.0)
-                .at(-4.8, -5.2, 6.4)
-                .look_at(1.8, 1.4, 0.1)
-                .color(0.82, 0.90, 1.00)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(780.0, 1.8)
-                .at(2.4, 4.4, 5.2)
-                .look_at(1.0, 1.2, 0.2)
-                .color(1.00, 0.10, 0.12)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(520.0, 3.8)
-                .at(4.6, -6.2, -0.6)
-                .look_at(2.0, 0.8, -0.45)
-                .color(0.42, 0.54, 0.74)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(420.0, 2.6)
-                .at(6.5, -2.5, 4.5)
-                .look_at(4.8, 1.0, 0.0)
-                .color(0.76, 0.86, 1.00)
-        )?.hide_from_camera()?
-    } else {
-        let _ = s.light(
-            baku.area(620.0, 2.4)
-                .at(-4.4, -4.0, 4.8)
-                .look_at(0.0, 0.0, 0.0)
-                .color(0.86, 0.92, 1.00)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(540.0, 2.0)
-                .at(4.6, 2.8, 4.2)
-                .look_at(0.0, 0.0, 0.1)
-                .color(1.00, 0.12, 0.14)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(340.0, 3.4)
-                .at(-1.2, -5.6, -0.9)
-                .look_at(0.0, 0.0, -0.45)
-                .color(0.44, 0.54, 0.74)
-        )?.hide_from_camera()?
-
-        let _ = s.light(
-            baku.area(170.0, 2.8)
-                .at(0.4, 0.6, 5.4)
-                .look_at(0.0, 0.0, 0.1)
-                .color(0.82, 0.88, 0.98)
-        )?.hide_from_camera()?
-    }
+fn lights_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.0005, 0.0006, 0.0011)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "AgX - Medium High Contrast", exposure: 0.55, gamma: 1.0 })?
+    let _ = s.light(baku.area(3600.0, 2.0).at(-9.5, -3.5, 6.5).look_at(0.0, 0.0, -0.4).color(0.82, 0.90, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.area(1800.0, 2.0).at(6.5, 6.5, 3.5).look_at(0.0, 0.5, -0.2).color(1.00, 0.09, 0.08))?.hide_from_camera()?
+    let _ = s.light(baku.area(700.0, 6.0).at(2.0, -9.0, -5.5).look_at(0.0, 0.0, -1.2).color(0.40, 0.50, 0.70))?.hide_from_camera()?
+    let _ = s.light(baku.area(900.0, 4.0).at(-2.0, 7.0, -4.5).look_at(0.0, 0.0, -1.2).color(0.55, 0.62, 0.80))?.hide_from_camera()?
+    let _ = s.light(baku.area(260.0, 6.0).at(1.0, -2.0, 8.0).look_at(0.0, 0.0, 0.0).color(0.75, 0.82, 0.95))?.hide_from_camera()?
 }
 
 fn import_blend_at(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
@@ -76,31 +23,20 @@ fn import_blend_at(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32)
 }
 
 pub fn render_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
-    import_blend_at(s, "build/dungeon-floor-lit.blend", -1.62, -1.08, 0.0, 0.0)?
-    import_blend_at(s, "build/dungeon-floor-corridor.blend", 0.00, -1.08, 0.0, 0.0)?
-    import_blend_at(s, "build/dungeon-stairs.blend", 1.62, -1.08, 0.0, 0.0)?
-
-    import_blend_at(s, "build/dungeon-wall.blend", -1.62, 0.95, 0.0, 0.0)?
-    import_blend_at(s, "build/dungeon-doorway.blend", 0.00, 0.95, 0.0, 0.0)?
-    import_blend_at(s, "build/dungeon-obelisk.blend", 1.62, 0.95, -0.35, 0.25)?
-
-    setup_dungeon_lights(s, false)?
-
+    import_blend_at(s, "build/dungeon-floor-plain.blend", -3.0, -1.2, 0.0, 0.0)?
+    import_blend_at(s, "build/dungeon-floor-lit.blend", -1.0, -1.2, 0.0, 0.0)?
+    import_blend_at(s, "build/dungeon-floor-corridor.blend", 1.0, -1.2, 0.0, 0.0)?
+    import_blend_at(s, "build/dungeon-stairs.blend", 3.0, -1.2, 0.0, 0.0)?
+    import_blend_at(s, "build/dungeon-wall.blend", -2.0, 1.6, 1.25, 0.0)?
+    import_blend_at(s, "build/dungeon-doorway.blend", 0.0, 1.6, 1.25, 0.0)?
+    import_blend_at(s, "build/dungeon-obelisk.blend", 2.0, 1.6, 1.25, 0.35)?
+    lights_hero(s)?
     let _ = s.shot(baku.Shot {
         frame: 0u32,
         name: "DungeonCyclesHero",
-        camera: baku.camera(46.0).at(-2.95, -6.10, 3.05).look_at(0.05, 0.0, -0.02),
+        camera: baku.camera(40.0).at(-2.4, -11.6, 3.7).look_at(0.0, 0.2, -0.05),
     })?
-
-    let film = baku.Film {
-        width: 1440,
-        height: 900,
-        samples: 48,
-        engine: "CYCLES",
-        device: "AUTO",
-        shutter: 0.0,
-        denoise: true,
-    }
+    let film = baku.Film { width: 1600, height: 1000, samples: 48, engine: "CYCLES", device: "AUTO", shutter: 0.0, denoise: true }
     let _ = s.render(film, "build/dungeon-cycles-hero.png", 0u32)?
 }
 
@@ -118,85 +54,91 @@ fn load_glb_proto(s: baku.Scene, path: str) -> Vec<baku.Obj> needs { baku.Baku }
     out
 }
 
-fn place_proto(proto: [baku.Obj], tag: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+fn place(proto: [baku.Obj], tag: str, px: f32, py: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
     for i in 0u64..proto.len() {
-        let dup = proto[i].duplicate("${tag}_${i}")?
-        let _ = dup.at(px, py, pz)?.rot(0.0, 0.0, rz)?
+        let dup = proto[i].instance("${tag}_${i}")?
+        let _ = dup.at(px, py, 0.0)?.rot(0.0, 0.0, rz)?
     }
 }
 
-fn hide_proto(proto: [baku.Obj]) needs { baku.Baku } fails { baku.BaError } {
+fn drop_proto(proto: [baku.Obj]) needs { baku.Baku } fails { baku.BaError } {
     for o in proto {
         let _ = o.delete()?
     }
 }
 
+fn is_lit(x: i32, y: i32) -> bool {
+    (x == 2 && y >= 1 && y <= 3) || (y == 2 && x >= 1 && x <= 3)
+}
+
 pub fn render_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let p_pln = load_glb_proto(s, "web/models/dungeon-floor-plain.glb")?
     let p_lit = load_glb_proto(s, "web/models/dungeon-floor-lit.glb")?
     let p_cor = load_glb_proto(s, "web/models/dungeon-floor-corridor.glb")?
     let p_wal = load_glb_proto(s, "web/models/dungeon-wall.glb")?
     let p_dor = load_glb_proto(s, "web/models/dungeon-doorway.glb")?
     let p_str = load_glb_proto(s, "web/models/dungeon-stairs.glb")?
     let p_obl = load_glb_proto(s, "web/models/dungeon-obelisk.glb")?
+    let hp = 1.5707963f32
 
-    let lit_xs: [f32] = [0.0, 1.0, 2.0, 0.0, 2.0, 0.0, 1.0, 2.0]
-    let lit_ys: [f32] = [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0]
-    for i in 0u64..lit_xs.len() {
-        place_proto(p_lit, "FL_${i}", lit_xs[i], lit_ys[i], 0.0, 0.0)?
+    for y in 0i32..4i32 {
+        for x in 0i32..5i32 {
+            let fx = x.to_f32()
+            let fy = y.to_f32()
+            if x == 3 && y == 0 {
+                place(p_str, "ST_${x}_${y}", fx, fy, 0.0)?
+            } else if is_lit(x, y) {
+                place(p_lit, "FL_${x}_${y}", fx, fy, 0.0)?
+            } else {
+                place(p_pln, "FP_${x}_${y}", fx, fy, 0.0)?
+            }
+        }
     }
-
-    place_proto(p_str, "ST_0", 1.0, 1.0, 0.0, 0.0)?
-
-    let wal_xs: [f32] = [-1.0, -1.0, -1.0, -1.0, 0.0, 2.0, 3.0, 3.0, 3.0]
-    let wal_ys: [f32] = [0.0, 1.0, 2.0, 3.0, 3.0, 3.0, 3.0, 2.0, 0.0]
-    for i in 0u64..wal_xs.len() {
-        place_proto(p_wal, "WL_${i}", wal_xs[i], wal_ys[i], 0.0, 0.0)?
+    for x in -1i32..6i32 {
+        place(p_wal, "WN_${x}", x.to_f32(), 4.0, 0.0)?
     }
-
-    place_proto(p_dor, "DR_N", 1.0, 3.0, 0.0, 0.0)?
-    place_proto(p_dor, "DR_E", 3.0, 1.0, 0.0, 1.570796)?
-
-    let cor_xs: [f32] = [1.0, 1.0, 4.0, 5.0, 6.0]
-    let cor_ys: [f32] = [4.0, 5.0, 1.0, 1.0, 1.0]
-    for i in 0u64..cor_xs.len() {
-        place_proto(p_cor, "CR_${i}", cor_xs[i], cor_ys[i], 0.0, 0.0)?
+    for y in 0i32..4i32 {
+        place(p_wal, "WW_${y}", -1.0, y.to_f32(), 0.0)?
     }
+    place(p_dor, "DR", 5.0, 2.0, hp)?
+    place(p_wal, "WE_3", 5.0, 3.0, 0.0)?
+    for x in 6i32..9i32 {
+        place(p_cor, "CR_${x}", x.to_f32(), 2.0, 0.0)?
+    }
+    for y in 1i32..4i32 {
+        for x in 9i32..11i32 {
+            place(p_pln, "LP_${x}_${y}", x.to_f32(), y.to_f32(), 0.0)?
+        }
+    }
+    place(p_wal, "LW_0", 9.0, 4.0, 0.0)?
+    place(p_wal, "LW_1", 10.0, 4.0, 0.0)?
+    place(p_obl, "OB_0", 0.0, 3.0, 0.0)?
+    place(p_obl, "OB_1", 4.0, 3.0, 0.0)?
+    place(p_obl, "OB_2", 10.0, 2.0, 0.0)?
 
-    place_proto(p_obl, "OB_1", 0.0, 2.0, 0.0, 0.0)?
-    place_proto(p_obl, "OB_2", 2.0, 2.0, 0.0, 0.0)?
+    drop_proto(p_pln)?
+    drop_proto(p_lit)?
+    drop_proto(p_cor)?
+    drop_proto(p_wal)?
+    drop_proto(p_dor)?
+    drop_proto(p_str)?
+    drop_proto(p_obl)?
 
-    hide_proto(p_lit)?
-    hide_proto(p_cor)?
-    hide_proto(p_wal)?
-    hide_proto(p_dor)?
-    hide_proto(p_str)?
-    hide_proto(p_obl)?
-
-    setup_dungeon_lights(s, true)?
+    let _ = s.sky(0.0005, 0.0006, 0.0011)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "AgX - Medium High Contrast", exposure: 0.8, gamma: 1.0 })?
+    let _ = s.light(baku.area(7000.0, 3.0).at(-6.0, -4.0, 10.0).look_at(4.0, 2.0, 0.0).color(0.80, 0.88, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.spot(5200.0, 0.42, 0.45).at(2.6, 2.2, 9.0).look_at(2.0, 2.0, 0.0).color(1.00, 0.08, 0.06))?.hide_from_camera()?
+    let _ = s.light(baku.area(1800.0, 3.0).at(14.0, -1.0, 7.0).look_at(9.5, 2.0, 0.0).color(0.75, 0.84, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.area(900.0, 2.0).at(9.5, 0.5, 2.6).look_at(5.4, 2.0, 0.6).color(0.70, 0.80, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.area(700.0, 3.0).at(6.0, 10.0, 2.5).look_at(5.0, 2.0, -0.6).color(1.00, 0.10, 0.09))?.hide_from_camera()?
+    let _ = s.light(baku.area(2200.0, 10.0).at(9.0, -11.0, -7.0).look_at(5.0, 2.0, -1.4).color(0.36, 0.46, 0.66))?.hide_from_camera()?
+    let _ = s.light(baku.area(1600.0, 8.0).at(2.0, 12.0, -6.0).look_at(5.0, 2.0, -1.4).color(0.50, 0.58, 0.78))?.hide_from_camera()?
 
     let _ = s.shot(baku.Shot {
         frame: 0u32,
         name: "DioramaIso",
-        camera: baku.camera(42.0).at(5.80, -7.10, 4.75).look_at(1.90, 1.40, -0.05),
+        camera: baku.camera(34.0).at(14.6, -8.8, 8.8).look_at(4.9, 1.7, -0.55),
     })?
-
-    let _ = s.shot(baku.Shot {
-        frame: 1u32,
-        name: "DioramaClose",
-        camera: baku.camera(44.0).at(-1.35, -4.35, 2.85).look_at(1.50, 1.45, 0.15),
-    })?
-
-    let film = baku.Film {
-        width: 1440,
-        height: 620,
-        samples: 44,
-        engine: "CYCLES",
-        device: "AUTO",
-        shutter: 0.0,
-        denoise: true,
-    }
-    let _ = s.contact_sheet(film, "build/dungeon-game-glb.png", baku.ContactSheet {
-        frames: [0u32, 1u32],
-        columns: 1,
-    })?
+    let film = baku.Film { width: 1600, height: 900, samples: 48, engine: "CYCLES", device: "AUTO", shutter: 0.0, denoise: true }
+    let _ = s.render(film, "build/dungeon-game-glb.png", 0u32)?
 }

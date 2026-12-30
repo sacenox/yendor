@@ -1,442 +1,218 @@
 use baku;
 
-fn floor_lit_channel_sdf(u: f32, v: f32) -> f32 {
-    let ax = abs_f(u - 0.5f32)
-    let ay = abs_f(v - 0.5f32)
+fn plain_stones() -> Vec<f32> {
+    [
+        -0.5, -0.5, 0.18, 0.06,
+        0.18, -0.5, 0.5, 0.06,
+        -0.5, 0.06, -0.04, 0.5,
+        -0.04, 0.06, 0.5, 0.5,
+    ]
+}
+
+fn lit_stones() -> Vec<f32> {
+    [
+        -0.2, -0.2, 0.2, 0.2,
+        -0.5, -0.5, 0.2, -0.2,
+        0.2, -0.5, 0.5, 0.2,
+        -0.2, 0.2, 0.5, 0.5,
+        -0.5, -0.2, -0.2, 0.5,
+    ]
+}
+
+fn corridor_stones() -> Vec<f32> {
+    [
+        -0.5, -0.5, 0.5, -0.14,
+        -0.5, -0.14, 0.06, 0.5,
+        0.06, -0.14, 0.5, 0.5,
+    ]
+}
+
+fn crack_d(x: f32, y: f32, variant: u64) -> f32 {
     let d = 10.0f32
-
-    let d_outer_dia = abs_f((ax + ay) - 0.20f32) * 0.7071f32
-    d = min_f(d, d_outer_dia)
-
-    let d_inner_dia = abs_f((ax + ay) - 0.088f32) * 0.7071f32
-    d = min_f(d, d_inner_dia)
-
-    let d_cx = dist_seg(ax, ay, 0.20, 0.0, 0.50, 0.0)
-    let d_cy = dist_seg(ax, ay, 0.0, 0.20, 0.0, 0.50)
-    d = min_f(d, d_cx)
-    d = min_f(d, d_cy)
-
-    let d_par_x = dist_seg(ax, ay, 0.21, 0.068, 0.36, 0.068)
-    let d_par_y = dist_seg(ax, ay, 0.068, 0.21, 0.068, 0.36)
-    d = min_f(d, d_par_x * 1.25f32)
-    d = min_f(d, d_par_y * 1.25f32)
-
-    let d_diag = dist_seg(ax, ay, 0.36, 0.068, 0.42, 0.128)
-    let d_diag2 = dist_seg(ax, ay, 0.068, 0.36, 0.128, 0.42)
-    d = min_f(d, d_diag * 1.28f32)
-    d = min_f(d, d_diag2 * 1.28f32)
-
-    let d_fr1 = dist_seg(ax, ay, 0.24, 0.24, 0.37, 0.24)
-    let d_fr2 = dist_seg(ax, ay, 0.24, 0.24, 0.24, 0.37)
-    let d_fr3 = dist_seg(ax, ay, 0.37, 0.24, 0.42, 0.19)
-    let d_fr4 = dist_seg(ax, ay, 0.24, 0.37, 0.19, 0.42)
-    d = min_f(d, d_fr1 * 1.22f32)
-    d = min_f(d, d_fr2 * 1.22f32)
-    d = min_f(d, d_fr3 * 1.32f32)
-    d = min_f(d, d_fr4 * 1.32f32)
-
+    if variant == 0u64 {
+        d = min_f(d, dist_polyline(x, y, [-0.47, -0.31, -0.37, -0.27, -0.30, -0.18, -0.21, -0.15]))
+        d = min_f(d, dist_polyline(x, y, [-0.30, -0.18, -0.31, -0.08]))
+        d = min_f(d, dist_polyline(x, y, [0.47, -0.12, 0.40, -0.08, 0.34, -0.13, 0.27, -0.06]))
+        d = min_f(d, dist_polyline(x, y, [0.10, 0.47, 0.14, 0.38, 0.22, 0.33, 0.24, 0.24]))
+        d = min_f(d, dist_polyline(x, y, [-0.47, 0.34, -0.40, 0.30, -0.35, 0.21]))
+        d = min_f(d, dist_polyline(x, y, [0.02, -0.47, 0.05, -0.39, 0.13, -0.35]))
+    } else if variant == 1u64 {
+        d = min_f(d, dist_polyline(x, y, [-0.47, -0.42, -0.38, -0.37, -0.33, -0.28]))
+        d = min_f(d, dist_polyline(x, y, [0.47, 0.13, 0.40, 0.09, 0.33, 0.12]))
+        d = min_f(d, dist_polyline(x, y, [-0.13, 0.47, -0.09, 0.40, -0.02, 0.37]))
+    } else {
+        d = min_f(d, dist_polyline(x, y, [-0.47, -0.30, -0.36, -0.26, -0.28, -0.32, -0.18, -0.28]))
+        d = min_f(d, dist_polyline(x, y, [0.47, 0.20, 0.38, 0.25, 0.30, 0.21, 0.22, 0.29]))
+        d = min_f(d, dist_polyline(x, y, [-0.10, 0.47, -0.16, 0.38, -0.24, 0.35]))
+    }
     d
 }
 
-fn floor_lit_seam_sdf(u: f32, v: f32) -> f32 {
-    let ax = abs_f(u - 0.5f32)
-    let ay = abs_f(v - 0.5f32)
-    let d = 10.0f32
+fn rot4(x: f32, y: f32, q: u64) -> [f32; 2] {
+    if q == 0u64 { [x, y] } else if q == 1u64 { [y, 0.0f32 - x] } else if q == 2u64 { [0.0f32 - x, 0.0f32 - y] } else { [0.0f32 - y, x] }
+}
 
-    let edge_d = min_f(0.50f32 - ax, 0.50f32 - ay)
-    d = min_f(d, edge_d)
-
-    let d_sq = abs_f(max_f(ax, ay) - 0.435f32)
-    d = min_f(d, d_sq * 1.12f32)
-
-    let d_c1 = dist_seg(ax, ay, 0.435, 0.16, 0.50, 0.16)
-    let d_c2 = dist_seg(ax, ay, 0.16, 0.435, 0.16, 0.50)
-    d = min_f(d, d_c1 * 1.18f32)
-    d = min_f(d, d_c2 * 1.18f32)
-
-    let d_boss = abs_f(max_f(abs_f(ax - 0.34f32), abs_f(ay - 0.34f32)) - 0.048f32)
-    d = min_f(d, d_boss * 1.25f32)
-
-    let d_cr1a = dist_seg(u, v, 0.06, 0.89, 0.13, 0.84)
-    let d_cr1b = dist_seg(u, v, 0.13, 0.84, 0.16, 0.78)
-    let d_cr2a = dist_seg(u, v, 0.83, 0.11, 0.87, 0.18)
-    let d_cr2b = dist_seg(u, v, 0.87, 0.18, 0.93, 0.22)
-    d = min_f(d, d_cr1a * 1.65f32)
-    d = min_f(d, d_cr1b * 1.65f32)
-    d = min_f(d, d_cr2a * 1.65f32)
-    d = min_f(d, d_cr2b * 1.65f32)
-
+fn rune_d(x: f32, y: f32) -> f32 {
+    let ax = abs_f(x)
+    let ay = abs_f(y)
+    let d = abs_f(max_f(ax, ay) - 0.125f32)
+    d = min_f(d, abs_f(ax + ay - 0.062f32) * 0.7071f32)
+    for q in 0u64..4u64 {
+        let r = rot4(x, y, q)
+        d = min_f(d, dist_polyline(r[0], r[1], [0.125, 0.0, 0.235, 0.0, 0.235, 0.048, 0.345, 0.048, 0.345, 0.0, 0.5, 0.0]))
+        d = min_f(d, abs_f(max_f(abs_f(r[0] - 0.315f32), abs_f(r[1] - 0.315f32)) - 0.022f32))
+    }
     d
 }
 
-fn make_floor_lit_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+fn make_floor_mask(s: baku.Scene, name: str, stones: [f32], crack_var: u64, runes: bool) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
     let w = 512u32
     let h = 512u32
     let pixels: Vec<u8> = []
     for yi in 0u32..h {
-        let v = (yi.to_f32() + 0.5f32) / h.to_f32()
+        let y = (yi.to_f32() + 0.5f32) / h.to_f32() - 0.5f32
         for xi in 0u32..w {
-            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
-            let dc = floor_lit_channel_sdf(u, v)
-            let ds = floor_lit_seam_sdf(u, v)
-
-            let ch_w = 0.0155f32
-            let em_f = 1.0f32 - smoothstep(0.0025f32, ch_w, dc)
-
-            let ch_ink = smoothstep(ch_w * 0.70f32, ch_w * 1.15f32, dc) * (1.0f32 - smoothstep(ch_w * 1.15f32, ch_w * 2.10f32, dc))
-            let seam_ink = 1.0f32 - smoothstep(0.004f32, 0.015f32, ds)
-            let ink_f = clamp01(max_f(seam_ink, ch_ink * 0.96f32))
-
-            let ch_groove = 1.0f32 - smoothstep(0.002f32, ch_w * 1.25f32, dc)
-            let seam_groove = 1.0f32 - smoothstep(0.003f32, 0.014f32, ds)
-            let lip_ch = smoothstep(ch_w * 1.20f32, ch_w * 1.85f32, dc) * (1.0f32 - smoothstep(ch_w * 1.85f32, ch_w * 2.85f32, dc))
-            let lip_sm = smoothstep(0.013f32, 0.021f32, ds) * (1.0f32 - smoothstep(0.021f32, 0.036f32, ds))
-            let height_f = clamp01(0.50f32 - 0.45f32 * max_f(ch_groove, seam_groove * 0.85f32) + 0.25f32 * max_f(lip_ch, lip_sm))
-
-            pixels.push(to_u8_clamped(em_f))
-            pixels.push(to_u8_clamped(height_f))
-            pixels.push(to_u8_clamped(ink_f))
+            let x = (xi.to_f32() + 0.5f32) / w.to_f32() - 0.5f32
+            let dj = dist_rect_outline(x, y, stones)
+            let dc = crack_d(x, y, crack_var)
+            let joint_ink = 1.0f32 - smoothstep(0.002f32, 0.0065f32, dj)
+            let crack_ink = 1.0f32 - smoothstep(0.0012f32, 0.0042f32, dc)
+            let crack_groove = 1.0f32 - smoothstep(0.001f32, 0.005f32, dc)
+            let em = if runes {
+                let dr = rune_d(x, y)
+                let core = 1.0f32 - smoothstep(0.0016f32, 0.0040f32, dr)
+                let halo = (1.0f32 - smoothstep(0.004f32, 0.011f32, dr)) * 0.16f32
+                max_f(core, halo)
+            } else {
+                0.0f32
+            }
+            let rune_ink = if runes {
+                let dr = rune_d(x, y)
+                smoothstep(0.0036f32, 0.0052f32, dr) * (1.0f32 - smoothstep(0.0058f32, 0.0090f32, dr)) * 0.55f32
+            } else {
+                0.0f32
+            }
+            let rune_groove = if runes {
+                1.0f32 - smoothstep(0.0025f32, 0.0062f32, rune_d(x, y))
+            } else {
+                0.0f32
+            }
+            let ink = clamp01(max_f(max_f(joint_ink * 0.85f32, crack_ink * 0.92f32), rune_ink))
+            let height = clamp01(0.5f32 - 0.42f32 * max_f(crack_groove, rune_groove))
+            pixels.push(to_u8_clamped(em))
+            pixels.push(to_u8_clamped(height))
+            pixels.push(to_u8_clamped(ink))
             pixels.push(255u8)
         }
     }
-    let img = s.image_from_rgba8("FloorLitMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let img = s.image_from_rgba8(name, w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
     let _ = s.image_pack(img)?
     img
 }
 
-fn make_floor_lit_mat(s: baku.Scene, mask_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
-    let g = s.graph("FloorLitBasaltMat")?
-    let tc = g.tex_coord()?
-    let n1 = g.noise(11.0, 7.0, 0.65)?.input("Vector", tc, "Object")?
-    let n2 = g.voronoi(8.5, "F1")?.input("Vector", tc, "Object")?
-    let n3 = g.noise(28.0, 5.0, 0.60)?.input("Vector", tc, "Object")?
-
-    let surf_mix = g.mix_color("MIX", 0.56)?
-        .vec("A", col_basalt_dark())?
-        .vec("B", col_basalt_light())?
-        .input("Factor", n1, "Fac")?
-
-    let ao = g.ao(0.24, 16)?
-    let ao_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.16, color: [0.018, 0.018, 0.024, 1.0] },
-        baku.RampStop { pos: 0.52, color: [0.64, 0.66, 0.72, 1.0] },
-        baku.RampStop { pos: 0.85, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", ao, "AO")?
-
-    let ao_dark = g.mix_color("MULTIPLY", 0.95)?
-        .input("A", surf_mix, "Result")?
-        .input("B", ao_ramp, "Color")?
-
-    let geom = g.geometry()?
-    let bev = g.bevel_node(0.018, 4)?
-    let edge_dist = g.vector_math("DISTANCE")?
-        .input("Vector", bev, "Normal")?
-        .input("Vector_001", geom, "Normal")?
-    let edge_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.05, color: [0.0, 0.0, 0.0, 1.0] },
-        baku.RampStop { pos: 0.34, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", edge_dist, "Value")?
-
-    let edge_fac = g.math("MULTIPLY")?
-        .input("Value", edge_ramp, "Color")?
-        .float("Value_001", 0.44)?
-
-    let col_edge = g.mix_color("MIX", 1.0)?
-        .input("Factor", edge_fac, "Value")?
-        .input("A", ao_dark, "Result")?
-        .vec("B", col_slate_light())?
-
-    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
-    let sep_nrm = g.node("separate_xyz")?.input("Vector", geom, "Normal")?
-    let top_z = g.map_range(-0.025, -0.005, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
-    let top_n = g.map_range(0.55, 0.85, 0.0, 1.0, true)?.input("Value", sep_nrm, "Z")?
-    let top_mask = g.math("MULTIPLY")?
-        .input("Value", top_z, "Result")?
-        .input("Value_001", top_n, "Result")?
-
-    let map_uv = g.mapping([0.50, 0.50, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])?
-        .input("Vector", tc, "Object")?
-    let mask_tex = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", map_uv, "Vector")?
-    let mask_rgb = g.node("separate_color")?.input("Color", mask_tex, "Color")?
-
-    let em_raw = g.math("MULTIPLY")?
-        .input("Value", mask_rgb, "Red")?
-        .input("Value_001", top_mask, "Value")?
-    let ink_raw = g.math("MULTIPLY")?
-        .input("Value", mask_rgb, "Blue")?
-        .input("Value_001", top_mask, "Value")?
-    let h_delta = g.math("SUBTRACT")?
-        .input("Value", mask_rgb, "Green")?
-        .float("Value_001", 0.50)?
-    let h_top = g.math("MULTIPLY")?
-        .input("Value", h_delta, "Value")?
-        .input("Value_001", top_mask, "Value")?
-
-    let col_inked = g.mix_color("MIX", 1.0)?
-        .input("Factor", ink_raw, "Value")?
-        .input("A", col_edge, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let blood_albedo = g.color_ramp([
-        baku.RampStop { pos: 0.04, color: [0.020, 0.014, 0.018, 1.0] },
-        baku.RampStop { pos: 0.36, color: [0.280, 0.004, 0.006, 1.0] },
-        baku.RampStop { pos: 0.72, color: [0.680, 0.009, 0.010, 1.0] },
-        baku.RampStop { pos: 0.96, color: [0.960, 0.032, 0.014, 1.0] },
-    ])?.input("Fac", em_raw, "Value")?
-
-    let col_blood = g.mix_color("MIX", 1.0)?
-        .input("Factor", em_raw, "Value")?
-        .input("A", col_inked, "Result")?
-        .input("B", blood_albedo, "Color")?
-
-    let z_fade = g.map_range(-0.84, -0.26, 0.86, 0.0, true)?.input("Value", sep_pos, "Z")?
-    let final_col = g.mix_color("MIX", 1.0)?
-        .input("Factor", z_fade, "Result")?
-        .input("A", col_blood, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let emit_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.08, color: [0.0, 0.0, 0.0, 1.0] },
-        baku.RampStop { pos: 0.32, color: [0.340, 0.002, 0.004, 1.0] },
-        baku.RampStop { pos: 0.68, color: [0.820, 0.008, 0.009, 1.0] },
-        baku.RampStop { pos: 0.94, color: [1.000, 0.032, 0.014, 1.0] },
-    ])?.input("Fac", em_raw, "Value")?
-
-    let rough_stone = g.map_range(0.22, 0.78, 0.70, 0.92, true)?.input("Value", n1, "Fac")?
-    let rough_final = g.mix_color("MIX", 1.0)?
-        .input("Factor", em_raw, "Value")?
-        .input("A", rough_stone, "Result")?
-        .vec("B", [0.14, 0.14, 0.14])?
-
-    let h_a = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
-    let h_b = g.math("MULTIPLY")?.input("Value", n3, "Fac")?.float("Value_001", 0.35)?
-    let h_grain = g.math("ADD")?.input("Value", h_a, "Value")?.input("Value_001", h_b, "Value")?
-    let grain_bump = g.bump(0.28, 0.005)?.input("Height", h_grain, "Value")?.input("Normal", bev, "Normal")?
-    let groove_bump = g.bump(0.88, 0.016)?.input("Height", h_top, "Value")?.input("Normal", grain_bump, "Normal")?
-
-    let bsdf = g.bsdf()
-        .input("Base Color", final_col, "Result")?
-        .float("Metallic", 0.04)?
-        .input("Roughness", rough_final, "Result")?
-        .input("Normal", groove_bump, "Normal")?
-        .input("Emission Color", emit_ramp, "Color")?
-        .float("Emission Strength", 1.85)?
-    let _ = g.output("surface", bsdf, "BSDF")?
-
-    RichMat {
-        graph: g,
-        mat: g.mat,
-        albedo_node: final_col,
-        albedo_out: "Result",
-        metallic: 0.04,
-        has_emit: true,
-        emit_node: emit_ramp,
-        emit_out: "Color",
+fn basalt_spec(name: str, mode: u64, emit: f32, fade_bot: f32) -> KitMatSpec {
+    KitMatSpec {
+        name: name.clone(),
+        base_a: col_basalt_dark(),
+        base_b: col_basalt_light(),
+        edge_col: col_slate_light(),
+        edge_strength: 0.55,
+        mask_mode: mode,
+        emit_strength: emit,
+        fade_bot,
     }
+}
+
+fn build_floor_common(s: baku.Scene, piece: str, stones: [f32], crack_var: u64, runes: bool, seed: f32) needs { baku.Baku } fails { baku.BaError } {
+    let mask = make_floor_mask(s, "${piece}-mask", stones, crack_var, runes)?
+    let rm = make_kit_mat(s, basalt_spec("${piece}-basalt", 0u64, if runes { 2.2f32 } else { 0.0f32 }, -2.0f32), mask)?
+    let k = kit_new(2.6f32)
+    add_stones(mut k, stones, 0.03f32, 0.024f32, seed, 1.0f32)
+    add_deck(mut k, -0.027f32, -0.36f32, 0.0f32, 0.03f32, false, true)
+    add_monolith_cliff(mut k, seed + 5.0f32, -0.36f32, -2.0f32)
+    let o = kit_build(s, mut k, "Dungeon_${piece}", rm.mat)?
+    bake_dungeon_maps(s, o, rm, piece)?
+}
+
+pub fn build_floor_plain(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    build_floor_common(s, "floor-plain", plain_stones(), 0u64, false, 3.0f32)?
 }
 
 pub fn build_floor_lit(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
-    let mask_img = make_floor_lit_mask(s)?
-    let mat = make_floor_lit_mat(s, mask_img)?
-
-    let deck = make_beveled_block(s, "DungeonFloorLit", mat.mat, 1.00, 1.00, 0.18, 0.0, 0.0, -0.09, 0.014)?
-
-    let parts: Vec<baku.Obj> = []
-    parts.push(make_beveled_block(s, "FL_Rim1", mat.mat, 0.44, 0.44, 0.11, -0.25, -0.25, -0.215, 0.014)?)
-    parts.push(make_beveled_block(s, "FL_Rim2", mat.mat, 0.42, 0.46, 0.12, 0.26, -0.24, -0.220, 0.014)?)
-    parts.push(make_beveled_block(s, "FL_Rim3", mat.mat, 0.46, 0.42, 0.12, -0.24, 0.26, -0.220, 0.014)?)
-    parts.push(make_beveled_block(s, "FL_Rim4", mat.mat, 0.42, 0.42, 0.10, 0.26, 0.26, -0.210, 0.014)?)
-
-    let under = build_craggy_underside(s, "FL", mat.mat, 0)?
-    for uo in under {
-        parts.push(uo)
-    }
-
-    let _ = deck.join(parts)?
-    let _ = deck.flat()?.recalc_normals(false)?
-
-    bake_dungeon_maps(s, deck, [mat], "floor-lit", true)?
-}
-
-fn corridor_seam_sdf(u: f32, v: f32) -> f32 {
-    let ax = abs_f(u - 0.5f32)
-    let ay = abs_f(v - 0.5f32)
-    let d = min_f(0.50f32 - ax, 0.50f32 - ay)
-
-    d = min_f(d, abs_f(v - 0.34f32))
-    d = min_f(d, abs_f(v - 0.68f32))
-
-    d = min_f(d, dist_seg(u, v, 0.42, 0.00, 0.42, 0.34))
-    d = min_f(d, dist_seg(u, v, 0.64, 0.34, 0.64, 0.68))
-    d = min_f(d, dist_seg(u, v, 0.26, 0.34, 0.26, 0.68))
-    d = min_f(d, dist_seg(u, v, 0.54, 0.68, 0.54, 1.00))
-
-    d = min_f(d, dist_seg(u, v, 0.08, 0.14, 0.15, 0.19) * 1.55f32)
-    d = min_f(d, dist_seg(u, v, 0.15, 0.19, 0.18, 0.26) * 1.55f32)
-    d = min_f(d, dist_seg(u, v, 0.74, 0.44, 0.81, 0.49) * 1.55f32)
-    d = min_f(d, dist_seg(u, v, 0.81, 0.49, 0.86, 0.56) * 1.55f32)
-    d = min_f(d, dist_seg(u, v, 0.30, 0.76, 0.35, 0.83) * 1.55f32)
-    d = min_f(d, dist_seg(u, v, 0.35, 0.83, 0.43, 0.86) * 1.55f32)
-
-    d
-}
-
-fn make_corridor_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
-    let w = 512u32
-    let h = 512u32
-    let pixels: Vec<u8> = []
-    for yi in 0u32..h {
-        let v = (yi.to_f32() + 0.5f32) / h.to_f32()
-        for xi in 0u32..w {
-            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
-            let ds = corridor_seam_sdf(u, v)
-
-            let ink_f = 1.0f32 - smoothstep(0.005f32, 0.017f32, ds)
-            let groove = 1.0f32 - smoothstep(0.003f32, 0.016f32, ds)
-            let lip = smoothstep(0.014f32, 0.024f32, ds) * (1.0f32 - smoothstep(0.024f32, 0.040f32, ds))
-            let height_f = clamp01(0.50f32 - 0.42f32 * groove + 0.28f32 * lip)
-
-            pixels.push(to_u8_clamped(lip))
-            pixels.push(to_u8_clamped(height_f))
-            pixels.push(to_u8_clamped(ink_f))
-            pixels.push(255u8)
-        }
-    }
-    let img = s.image_from_rgba8("CorridorMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
-    let _ = s.image_pack(img)?
-    img
-}
-
-fn make_corridor_mat(s: baku.Scene, mask_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
-    let g = s.graph("FloorCorridorSlateMat")?
-    let tc = g.tex_coord()?
-    let n1 = g.noise(10.5, 7.0, 0.66)?.input("Vector", tc, "Object")?
-    let n2 = g.voronoi(8.0, "F1")?.input("Vector", tc, "Object")?
-    let n3 = g.noise(26.0, 5.0, 0.60)?.input("Vector", tc, "Object")?
-
-    let surf_mix = g.mix_color("MIX", 0.56)?
-        .vec("A", col_slate_dark())?
-        .vec("B", col_slate_mid())?
-        .input("Factor", n1, "Fac")?
-
-    let ao = g.ao(0.24, 16)?
-    let ao_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.16, color: [0.018, 0.018, 0.024, 1.0] },
-        baku.RampStop { pos: 0.52, color: [0.66, 0.68, 0.74, 1.0] },
-        baku.RampStop { pos: 0.85, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", ao, "AO")?
-
-    let ao_dark = g.mix_color("MULTIPLY", 0.94)?
-        .input("A", surf_mix, "Result")?
-        .input("B", ao_ramp, "Color")?
-
-    let geom = g.geometry()?
-    let bev = g.bevel_node(0.018, 4)?
-    let edge_dist = g.vector_math("DISTANCE")?
-        .input("Vector", bev, "Normal")?
-        .input("Vector_001", geom, "Normal")?
-    let edge_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.05, color: [0.0, 0.0, 0.0, 1.0] },
-        baku.RampStop { pos: 0.34, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", edge_dist, "Value")?
-
-    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
-    let sep_nrm = g.node("separate_xyz")?.input("Vector", geom, "Normal")?
-    let top_z = g.map_range(-0.025, -0.005, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
-    let top_n = g.map_range(0.55, 0.85, 0.0, 1.0, true)?.input("Value", sep_nrm, "Z")?
-    let top_mask = g.math("MULTIPLY")?
-        .input("Value", top_z, "Result")?
-        .input("Value_001", top_n, "Result")?
-
-    let map_uv = g.mapping([0.50, 0.50, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])?
-        .input("Vector", tc, "Object")?
-    let mask_tex = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", map_uv, "Vector")?
-    let mask_rgb = g.node("separate_color")?.input("Color", mask_tex, "Color")?
-
-    let lip_top = g.math("MULTIPLY")?
-        .input("Value", mask_rgb, "Red")?
-        .input("Value_001", top_mask, "Value")?
-    let ink_top = g.math("MULTIPLY")?
-        .input("Value", mask_rgb, "Blue")?
-        .input("Value_001", top_mask, "Value")?
-    let h_delta = g.math("SUBTRACT")?
-        .input("Value", mask_rgb, "Green")?
-        .float("Value_001", 0.50)?
-    let h_top = g.math("MULTIPLY")?
-        .input("Value", h_delta, "Value")?
-        .input("Value_001", top_mask, "Value")?
-
-    let edge_comb = g.math("MAXIMUM")?
-        .input("Value", edge_ramp, "Color")?
-        .input("Value_001", lip_top, "Value")?
-    let edge_fac = g.math("MULTIPLY")?
-        .input("Value", edge_comb, "Value")?
-        .float("Value_001", 0.46)?
-
-    let col_edge = g.mix_color("MIX", 1.0)?
-        .input("Factor", edge_fac, "Value")?
-        .input("A", ao_dark, "Result")?
-        .vec("B", col_slate_light())?
-
-    let col_inked = g.mix_color("MIX", 1.0)?
-        .input("Factor", ink_top, "Value")?
-        .input("A", col_edge, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let z_fade = g.map_range(-0.84, -0.26, 0.86, 0.0, true)?.input("Value", sep_pos, "Z")?
-    let final_col = g.mix_color("MIX", 1.0)?
-        .input("Factor", z_fade, "Result")?
-        .input("A", col_inked, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let rough_val = g.map_range(0.22, 0.78, 0.74, 0.94, true)?.input("Value", n1, "Fac")?
-
-    let h_a = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
-    let h_b = g.math("MULTIPLY")?.input("Value", n3, "Fac")?.float("Value_001", 0.35)?
-    let h_grain = g.math("ADD")?.input("Value", h_a, "Value")?.input("Value_001", h_b, "Value")?
-    let grain_bump = g.bump(0.28, 0.005)?.input("Height", h_grain, "Value")?.input("Normal", bev, "Normal")?
-    let groove_bump = g.bump(0.84, 0.015)?.input("Height", h_top, "Value")?.input("Normal", grain_bump, "Normal")?
-
-    let bsdf = g.bsdf()
-        .input("Base Color", final_col, "Result")?
-        .float("Metallic", 0.03)?
-        .input("Roughness", rough_val, "Result")?
-        .input("Normal", groove_bump, "Normal")?
-    let _ = g.output("surface", bsdf, "BSDF")?
-
-    let zero_em = g.mix_color("MIX", 0.0)?.vec("A", [0.0, 0.0, 0.0])?.vec("B", [0.0, 0.0, 0.0])?
-
-    RichMat {
-        graph: g,
-        mat: g.mat,
-        albedo_node: final_col,
-        albedo_out: "Result",
-        metallic: 0.03,
-        has_emit: false,
-        emit_node: zero_em,
-        emit_out: "Result",
-    }
+    build_floor_common(s, "floor-lit", lit_stones(), 1u64, true, 9.0f32)?
 }
 
 pub fn build_floor_corridor(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
-    let mask_img = make_corridor_mask(s)?
-    let mat = make_corridor_mat(s, mask_img)?
-
-    let deck = make_beveled_block(s, "DungeonFloorCorridor", mat.mat, 1.00, 1.00, 0.18, 0.0, 0.0, -0.09, 0.014)?
-
-    let parts: Vec<baku.Obj> = []
-    parts.push(make_beveled_block(s, "FC_Rim1", mat.mat, 0.46, 0.42, 0.12, -0.24, -0.26, -0.220, 0.014)?)
-    parts.push(make_beveled_block(s, "FC_Rim2", mat.mat, 0.44, 0.44, 0.11, 0.25, -0.25, -0.215, 0.014)?)
-    parts.push(make_beveled_block(s, "FC_Rim3", mat.mat, 0.42, 0.46, 0.11, -0.26, 0.24, -0.215, 0.014)?)
-    parts.push(make_beveled_block(s, "FC_Rim4", mat.mat, 0.44, 0.44, 0.12, 0.25, 0.25, -0.220, 0.014)?)
-
-    let under = build_craggy_underside(s, "FC", mat.mat, 1)?
-    for uo in under {
-        parts.push(uo)
+    let stones = corridor_stones()
+    let mask = make_floor_mask(s, "corridor-mask", stones, 2u64, false)?
+    let rm = make_kit_mat(s, KitMatSpec {
+        name: "corridor-slate",
+        base_a: col_slate_dark(),
+        base_b: col_slate_mid(),
+        edge_col: col_slate_light(),
+        edge_strength: 0.5,
+        mask_mode: 0u64,
+        emit_strength: 0.0,
+        fade_top: -0.70,
+        fade_bot: -1.6,
+        fade_max: 0.58,
+    }, mask)?
+    let k = kit_new(2.4f32)
+    add_stones(mut k, stones, 0.03f32, 0.024f32, 21.0f32, 1.0f32)
+    add_deck(mut k, -0.027f32, -0.30f32, 0.0f32, 0.025f32, false, true)
+    let pc = 0.30f32
+    let cxs: [f32] = [1.0, -1.0, -1.0, 1.0]
+    let cys: [f32] = [1.0, 1.0, -1.0, -1.0]
+    let tips: [f32] = [-1.6, -1.47, -1.55, -1.42]
+    let mids: [f32] = [-1.26, -1.16, -1.22, -1.12]
+    for i in 0u64..4u64 {
+        let sx = cxs[i]
+        let sy = cys[i]
+        let x0 = min_f(sx * pc, sx * 0.5f32)
+        let x1 = max_f(sx * pc, sx * 0.5f32)
+        let y0 = min_f(sy * pc, sy * 0.5f32)
+        let y1 = max_f(sy * pc, sy * 0.5f32)
+        kit_block(mut k, Prism {
+            poly: rect(x0, y0, x1, y1),
+            z0: -0.95,
+            z1: -0.30,
+            ct: 0.025,
+            cb: 0.03,
+            cv: 0.022,
+            cap_t: false,
+            jit: 0.4,
+            seed: 31.0f32 + i.to_f32(),
+        }, false, 0.9f32, 0.0f32)
+        let ix = 0.022f32 * sx
+        let iy = 0.022f32 * sy
+        kit_block(mut k, Prism {
+            poly: rect(x0 + max_f(ix, 0.0f32) + 0.012f32, y0 + max_f(iy, 0.0f32) + 0.012f32, x1 + min_f(ix, 0.0f32) - 0.012f32, y1 + min_f(iy, 0.0f32) - 0.012f32),
+            z0: mids[i],
+            z1: -0.93,
+            cb: 0.025,
+            cv: 0.02,
+            cap_t: false,
+            sb: 0.9,
+            seed: 41.0f32 + i.to_f32(),
+        }, false, 0.7f32, 0.0f32)
+        let tcx = 0.5f32 * (x0 + x1) + 0.015f32 * sx
+        let tcy = 0.5f32 * (y0 + y1) + 0.015f32 * sy
+        kit_block(mut k, Prism {
+            poly: rect(tcx - 0.065f32, tcy - 0.065f32, tcx + 0.065f32, tcy + 0.065f32),
+            z0: tips[i],
+            z1: mids[i] + 0.03f32,
+            cb: 0.02,
+            cv: 0.018,
+            cap_t: false,
+            sb: 0.62,
+            seed: 51.0f32 + i.to_f32(),
+        }, false, 0.55f32, 0.0f32)
     }
-
-    let _ = deck.join(parts)?
-    let _ = deck.flat()?.recalc_normals(false)?
-
-    bake_dungeon_maps(s, deck, [mat], "floor-corridor", false)?
+    let th = 0.15f32
+    add_arch(mut k, ArchSpec { frame: 2u64, w0: 0.5f32 - th, w1: 0.5f32, a: pc, zs: -0.86f32, rise: pc, ztop: -0.30f32, key_top: -0.30f32, hb: pc, nv: 5u64, ch: 0.018f32, cv: 0.0f32, skip_top: true, skip_sides: true, seed: 61.0f32, dens: 0.9f32 })
+    add_arch(mut k, ArchSpec { frame: 2u64, w0: -0.5f32, w1: th - 0.5f32, a: pc, zs: -0.86f32, rise: pc, ztop: -0.30f32, key_top: -0.30f32, hb: pc, nv: 5u64, ch: 0.018f32, cv: 0.0f32, skip_top: true, skip_sides: true, seed: 71.0f32, dens: 0.9f32 })
+    add_arch(mut k, ArchSpec { frame: 1u64, w0: 0.5f32 - th, w1: 0.5f32, a: pc, zs: -0.86f32, rise: pc, ztop: -0.30f32, key_top: -0.30f32, hb: pc, nv: 5u64, ch: 0.018f32, cv: 0.0f32, skip_top: true, skip_sides: true, seed: 81.0f32, dens: 0.9f32 })
+    add_arch(mut k, ArchSpec { frame: 1u64, w0: -0.5f32, w1: th - 0.5f32, a: pc, zs: -0.86f32, rise: pc, ztop: -0.30f32, key_top: -0.30f32, hb: pc, nv: 5u64, ch: 0.018f32, cv: 0.0f32, skip_top: true, skip_sides: true, seed: 91.0f32, dens: 0.9f32 })
+    let o = kit_build(s, mut k, "Dungeon_floor-corridor", rm.mat)?
+    bake_dungeon_maps(s, o, rm, "floor-corridor")?
 }

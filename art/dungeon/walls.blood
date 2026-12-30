@@ -1,296 +1,102 @@
 use baku;
 
-fn ashlar_mortar_sdf(u: f32, v: f32) -> f32 {
-    let d = 10.0f32
-
-    d = min_f(d, abs_f(v - 0.144f32))
-    d = min_f(d, abs_f(v - 0.384f32))
-    d = min_f(d, abs_f(v - 0.624f32))
-    d = min_f(d, abs_f(v - 0.872f32))
-
-    d = min_f(d, dist_seg(u, v, 0.58, 0.144, 0.58, 0.384))
-    d = min_f(d, dist_seg(u, v, 0.18, 0.144, 0.18, 0.384))
-    d = min_f(d, dist_seg(u, v, 0.44, 0.384, 0.44, 0.624))
-    d = min_f(d, dist_seg(u, v, 0.82, 0.384, 0.82, 0.624))
-    d = min_f(d, dist_seg(u, v, 0.42, 0.624, 0.42, 0.872))
-    d = min_f(d, dist_seg(u, v, 0.78, 0.624, 0.78, 0.872))
-    d = min_f(d, dist_seg(u, v, 0.48, 0.872, 0.48, 1.000))
-
-    d = min_f(d, dist_seg(u, v, 0.28, 0.22, 0.34, 0.26) * 1.65f32)
-    d = min_f(d, dist_seg(u, v, 0.34, 0.26, 0.37, 0.32) * 1.65f32)
-    d = min_f(d, dist_seg(u, v, 0.64, 0.53, 0.70, 0.49) * 1.65f32)
-    d = min_f(d, dist_seg(u, v, 0.70, 0.49, 0.73, 0.43) * 1.65f32)
-    d = min_f(d, dist_seg(u, v, 0.12, 0.70, 0.18, 0.75) * 1.65f32)
-    d = min_f(d, dist_seg(u, v, 0.18, 0.75, 0.23, 0.78) * 1.65f32)
-
-    d
+fn wall_spec(name: str) -> KitMatSpec {
+    KitMatSpec {
+        name: name.clone(),
+        base_a: col_basalt_dark(),
+        base_b: col_basalt_light(),
+        edge_col: col_slate_light(),
+        edge_strength: 0.6,
+        mask_mode: 0u64,
+        emit_strength: 0.0,
+        fade_top: -0.85,
+        fade_bot: -2.0,
+    }
 }
 
-fn make_ashlar_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
-    let w = 512u32
-    let h = 512u32
-    let pixels: Vec<u8> = []
-    for yi in 0u32..h {
-        let v = (yi.to_f32() + 0.5f32) / h.to_f32()
-        for xi in 0u32..w {
-            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
-            let dm = ashlar_mortar_sdf(u, v)
-
-            let ink_f = 1.0f32 - smoothstep(0.0045f32, 0.0155f32, dm)
-            let groove = 1.0f32 - smoothstep(0.0035f32, 0.0145f32, dm)
-            let lip = smoothstep(0.013f32, 0.022f32, dm) * (1.0f32 - smoothstep(0.022f32, 0.038f32, dm))
-            let height_f = clamp01(0.50f32 - 0.42f32 * groove + 0.26f32 * lip)
-
-            pixels.push(to_u8_clamped(lip))
-            pixels.push(to_u8_clamped(height_f))
-            pixels.push(to_u8_clamped(ink_f))
-            pixels.push(255u8)
-        }
-    }
-    let img = s.image_from_rgba8("AshlarMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
-    let _ = s.image_pack(img)?
-    img
-}
-
-fn make_wall_mat(s: baku.Scene, ashlar_img: baku.Image, mat_name: str) -> RichMat needs { baku.Baku } fails { baku.BaError } {
-    let g = s.graph(mat_name)?
-    let tc = g.tex_coord()?
-    let n1 = g.noise(10.0, 7.0, 0.65)?.input("Vector", tc, "Object")?
-    let n2 = g.voronoi(7.5, "F1")?.input("Vector", tc, "Object")?
-    let n3 = g.noise(24.0, 5.0, 0.60)?.input("Vector", tc, "Object")?
-
-    let surf_mix = g.mix_color("MIX", 0.56)?
-        .vec("A", col_basalt_dark())?
-        .vec("B", col_basalt_light())?
-        .input("Factor", n1, "Fac")?
-
-    let ao = g.ao(0.24, 16)?
-    let ao_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.16, color: [0.018, 0.018, 0.024, 1.0] },
-        baku.RampStop { pos: 0.52, color: [0.64, 0.66, 0.72, 1.0] },
-        baku.RampStop { pos: 0.85, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", ao, "AO")?
-
-    let ao_dark = g.mix_color("MULTIPLY", 0.95)?
-        .input("A", surf_mix, "Result")?
-        .input("B", ao_ramp, "Color")?
-
-    let geom = g.geometry()?
-    let bev = g.bevel_node(0.018, 4)?
-    let edge_dist = g.vector_math("DISTANCE")?
-        .input("Vector", bev, "Normal")?
-        .input("Vector_001", geom, "Normal")?
-    let edge_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.05, color: [0.0, 0.0, 0.0, 1.0] },
-        baku.RampStop { pos: 0.34, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", edge_dist, "Value")?
-
-    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
-    let sep_nrm = g.node("separate_xyz")?.input("Vector", geom, "Normal")?
-    let abs_nx = g.math("ABSOLUTE")?.input("Value", sep_nrm, "X")?
-    let abs_ny = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Y")?
-    let abs_nz = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Z")?
-    let side_n = g.map_range(0.55, 0.30, 0.0, 1.0, true)?.input("Value", abs_nz, "Value")?
-    let above_z = g.map_range(-0.02, 0.04, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
-    let side_mask = g.math("MULTIPLY")?
-        .input("Value", side_n, "Result")?
-        .input("Value_001", above_z, "Result")?
-
-    let is_xface = g.math("GREATER_THAN")?
-        .input("Value", abs_nx, "Value")?
-        .input("Value_001", abs_ny, "Value")?
-    let u_x = g.map_range(-0.5, 0.5, 0.0, 1.0, true)?.input("Value", sep_pos, "X")?
-    let u_y = g.map_range(-0.5, 0.5, 0.0, 1.0, true)?.input("Value", sep_pos, "Y")?
-    let u_sel = g.mix_color("MIX", 1.0)?
-        .input("Factor", is_xface, "Value")?
-        .input("A", u_x, "Result")?
-        .input("B", u_y, "Result")?
-    let u_sep = g.node("separate_color")?.input("Color", u_sel, "Result")?
-    let v_z = g.map_range(0.0, 1.25, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
-
-    let comb_uv = g.node("combine_xyz")?
-        .input("X", u_sep, "Red")?
-        .input("Y", v_z, "Result")?
-        .float("Z", 0.0)?
-    let ash_tex = g.image_tex_id(ashlar_img, "Non-Color")?.input("Vector", comb_uv, "Vector")?
-    let ash_rgb = g.node("separate_color")?.input("Color", ash_tex, "Color")?
-
-    let lip_side = g.math("MULTIPLY")?
-        .input("Value", ash_rgb, "Red")?
-        .input("Value_001", side_mask, "Value")?
-    let ink_side = g.math("MULTIPLY")?
-        .input("Value", ash_rgb, "Blue")?
-        .input("Value_001", side_mask, "Value")?
-    let h_delta = g.math("SUBTRACT")?
-        .input("Value", ash_rgb, "Green")?
-        .float("Value_001", 0.50)?
-    let h_side = g.math("MULTIPLY")?
-        .input("Value", h_delta, "Value")?
-        .input("Value_001", side_mask, "Value")?
-
-    let edge_comb = g.math("MAXIMUM")?
-        .input("Value", edge_ramp, "Color")?
-        .input("Value_001", lip_side, "Value")?
-    let edge_fac = g.math("MULTIPLY")?
-        .input("Value", edge_comb, "Value")?
-        .float("Value_001", 0.44)?
-
-    let col_edge = g.mix_color("MIX", 1.0)?
-        .input("Factor", edge_fac, "Value")?
-        .input("A", ao_dark, "Result")?
-        .vec("B", col_slate_light())?
-
-    let col_inked = g.mix_color("MIX", 1.0)?
-        .input("Factor", ink_side, "Value")?
-        .input("A", col_edge, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let z_fade = g.map_range(-0.84, -0.26, 0.86, 0.0, true)?.input("Value", sep_pos, "Z")?
-    let final_col = g.mix_color("MIX", 1.0)?
-        .input("Factor", z_fade, "Result")?
-        .input("A", col_inked, "Result")?
-        .vec("B", col_ink_deep())?
-
-    let rough_val = g.map_range(0.22, 0.78, 0.72, 0.92, true)?.input("Value", n1, "Fac")?
-
-    let h_a = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
-    let h_b = g.math("MULTIPLY")?.input("Value", n3, "Fac")?.float("Value_001", 0.35)?
-    let h_grain = g.math("ADD")?.input("Value", h_a, "Value")?.input("Value_001", h_b, "Value")?
-    let grain_bump = g.bump(0.28, 0.005)?.input("Height", h_grain, "Value")?.input("Normal", bev, "Normal")?
-    let ash_bump = g.bump(0.84, 0.015)?.input("Height", h_side, "Value")?.input("Normal", grain_bump, "Normal")?
-
-    let bsdf = g.bsdf()
-        .input("Base Color", final_col, "Result")?
-        .float("Metallic", 0.04)?
-        .input("Roughness", rough_val, "Result")?
-        .input("Normal", ash_bump, "Normal")?
-    let _ = g.output("surface", bsdf, "BSDF")?
-
-    let zero_em = g.mix_color("MIX", 0.0)?.vec("A", [0.0, 0.0, 0.0])?.vec("B", [0.0, 0.0, 0.0])?
-
-    RichMat {
-        graph: g,
-        mat: g.mat,
-        albedo_node: final_col,
-        albedo_out: "Result",
-        metallic: 0.04,
-        has_emit: false,
-        emit_node: zero_em,
-        emit_out: "Result",
-    }
+fn ashlar(mut k: Kit, poly: Vec<f32>, z0: f32, z1: f32, ch: f32, skip: u64, seed: f32) {
+    kit_block(mut k, Prism {
+        poly: poly.clone(),
+        z0,
+        z1,
+        ct: ch,
+        cb: ch,
+        cv: ch,
+        skip,
+        jit: 0.7,
+        seed,
+    }, false, 1.0f32, 0.0f32)
 }
 
 pub fn build_wall(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
-    let ash_img = make_ashlar_mask(s)?
-    let mat = make_wall_mat(s, ash_img, "WallBasaltMat")?
-
-    let root = make_beveled_block(s, "DungeonWall", mat.mat, 1.00, 1.00, 0.18, 0.0, 0.0, -0.09, 0.014)?
-    let parts: Vec<baku.Obj> = []
-
-    let core = s.box("WallCore", 0.964, 0.964, 1.22)?
-        .at(0.0, 0.0, 0.61)?
-        .flat()?
-        .recalc_normals(false)?
-        .mat(mat.mat)?
-    parts.push(core)
-
-    parts.push(make_beveled_block(s, "W_Plinth", mat.mat, 1.00, 1.00, 0.18, 0.0, 0.0, 0.09, 0.018)?)
-
-    parts.push(make_beveled_block(s, "W_C1A", mat.mat, 0.58, 1.00, 0.30, -0.21, 0.0, 0.33, 0.018)?)
-    parts.push(make_beveled_block(s, "W_C1B", mat.mat, 0.42, 1.00, 0.30, 0.29, 0.0, 0.33, 0.018)?)
-
-    parts.push(make_beveled_block(s, "W_C2A", mat.mat, 1.00, 0.44, 0.30, 0.0, -0.28, 0.63, 0.018)?)
-    parts.push(make_beveled_block(s, "W_C2B", mat.mat, 1.00, 0.56, 0.30, 0.0, 0.22, 0.63, 0.018)?)
-
-    parts.push(make_beveled_block(s, "W_C3A", mat.mat, 0.42, 1.00, 0.31, -0.29, 0.0, 0.935, 0.018)?)
-    parts.push(make_beveled_block(s, "W_C3B", mat.mat, 0.58, 1.00, 0.31, 0.21, 0.0, 0.935, 0.018)?)
-
-    parts.push(make_beveled_block(s, "W_CrownA", mat.mat, 0.48, 1.00, 0.16, -0.26, 0.0, 1.17, 0.022)?)
-    parts.push(make_beveled_block(s, "W_CrownB", mat.mat, 0.52, 0.52, 0.16, 0.24, -0.24, 1.17, 0.022)?)
-    parts.push(make_beveled_block(s, "W_CrownC", mat.mat, 0.52, 0.48, 0.16, 0.24, 0.26, 1.17, 0.022)?)
-
-    let under = build_craggy_underside(s, "W", mat.mat, 2)?
-    for uo in under {
-        parts.push(uo)
-    }
-
-    let _ = root.join(parts)?
-    let _ = root.flat()?.recalc_normals(false)?
-
-    bake_dungeon_maps(s, root, [mat], "wall", false)?
+    let mask = neutral_mask(s, "wall-mask")?
+    let rm = make_kit_mat(s, wall_spec("wall-basalt"), mask)?
+    let k = kit_new(1.0f32)
+    let ch = 0.034f32
+    ashlar(mut k, rect(-0.5, -0.5, 0.08, 0.5), 0.0, 0.43, ch, 2u64, 1.0)
+    ashlar(mut k, [0.08, -0.5, 0.43, -0.5, 0.5, -0.43, 0.5, 0.5, 0.08, 0.5], 0.0, 0.43, ch, 16u64, 2.0)
+    ashlar(mut k, rect(-0.5, -0.5, 0.5, -0.14), 0.43, 0.84, ch, 4u64, 3.0)
+    ashlar(mut k, rect(-0.5, -0.14, 0.5, 0.5), 0.43, 0.84, ch, 1u64, 4.0)
+    ashlar(mut k, rect(-0.5, -0.5, -0.18, 0.5), 0.84, 1.13, ch, 2u64, 5.0)
+    ashlar(mut k, rect(-0.18, -0.5, 0.5, 0.5), 0.84, 1.13, ch, 8u64, 6.0)
+    ashlar(mut k, rect(-0.5, -0.5, 0.16, 0.5), 1.13, 1.25, 0.03, 0u64, 7.0)
+    ashlar(mut k, [0.16, -0.5, 0.5, -0.5, 0.5, -0.02, 0.16, -0.02], 1.13, 1.205, 0.03, 12u64, 8.0)
+    ashlar(mut k, [0.16, -0.02, 0.5, -0.02, 0.5, 0.40, 0.42, 0.5, 0.16, 0.5], 1.13, 1.25, 0.03, 16u64, 9.0)
+    add_deck(mut k, 0.0f32, -0.36f32, 0.034f32, 0.03f32, true, true)
+    add_monolith_cliff(mut k, 13.0f32, -0.36f32, -2.0f32)
+    let o = kit_build(s, mut k, "Dungeon_wall", rm.mat)?
+    bake_dungeon_maps(s, o, rm, "wall")?
 }
 
 pub fn build_doorway(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
-    let ash_img = make_ashlar_mask(s)?
-    let mat = make_wall_mat(s, ash_img, "DoorwayBasaltMat")?
-
-    let root = make_beveled_block(s, "DungeonDoorway", mat.mat, 1.00, 1.00, 0.18, 0.0, 0.0, -0.09, 0.014)?
-    let parts: Vec<baku.Obj> = []
-
-    parts.push(make_beveled_block(s, "D_PlinthL", mat.mat, 0.205, 0.98, 0.18, -0.3975, 0.0, 0.09, 0.014)?)
-    parts.push(make_beveled_block(s, "D_PlinthR", mat.mat, 0.205, 0.98, 0.18, 0.3975, 0.0, 0.09, 0.014)?)
-
-    parts.push(make_beveled_block(s, "D_JambL1", mat.mat, 0.205, 0.88, 0.44, -0.3975, 0.0, 0.40, 0.014)?)
-    parts.push(make_beveled_block(s, "D_JambR1", mat.mat, 0.205, 0.88, 0.44, 0.3975, 0.0, 0.40, 0.014)?)
-
-    parts.push(make_beveled_block(s, "D_JambL2", mat.mat, 0.205, 0.88, 0.42, -0.3975, 0.0, 0.83, 0.014)?)
-    parts.push(make_beveled_block(s, "D_JambR2", mat.mat, 0.205, 0.88, 0.42, 0.3975, 0.0, 0.83, 0.014)?)
-
-    parts.push(make_beveled_block(s, "D_PilLF", mat.mat, 0.145, 0.095, 0.86, -0.405, -0.4525, 0.61, 0.012)?)
-    parts.push(make_beveled_block(s, "D_PilLB", mat.mat, 0.145, 0.095, 0.86, -0.405, 0.4525, 0.61, 0.012)?)
-    parts.push(make_beveled_block(s, "D_PilRF", mat.mat, 0.145, 0.095, 0.86, 0.405, -0.4525, 0.61, 0.012)?)
-    parts.push(make_beveled_block(s, "D_PilRB", mat.mat, 0.145, 0.095, 0.86, 0.405, 0.4525, 0.61, 0.012)?)
-
-    parts.push(make_beveled_block(s, "D_CapL", mat.mat, 0.205, 0.99, 0.10, -0.3975, 0.0, 1.08, 0.014)?)
-    parts.push(make_beveled_block(s, "D_CapR", mat.mat, 0.205, 0.99, 0.10, 0.3975, 0.0, 1.08, 0.014)?)
-
-    let corbel_l_xyz: [f32] = [
-        -0.495, -0.45, 1.035,
-        -0.295, -0.45, 1.035,
-        -0.295,  0.45, 1.035,
-        -0.495,  0.45, 1.035,
-        -0.495, -0.45, 1.185,
-        -0.115, -0.45, 1.185,
-        -0.115,  0.45, 1.185,
-        -0.495,  0.45, 1.185,
+    let stones: Vec<f32> = [
+        -0.5, -0.5, 0.5, -0.22,
+        -0.5, -0.22, 0.5, 0.18,
+        -0.5, 0.18, 0.5, 0.5,
     ]
-    let corbel_r_xyz: [f32] = [
-         0.295, -0.45, 1.035,
-         0.495, -0.45, 1.035,
-         0.495,  0.45, 1.035,
-         0.295,  0.45, 1.035,
-         0.115, -0.45, 1.185,
-         0.495, -0.45, 1.185,
-         0.495,  0.45, 1.185,
-         0.115,  0.45, 1.185,
-    ]
-    let box_idx: [u32] = [
-        0, 2, 1,  0, 3, 2,
-        4, 5, 6,  4, 6, 7,
-        0, 1, 5,  0, 5, 4,
-        1, 2, 6,  1, 6, 5,
-        2, 3, 7,  2, 7, 6,
-        3, 0, 4,  3, 4, 7,
-    ]
-    let corb_l = s.mesh("D_CorbelL", corbel_l_xyz, box_idx)?
-        .bevel(0.015, 1)?.apply_modifiers()?.flat()?.recalc_normals(false)?.mat(mat.mat)?
-    let corb_r = s.mesh("D_CorbelR", corbel_r_xyz, box_idx)?
-        .bevel(0.015, 1)?.apply_modifiers()?.flat()?.recalc_normals(false)?.mat(mat.mat)?
-    parts.push(corb_l)
-    parts.push(corb_r)
-
-    parts.push(make_beveled_block(s, "D_Lintel", mat.mat, 1.00, 0.94, 0.13, 0.0, 0.0, 1.215, 0.016)?)
-    parts.push(make_beveled_block(s, "D_CrownL", mat.mat, 0.36, 1.00, 0.085, -0.32, 0.0, 1.2875, 0.016)?)
-    parts.push(make_beveled_block(s, "D_CrownR", mat.mat, 0.36, 1.00, 0.085, 0.32, 0.0, 1.2875, 0.016)?)
-    parts.push(make_tapered_prism(s, "D_Keystone", mat.mat, 0.0, 0.0, 1.13, 1.35, 0.20, 0.96, 0.32, 1.00, 0.016)?)
-
-    let under = build_craggy_underside(s, "D", mat.mat, 3)?
-    for uo in under {
-        parts.push(uo)
+    let mask = neutral_mask(s, "doorway-mask")?
+    let rm = make_kit_mat(s, wall_spec("doorway-basalt"), mask)?
+    let k = kit_new(1.4f32)
+    add_stones(mut k, stones, 0.03f32, 0.024f32, 7.0f32, 1.0f32)
+    add_deck(mut k, -0.027f32, -0.36f32, 0.0f32, 0.03f32, false, true)
+    let ch = 0.03f32
+    let o_in = 0.29f32
+    let r_in = 0.33f32
+    let fy = 0.32f32
+    for sgn in 0u64..2u64 {
+        let sx = if sgn == 0u64 { -1.0f32 } else { 1.0f32 }
+        let xa = min_f(sx * o_in, sx * 0.5f32)
+        let xb = max_f(sx * o_in, sx * 0.5f32)
+        let ra = min_f(sx * r_in, sx * 0.5f32)
+        let rb = max_f(sx * r_in, sx * 0.5f32)
+        let sd = sgn.to_f32() * 10.0f32
+        ashlar(mut k, rect(xa, fy, xb, 0.5), 0.0, 0.56, ch, 0u64, 20.0 + sd)
+        ashlar(mut k, rect(xa, fy, xb, 0.5), 0.56, 1.04, ch, 0u64, 21.0 + sd)
+        ashlar(mut k, rect(xa, -0.5, xb, 0.0 - fy), 0.0, 0.48, ch, 0u64, 22.0 + sd)
+        ashlar(mut k, rect(xa, -0.5, xb, 0.0 - fy), 0.48, 1.04, ch, 0u64, 23.0 + sd)
+        ashlar(mut k, rect(ra, 0.0 - fy, rb, fy), 0.0, 1.04, ch, 0u64, 24.0 + sd)
     }
-
-    let _ = root.join(parts)?
-    let _ = root.flat()?.recalc_normals(false)?
-
-    bake_dungeon_maps(s, root, [mat], "doorway", false)?
+    add_arch(mut k, ArchSpec {
+        frame: 2u64,
+        w0: -0.5f32,
+        w1: 0.5f32,
+        a: o_in,
+        zs: 1.04f32,
+        rise: 0.15f32,
+        ztop: 1.27f32,
+        key_top: 1.35f32,
+        hb: 0.5f32,
+        nv: 5u64,
+        ch: 0.024f32,
+        cv: 0.018f32,
+        skip_top: false,
+        skip_sides: false,
+        seed: 40.0f32,
+        dens: 1.0f32,
+    })
+    ashlar(mut k, rect(-0.5, -0.5, -0.125, 0.5), 1.27, 1.33, 0.022, 0u64, 50.0)
+    ashlar(mut k, rect(0.125, -0.5, 0.5, 0.5), 1.27, 1.32, 0.022, 0u64, 51.0)
+    add_monolith_cliff(mut k, 23.0f32, -0.36f32, -2.0f32)
+    let o = kit_build(s, mut k, "Dungeon_doorway", rm.mat)?
+    bake_dungeon_maps(s, o, rm, "doorway")?
 }

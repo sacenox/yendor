@@ -2,9 +2,11 @@ use baku;
 
 pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
     let task = baku.arg_str("task", "bake")
-    let piece = baku.arg_str("piece", "floor-lit")
+    let piece = baku.arg_str("piece", "floor-plain")
     if task == "bake" {
-        if piece == "floor-lit" {
+        if piece == "floor-plain" {
+            build_floor_plain(s)?
+        } else if piece == "floor-lit" {
             build_floor_lit(s)?
         } else if piece == "floor-corridor" {
             build_floor_corridor(s)?
@@ -21,7 +23,7 @@ pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError }
         }
     } else if task == "export" {
         if piece == "floor-lit" {
-            pack_and_export_glb(s, "floor-lit", true, 1.85)?
+            pack_and_export_glb(s, "floor-lit", true, 2.2)?
         } else {
             pack_and_export_glb(s, piece, false, 0.0)?
         }
@@ -31,6 +33,8 @@ pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError }
         render_cycles_hero(s)?
     } else if task == "game" {
         render_game_glb(s)?
+    } else if task == "warm" {
+        let _ = piece.len()
     } else {
         let _ = s.object("UNKNOWN_TASK_${task}")?
     }

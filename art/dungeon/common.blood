@@ -8,7 +8,6 @@ pub fn col_basalt_light() -> [f32; 3] { baku.srgb(0.204, 0.220, 0.259) }
 pub fn col_slate_dark() -> [f32; 3] { baku.srgb(0.153, 0.180, 0.227) }
 pub fn col_slate_mid() -> [f32; 3] { baku.srgb(0.208, 0.243, 0.302) }
 pub fn col_slate_light() -> [f32; 3] { baku.srgb(0.263, 0.306, 0.369) }
-pub fn col_iron_dark() -> [f32; 3] { baku.srgb(0.227, 0.204, 0.196) }
 pub fn col_crimson_deep() -> [f32; 3] { baku.srgb(0.620, 0.067, 0.094) }
 pub fn col_crimson_mid() -> [f32; 3] { baku.srgb(0.902, 0.141, 0.161) }
 pub fn col_crimson_core() -> [f32; 3] { baku.srgb(1.000, 0.290, 0.227) }
@@ -39,6 +38,18 @@ pub fn to_u8_clamped(v: f32) -> u8 {
     if iv < 0 { 0u8 } else if iv > 255 { 255u8 } else { iv.to_u8() }
 }
 
+pub fn fract_f(x: f32) -> f32 {
+    x - x.floor()
+}
+
+pub fn hash2(a: f32, b: f32) -> f32 {
+    fract_f(std.f32.sin(a * 127.1f32 + b * 311.7f32 + 0.37f32) * 43758.547f32)
+}
+
+pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
 pub fn dist_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     let dx = bx - ax
     let dy = by - ay
@@ -50,31 +61,942 @@ pub fn dist_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     std.f32.sqrt(ex * ex + ey * ey)
 }
 
-pub fn dist_box(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32) -> f32 {
-    let qx = abs_f(px - cx) - hx
-    let qy = abs_f(py - cy) - hy
-    let ox = max_f(qx, 0.0f32)
-    let oy = max_f(qy, 0.0f32)
-    std.f32.sqrt(ox * ox + oy * oy) + min_f(max_f(qx, qy), 0.0f32)
+pub fn dist_polyline(px: f32, py: f32, pts: [f32]) -> f32 {
+    let d = 10.0f32
+    let n = pts.len() / 2u64
+    if n >= 2u64 {
+        for i in 0u64..(n - 1u64) {
+            d = min_f(d, dist_seg(px, py, pts[i * 2u64], pts[i * 2u64 + 1u64], pts[i * 2u64 + 2u64], pts[i * 2u64 + 3u64]))
+        }
+    }
+    d
 }
 
-pub struct StoneMatSpec {
+pub fn dist_rect_outline(px: f32, py: f32, rects: [f32]) -> f32 {
+    let d = 10.0f32
+    let n = rects.len() / 4u64
+    for i in 0u64..n {
+        let x0 = rects[i * 4u64]
+        let y0 = rects[i * 4u64 + 1u64]
+        let x1 = rects[i * 4u64 + 2u64]
+        let y1 = rects[i * 4u64 + 3u64]
+        d = min_f(d, dist_seg(px, py, x0, y0, x1, y0))
+        d = min_f(d, dist_seg(px, py, x1, y0, x1, y1))
+        d = min_f(d, dist_seg(px, py, x1, y1, x0, y1))
+        d = min_f(d, dist_seg(px, py, x0, y1, x0, y0))
+    }
+    d
+}
+
+pub fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<f32> {
+    [x0, y0, x1, y0, x1, y1, x0, y1]
+}
+
+fn sort_params(mut v: Vec<f32>) {
+    let n = v.len()
+    if n > 1u64 {
+        for i in 1u64..n {
+            let j = i
+            while j > 0u64 && v[j - 1u64] > v[j] {
+                let t = v[j]
+                v[j] = v[j - 1u64]
+                v[j - 1u64] = t
+                j = j - 1u64
+            }
+        }
+    }
+}
+
+fn push_edge_pts(mut out: Vec<f32>, rects: [f32], ri: u64, ax: f32, ay: f32, bx: f32, by: f32) {
+    out.push(ax)
+    out.push(ay)
+    let ts: Vec<f32> = []
+    let n = rects.len() / 4u64
+    let ex = bx - ax
+    let ey = by - ay
+    let el = ex * ex + ey * ey
+    for j in 0u64..n {
+        if j != ri {
+            for c in 0u64..4u64 {
+                let qx = if c == 0u64 || c == 3u64 { rects[j * 4u64] } else { rects[j * 4u64 + 2u64] }
+                let qy = if c < 2u64 { rects[j * 4u64 + 1u64] } else { rects[j * 4u64 + 3u64] }
+                let cr = (qx - ax) * ey - (qy - ay) * ex
+                if abs_f(cr) < 1e-5f32 {
+                    let t = ((qx - ax) * ex + (qy - ay) * ey) / el
+                    if t > 1e-4f32 && t < 0.9999f32 && !ts.contains(t) {
+                        ts.push(t)
+                    }
+                }
+            }
+        }
+    }
+    sort_params(mut ts)
+    for t in ts {
+        out.push(ax + ex * t)
+        out.push(ay + ey * t)
+    }
+}
+
+pub fn rect_poly_t(rects: [f32], ri: u64) -> Vec<f32> {
+    let x0 = rects[ri * 4u64]
+    let y0 = rects[ri * 4u64 + 1u64]
+    let x1 = rects[ri * 4u64 + 2u64]
+    let y1 = rects[ri * 4u64 + 3u64]
+    let out: Vec<f32> = []
+    push_edge_pts(mut out, rects, ri, x0, y0, x1, y0)
+    push_edge_pts(mut out, rects, ri, x1, y0, x1, y1)
+    push_edge_pts(mut out, rects, ri, x1, y1, x0, y1)
+    push_edge_pts(mut out, rects, ri, x0, y1, x0, y0)
+    out
+}
+
+pub struct Kit {
+    pub pts: Vec<f32>
+    pub fstart: Vec<u64>
+    pub fcount: Vec<u64>
+    pub fchart: Vec<u64>
+    pub ftag: Vec<f32>
+    pub caxis: Vec<u64>
+    pub cdens: Vec<f32>
+    pub cbox: Vec<f32>
+    pub coff: Vec<f32>
+    pub top_chart: u64
+    pub top_dens: f32
+    pub pc: Vec<u64>
+    pub p_top: bool
+    pub p_dens: f32
+    pub p_tone: f32
+    pub p_cls: f32
+}
+
+pub fn kit_new(top_dens: f32) -> Kit {
+    let m = std.u64.MAX
+    Kit {
+        pts: [],
+        fstart: [],
+        fcount: [],
+        fchart: [],
+        ftag: [],
+        caxis: [],
+        cdens: [],
+        cbox: [],
+        coff: [],
+        top_chart: m,
+        top_dens,
+        pc: [m, m, m, m, m, m],
+        p_top: false,
+        p_dens: 1.0f32,
+        p_tone: 0.5f32,
+        p_cls: 0.0f32,
+    }
+}
+
+pub fn kit_part(mut k: Kit, top: bool, dens: f32, tone: f32, cls: f32) {
+    for i in 0u64..6u64 {
+        k.pc[i] = std.u64.MAX
+    }
+    k.p_top = top
+    k.p_dens = dens
+    k.p_tone = tone
+    k.p_cls = cls
+}
+
+fn proj_u(axis: u64, x: f32, y: f32) -> f32 {
+    if axis == 0u64 { y } else if axis == 1u64 { 0.0f32 - y } else if axis == 2u64 { 0.0f32 - x } else if axis == 3u64 { x } else if axis == 4u64 { x } else { 0.0f32 - x }
+}
+
+fn proj_v(axis: u64, y: f32, z: f32) -> f32 {
+    if axis < 4u64 { z } else { y }
+}
+
+fn new_chart(mut k: Kit, axis: u64, dens: f32) -> u64 {
+    let id = k.caxis.len()
+    k.caxis.push(axis)
+    k.cdens.push(dens)
+    k.cbox.push(1e9f32)
+    k.cbox.push(1e9f32)
+    k.cbox.push(-1e9f32)
+    k.cbox.push(-1e9f32)
+    k.coff.push(0.0f32)
+    k.coff.push(0.0f32)
+    id
+}
+
+pub fn kit_face(mut k: Kit, p: [f32]) {
+    let n = p.len() / 3u64
+    if n >= 3u64 {
+        let nx = 0.0f32
+        let ny = 0.0f32
+        let nz = 0.0f32
+        for i in 0u64..n {
+            let j = (i + 1u64) % n
+            let xi = p[i * 3u64]
+            let yi = p[i * 3u64 + 1u64]
+            let zi = p[i * 3u64 + 2u64]
+            let xj = p[j * 3u64]
+            let yj = p[j * 3u64 + 1u64]
+            let zj = p[j * 3u64 + 2u64]
+            nx = nx + (yi - yj) * (zi + zj)
+            ny = ny + (zi - zj) * (xi + xj)
+            nz = nz + (xi - xj) * (yi + yj)
+        }
+        let ln = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+        if ln > 2e-7f32 {
+            nx = nx / ln
+            ny = ny / ln
+            nz = nz / ln
+            let top = k.p_top && nz > 0.3f32
+            let ax = abs_f(nx)
+            let ay = abs_f(ny)
+            let az = abs_f(nz)
+            let axis = if top {
+                4u64
+            } else if ax >= ay && ax >= az {
+                if nx > 0.0f32 { 0u64 } else { 1u64 }
+            } else if ay >= az {
+                if ny > 0.0f32 { 2u64 } else { 3u64 }
+            } else {
+                if nz > 0.0f32 { 4u64 } else { 5u64 }
+            }
+            let cid = if top {
+                if k.top_chart == std.u64.MAX {
+                    let td = k.top_dens
+                    let nc = new_chart(mut k, 4u64, td)
+                    k.top_chart = nc
+                }
+                k.top_chart
+            } else {
+                if k.pc[axis] == std.u64.MAX {
+                    let pd = k.p_dens
+                    let nc = new_chart(mut k, axis, pd)
+                    k.pc[axis] = nc
+                }
+                k.pc[axis]
+            }
+            for i in 0u64..n {
+                let u = proj_u(axis, p[i * 3u64], p[i * 3u64 + 1u64])
+                let v = proj_v(axis, p[i * 3u64 + 1u64], p[i * 3u64 + 2u64])
+                if u < k.cbox[cid * 4u64] { k.cbox[cid * 4u64] = u }
+                if v < k.cbox[cid * 4u64 + 1u64] { k.cbox[cid * 4u64 + 1u64] = v }
+                if u > k.cbox[cid * 4u64 + 2u64] { k.cbox[cid * 4u64 + 2u64] = u }
+                if v > k.cbox[cid * 4u64 + 3u64] { k.cbox[cid * 4u64 + 3u64] = v }
+            }
+            k.fstart.push(k.pts.len() / 3u64)
+            k.fcount.push(n)
+            k.fchart.push(cid)
+            k.ftag.push(k.p_tone)
+            k.ftag.push(k.p_cls)
+            k.ftag.push(if top { 1.0f32 } else { 0.0f32 })
+            k.ftag.push(1.0f32)
+            for i in 0u64..(n * 3u64) {
+                k.pts.push(p[i])
+            }
+        }
+    }
+}
+
+fn chart_w(k: Kit, c: u64) -> f32 {
+    (k.cbox[c * 4u64 + 2u64] - k.cbox[c * 4u64]) * k.cdens[c]
+}
+
+fn chart_h(k: Kit, c: u64) -> f32 {
+    (k.cbox[c * 4u64 + 3u64] - k.cbox[c * 4u64 + 1u64]) * k.cdens[c]
+}
+
+fn kit_try_pack(mut k: Kit, order: [u64], scale: f32, pad: f32) -> bool {
+    let ok = true
+    let c0 = order[0u64]
+    let w0 = chart_w(k, c0) * scale + 2.0f32 * pad
+    let h0 = chart_h(k, c0) * scale + 2.0f32 * pad
+    if w0 > 1.0f32 || h0 > 1.0f32 {
+        ok = false
+    }
+    k.coff[c0 * 2u64] = pad
+    k.coff[c0 * 2u64 + 1u64] = pad
+    let bx0: [f32] = [w0, 0.0f32]
+    let by0: [f32] = [0.0f32, h0]
+    let bx1: [f32] = [1.0f32, 1.0f32]
+    let by1: [f32] = [h0, 1.0f32]
+    let cx: Vec<f32> = [w0, 0.0f32]
+    let cy: Vec<f32> = [0.0f32, h0]
+    let sh: Vec<f32> = [0.0f32, 0.0f32]
+    for oi in 1u64..order.len() {
+        let c = order[oi]
+        let w = chart_w(k, c) * scale + 2.0f32 * pad
+        let h = chart_h(k, c) * scale + 2.0f32 * pad
+        let placed = false
+        for b in 0u64..2u64 {
+            if !placed {
+                let x = cx[b]
+                let y = cy[b]
+                let s = sh[b]
+                if x + w > bx1[b] {
+                    y = y + s
+                    x = bx0[b]
+                    s = 0.0f32
+                }
+                if x + w <= bx1[b] && y + h <= by1[b] {
+                    k.coff[c * 2u64] = x + pad
+                    k.coff[c * 2u64 + 1u64] = y + pad
+                    cx[b] = x + w
+                    cy[b] = y
+                    sh[b] = if h > s { h } else { s }
+                    placed = true
+                }
+            }
+        }
+        if !placed {
+            ok = false
+        }
+    }
+    let _ = by0
+    ok
+}
+
+pub fn kit_pack(mut k: Kit, pad: f32) -> f32 {
+    let nc = k.caxis.len()
+    let order: Vec<u64> = []
+    for c in 0u64..nc {
+        order.push(c)
+    }
+    if nc > 1u64 {
+        for i in 1u64..nc {
+            let j = i
+            while j > 0u64 && chart_h(k, order[j - 1u64]) < chart_h(k, order[j]) {
+                let t = order[j]
+                order[j] = order[j - 1u64]
+                order[j - 1u64] = t
+                j = j - 1u64
+            }
+        }
+    }
+    let lo = 0.01f32
+    let hi = 4.0f32
+    for _ in 0u64..32u64 {
+        let mid = 0.5f32 * (lo + hi)
+        if kit_try_pack(mut k, order, mid, pad) {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    let _ = kit_try_pack(mut k, order, lo, pad)
+    lo
+}
+
+pub fn kit_build(s: baku.Scene, mut k: Kit, name: str, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let scale = kit_pack(mut k, 3.0f32 / 512.0f32)
+    let xyz: Vec<f32> = []
+    let idx: Vec<u32> = []
+    let uv: Vec<f32> = []
+    let col: Vec<f32> = []
+    let nf = k.fcount.len()
+    for f in 0u64..nf {
+        let st = k.fstart[f]
+        let n = k.fcount[f]
+        let c = k.fchart[f]
+        let axis = k.caxis[c]
+        let d = k.cdens[c] * scale
+        let u0 = k.cbox[c * 4u64]
+        let v0 = k.cbox[c * 4u64 + 1u64]
+        let ou = k.coff[c * 2u64]
+        let ov = k.coff[c * 2u64 + 1u64]
+        let base = (xyz.len() / 3u64).to_u32()
+        let fu: Vec<f32> = []
+        let fv: Vec<f32> = []
+        let cx = 0.0f32
+        let cy = 0.0f32
+        let cz = 0.0f32
+        for i in 0u64..n {
+            let x = k.pts[(st + i) * 3u64]
+            let y = k.pts[(st + i) * 3u64 + 1u64]
+            let z = k.pts[(st + i) * 3u64 + 2u64]
+            xyz.push(x)
+            xyz.push(y)
+            xyz.push(z)
+            cx = cx + x
+            cy = cy + y
+            cz = cz + z
+            fu.push(ou + (proj_u(axis, x, y) - u0) * d)
+            fv.push(ov + (proj_v(axis, y, z) - v0) * d)
+        }
+        if n <= 4u64 {
+            for t in 1u64..(n - 1u64) {
+                idx.push(base)
+                idx.push(base + t.to_u32())
+                idx.push(base + t.to_u32() + 1u32)
+                uv.push(fu[0u64])
+                uv.push(fv[0u64])
+                uv.push(fu[t])
+                uv.push(fv[t])
+                uv.push(fu[t + 1u64])
+                uv.push(fv[t + 1u64])
+            }
+            for _ in 0u64..((n - 2u64) * 3u64) {
+                for q in 0u64..4u64 {
+                    col.push(k.ftag[f * 4u64 + q])
+                }
+            }
+        } else {
+            let fnn = n.to_f32()
+            let mx = cx / fnn
+            let my = cy / fnn
+            let mz = cz / fnn
+            let ci = (xyz.len() / 3u64).to_u32()
+            xyz.push(mx)
+            xyz.push(my)
+            xyz.push(mz)
+            let mu = ou + (proj_u(axis, mx, my) - u0) * d
+            let mv = ov + (proj_v(axis, my, mz) - v0) * d
+            for t in 0u64..n {
+                let t2 = (t + 1u64) % n
+                idx.push(ci)
+                idx.push(base + t.to_u32())
+                idx.push(base + t2.to_u32())
+                uv.push(mu)
+                uv.push(mv)
+                uv.push(fu[t])
+                uv.push(fv[t])
+                uv.push(fu[t2])
+                uv.push(fv[t2])
+            }
+            for _ in 0u64..(n * 3u64) {
+                for q in 0u64..4u64 {
+                    col.push(k.ftag[f * 4u64 + q])
+                }
+            }
+        }
+    }
+    let o = s.mesh(name, xyz, idx)?
+    let _ = o.uv_named("UVMap", uv)?
+    let _ = o.uv_set_active("UVMap")?
+    let _ = o.uv_set_active_render("UVMap")?
+    let _ = o.attr_add("Tag", .Corner, .FloatColor)?
+    let _ = o.attr_set_colors("Tag", .Corner, col)?
+    let _ = o.flat()?.mat(mat)?
+    o
+}
+
+pub struct Prism {
+    pub poly: Vec<f32>
+    pub z0: f32
+    pub z1: f32
+    pub ct: f32 = 0.0
+    pub ctz: f32 = -1.0
+    pub cb: f32 = 0.0
+    pub cbz: f32 = -1.0
+    pub cv: f32 = 0.0
+    pub cap_t: bool = true
+    pub cap_b: bool = true
+    pub sb: f32 = 1.0
+    pub st: f32 = 1.0
+    pub skip: u64 = 0
+    pub frame: u64 = 0
+    pub jit: f32 = 0.0
+    pub seed: f32 = 0.0
+}
+
+fn lw(mut f: Vec<f32>, frame: u64, u: f32, v: f32, w: f32) {
+    if frame == 1u64 {
+        f.push(w)
+        f.push(u)
+        f.push(v)
+    } else if frame == 2u64 {
+        f.push(v)
+        f.push(w)
+        f.push(u)
+    } else {
+        f.push(u)
+        f.push(v)
+        f.push(w)
+    }
+}
+
+fn skipped(mask: u64, i: u64) -> bool {
+    ((mask >> i) & 1u64) == 1u64
+}
+
+pub fn kit_prism(mut k: Kit, p: Prism) {
+    let n = p.poly.len() / 2u64
+    let area = 0.0f32
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        area = area + p.poly[i * 2u64] * p.poly[j * 2u64 + 1u64] - p.poly[j * 2u64] * p.poly[i * 2u64 + 1u64]
+    }
+    let px: Vec<f32> = []
+    let py: Vec<f32> = []
+    let rev = area < 0.0f32
+    for ii in 0u64..n {
+        let i = if rev { n - 1u64 - ii } else { ii }
+        px.push(p.poly[i * 2u64])
+        py.push(p.poly[i * 2u64 + 1u64])
+    }
+    let skip = if rev {
+        let m = 0u64
+        for ii in 0u64..n {
+            let src = if ii + 2u64 <= n { n - 2u64 - ii } else { n - 1u64 }
+            if skipped(p.skip, src) {
+                m = m | (1u64 << ii)
+            }
+        }
+        m
+    } else {
+        p.skip
+    }
+    let cx = 0.0f32
+    let cy = 0.0f32
+    for i in 0u64..n {
+        cx = cx + px[i]
+        cy = cy + py[i]
+    }
+    cx = cx / n.to_f32()
+    cy = cy / n.to_f32()
+    let dx: Vec<f32> = []
+    let dy: Vec<f32> = []
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        let ex = px[j] - px[i]
+        let ey = py[j] - py[i]
+        let el = std.f32.sqrt(ex * ex + ey * ey)
+        dx.push(ex / el)
+        dy.push(ey / el)
+    }
+    let has_ct = p.ct > 1e-5f32
+    let has_cb = p.cb > 1e-5f32
+    let has_cv = p.cv > 1e-5f32
+    let ctz = if p.ctz < 0.0f32 { p.ct } else { p.ctz }
+    let cbz = if p.cbz < 0.0f32 { p.cb } else { p.cbz }
+    let zt = p.z1
+    let zb = p.z0
+    let zrt = if has_ct { p.z1 - ctz } else { p.z1 }
+    let zrb = if has_cb { p.z0 + cbz } else { p.z0 }
+    let hz = p.z1 - p.z0
+    let sc_rt = lerp_f(p.sb, p.st, (zrt - zb) / hz)
+    let sc_rb = lerp_f(p.sb, p.st, (zrb - zb) / hz)
+    let at: Vec<f32> = []
+    let bt: Vec<f32> = []
+    let ab: Vec<f32> = []
+    let bb: Vec<f32> = []
+    let ci: Vec<f32> = []
+    let cj: Vec<f32> = []
+    for i in 0u64..n {
+        let ip = (i + n - 1u64) % n
+        let npx = dy[ip]
+        let npy = 0.0f32 - dx[ip]
+        let nnx = dy[i]
+        let nny = 0.0f32 - dx[i]
+        let sp = skipped(skip, ip)
+        let sn = skipped(skip, i)
+        let den = 1.0f32 + npx * nnx + npy * nny
+        let bx = if sp && !sn { 0.0f32 - nnx } else if sn && !sp { 0.0f32 - npx } else { 0.0f32 - (npx + nnx) / den }
+        let by = if sp && !sn { 0.0f32 - nny } else if sn && !sp { 0.0f32 - npy } else { 0.0f32 - (npy + nny) / den }
+        let cvv = if has_cv { p.cv } else { 0.0f32 }
+        let ptx = cx + (px[i] - cx) * sc_rt
+        let pty = cy + (py[i] - cy) * sc_rt
+        at.push(ptx - cvv * dx[ip])
+        at.push(pty - cvv * dy[ip])
+        bt.push(ptx + cvv * dx[i])
+        bt.push(pty + cvv * dy[i])
+        let pbx = cx + (px[i] - cx) * sc_rb
+        let pby = cy + (py[i] - cy) * sc_rb
+        ab.push(pbx - cvv * dx[ip])
+        ab.push(pby - cvv * dy[ip])
+        bb.push(pbx + cvv * dx[i])
+        bb.push(pby + cvv * dy[i])
+        let jf = if sp || sn { 1.0f32 } else { 1.0f32 + p.jit * (hash2(p.seed, i.to_f32() * 1.37f32) * 1.6f32 - 0.4f32) }
+        let pzx = cx + (px[i] - cx) * p.st
+        let pzy = cy + (py[i] - cy) * p.st
+        ci.push(pzx + bx * p.ct * jf)
+        ci.push(pzy + by * p.ct * jf)
+        let p0x = cx + (px[i] - cx) * p.sb
+        let p0y = cy + (py[i] - cy) * p.sb
+        cj.push(p0x + bx * p.cb)
+        cj.push(p0y + by * p.cb)
+    }
+    let fr = p.frame
+    if p.cap_t {
+        let f: Vec<f32> = []
+        for i in 0u64..n {
+            if has_ct {
+                lw(mut f, fr, ci[i * 2u64], ci[i * 2u64 + 1u64], zt)
+            } else if has_cv {
+                lw(mut f, fr, at[i * 2u64], at[i * 2u64 + 1u64], zt)
+                lw(mut f, fr, bt[i * 2u64], bt[i * 2u64 + 1u64], zt)
+            } else {
+                lw(mut f, fr, at[i * 2u64], at[i * 2u64 + 1u64], zt)
+            }
+        }
+        kit_face(mut k, f)
+    }
+    if p.cap_b {
+        let f: Vec<f32> = []
+        for ii in 0u64..n {
+            let i = n - 1u64 - ii
+            if has_cb {
+                lw(mut f, fr, cj[i * 2u64], cj[i * 2u64 + 1u64], zb)
+            } else if has_cv {
+                lw(mut f, fr, bb[i * 2u64], bb[i * 2u64 + 1u64], zb)
+                lw(mut f, fr, ab[i * 2u64], ab[i * 2u64 + 1u64], zb)
+            } else {
+                lw(mut f, fr, ab[i * 2u64], ab[i * 2u64 + 1u64], zb)
+            }
+        }
+        kit_face(mut k, f)
+    }
+    let side_h = zrt - zrb
+    for i in 0u64..n {
+        let j = (i + 1u64) % n
+        if !skipped(skip, i) {
+            if side_h > 1e-5f32 {
+                let f: Vec<f32> = []
+                lw(mut f, fr, bb[i * 2u64], bb[i * 2u64 + 1u64], zrb)
+                lw(mut f, fr, ab[j * 2u64], ab[j * 2u64 + 1u64], zrb)
+                lw(mut f, fr, at[j * 2u64], at[j * 2u64 + 1u64], zrt)
+                lw(mut f, fr, bt[i * 2u64], bt[i * 2u64 + 1u64], zrt)
+                kit_face(mut k, f)
+            }
+            if has_ct {
+                let f: Vec<f32> = []
+                lw(mut f, fr, bt[i * 2u64], bt[i * 2u64 + 1u64], zrt)
+                lw(mut f, fr, at[j * 2u64], at[j * 2u64 + 1u64], zrt)
+                lw(mut f, fr, ci[j * 2u64], ci[j * 2u64 + 1u64], zt)
+                lw(mut f, fr, ci[i * 2u64], ci[i * 2u64 + 1u64], zt)
+                kit_face(mut k, f)
+            }
+            if has_cb {
+                let f: Vec<f32> = []
+                lw(mut f, fr, cj[i * 2u64], cj[i * 2u64 + 1u64], zb)
+                lw(mut f, fr, cj[j * 2u64], cj[j * 2u64 + 1u64], zb)
+                lw(mut f, fr, ab[j * 2u64], ab[j * 2u64 + 1u64], zrb)
+                lw(mut f, fr, bb[i * 2u64], bb[i * 2u64 + 1u64], zrb)
+                kit_face(mut k, f)
+            }
+        }
+    }
+    if has_cv {
+        for i in 0u64..n {
+            let ip = (i + n - 1u64) % n
+            if !(skipped(skip, i) && skipped(skip, ip)) {
+                if side_h > 1e-5f32 {
+                    let f: Vec<f32> = []
+                    lw(mut f, fr, ab[i * 2u64], ab[i * 2u64 + 1u64], zrb)
+                    lw(mut f, fr, bb[i * 2u64], bb[i * 2u64 + 1u64], zrb)
+                    lw(mut f, fr, bt[i * 2u64], bt[i * 2u64 + 1u64], zrt)
+                    lw(mut f, fr, at[i * 2u64], at[i * 2u64 + 1u64], zrt)
+                    kit_face(mut k, f)
+                }
+                if has_ct {
+                    let f: Vec<f32> = []
+                    lw(mut f, fr, at[i * 2u64], at[i * 2u64 + 1u64], zrt)
+                    lw(mut f, fr, bt[i * 2u64], bt[i * 2u64 + 1u64], zrt)
+                    lw(mut f, fr, ci[i * 2u64], ci[i * 2u64 + 1u64], zt)
+                    kit_face(mut k, f)
+                }
+                if has_cb {
+                    let f: Vec<f32> = []
+                    lw(mut f, fr, cj[i * 2u64], cj[i * 2u64 + 1u64], zb)
+                    lw(mut f, fr, bb[i * 2u64], bb[i * 2u64 + 1u64], zrb)
+                    lw(mut f, fr, ab[i * 2u64], ab[i * 2u64 + 1u64], zrb)
+                    kit_face(mut k, f)
+                }
+            }
+        }
+    }
+}
+
+pub fn kit_block(mut k: Kit, p: Prism, top: bool, dens: f32, cls: f32) {
+    let tone = 0.25f32 + 0.5f32 * hash2(p.seed + 3.1f32, p.z0 * 7.3f32 + p.z1)
+    kit_part(mut k, top, dens, tone, cls)
+    kit_prism(mut k, p)
+}
+
+pub fn add_stones(mut k: Kit, rects: [f32], depth: f32, chamfer: f32, seed: f32, dens: f32) {
+    let n = rects.len() / 4u64
+    for i in 0u64..n {
+        let poly = rect_poly_t(rects, i)
+        kit_block(mut k, Prism {
+            poly,
+            z0: 0.0f32 - depth,
+            z1: 0.0f32,
+            ct: chamfer,
+            ctz: depth,
+            cap_b: false,
+            jit: 0.55f32,
+            seed: seed + i.to_f32() * 3.7f32,
+        }, true, dens, 0.0f32)
+    }
+}
+
+pub fn add_deck(mut k: Kit, ztop: f32, zbot: f32, ct: f32, cb: f32, cap_t: bool, cap_b: bool) {
+    kit_block(mut k, Prism {
+        poly: rect(-0.5f32, -0.5f32, 0.5f32, 0.5f32),
+        z0: zbot,
+        z1: ztop,
+        ct,
+        cb,
+        cap_t,
+        cap_b,
+        seed: 11.0f32,
+    }, false, 1.0f32, 0.0f32)
+}
+
+fn quad_skip(q: u64) -> u64 {
+    if q == 0u64 { 6u64 } else if q == 1u64 { 12u64 } else if q == 2u64 { 9u64 } else { 3u64 }
+}
+
+fn quad_rect(q: u64, sx: f32, syl: f32, syr: f32) -> Vec<f32> {
+    if q == 0u64 {
+        rect(-0.5f32, -0.5f32, sx, syl)
+    } else if q == 1u64 {
+        rect(sx, -0.5f32, 0.5f32, syr)
+    } else if q == 2u64 {
+        rect(sx, syr, 0.5f32, 0.5f32)
+    } else {
+        rect(-0.5f32, syl, sx, 0.5f32)
+    }
+}
+
+fn quad_bounds(q: u64, sx: f32, sy: f32) -> [f32; 4] {
+    if q == 0u64 {
+        [-0.5f32, -0.5f32, sx, sy]
+    } else if q == 1u64 {
+        [sx, -0.5f32, 0.5f32, sy]
+    } else if q == 2u64 {
+        [sx, sy, 0.5f32, 0.5f32]
+    } else {
+        [-0.5f32, sy, sx, 0.5f32]
+    }
+}
+
+pub fn add_course_band(mut k: Kit, seed: f32, ztop: f32, zbot: f32, ch: f32, dens: f32) {
+    let sx = -0.16f32 + 0.32f32 * hash2(seed, 1.0f32)
+    let syl = -0.18f32 + 0.36f32 * hash2(seed, 2.0f32)
+    let syr = -0.18f32 + 0.36f32 * hash2(seed, 3.0f32)
+    for q in 0u64..4u64 {
+        kit_block(mut k, Prism {
+            poly: quad_rect(q, sx, syl, syr),
+            z0: zbot,
+            z1: ztop,
+            ct: ch,
+            cb: ch,
+            cv: ch,
+            cap_t: false,
+            cap_b: true,
+            skip: quad_skip(q),
+            seed: seed * 1.9f32 + q.to_f32(),
+        }, false, dens, 0.0f32)
+    }
+}
+
+pub fn add_underside(mut k: Kit, seed: f32, ztop: f32, zmin: f32) {
+    let span = ztop - zmin
+    let sx = -0.12f32 + 0.24f32 * hash2(seed, 1.0f32)
+    let sy = -0.12f32 + 0.24f32 * hash2(seed, 2.0f32)
+    let deep_q = (hash2(seed, 3.0f32) * 3.999f32).to_u64()
+    let shallow = -1e9f32
+    let bots: Vec<f32> = []
+    for q in 0u64..4u64 {
+        let b = quad_bounds(q, sx, sy)
+        let flush = q != (deep_q + 1u64) % 4u64 || hash2(seed, 10.0f32 + q.to_f32()) < 0.35f32
+        let e = if flush { 0.0f32 } else { 0.035f32 + 0.05f32 * hash2(seed, 20.0f32 + q.to_f32()) }
+        let x0 = if b[0] < -0.49f32 { b[0] + e } else { b[0] }
+        let x1 = if b[2] > 0.49f32 { b[2] - e } else { b[2] }
+        let y0 = if b[1] < -0.49f32 { b[1] + e } else { b[1] }
+        let y1 = if b[3] > 0.49f32 { b[3] - e } else { b[3] }
+        let zq = ztop - span * (0.30f32 + 0.22f32 * hash2(seed, 30.0f32 + q.to_f32())) - if q == deep_q { span * 0.12f32 } else { 0.0f32 }
+        bots.push(zq)
+        if zq > shallow {
+            shallow = zq
+        }
+        kit_block(mut k, Prism {
+            poly: rect(x0, y0, x1, y1),
+            z0: zq,
+            z1: if flush { ztop } else { ztop + 0.02f32 },
+            ct: if flush { 0.03f32 } else { 0.0f32 },
+            cb: 0.035f32,
+            cv: 0.03f32,
+            cap_t: false,
+            sb: 0.97f32,
+            jit: 0.5f32,
+            seed: seed + 40.0f32 + q.to_f32(),
+        }, false, 0.8f32, 0.0f32)
+    }
+    let ox = (hash2(seed, 50.0f32) - 0.5f32) * 0.12f32
+    let oy = (hash2(seed, 51.0f32) - 0.5f32) * 0.12f32
+    let hw = 0.29f32 + 0.06f32 * hash2(seed, 52.0f32)
+    let hd = 0.29f32 + 0.06f32 * hash2(seed, 53.0f32)
+    let z3 = ztop - span * (0.74f32 + 0.08f32 * hash2(seed, 54.0f32))
+    kit_block(mut k, Prism {
+        poly: rect(ox - hw, oy - hd, ox + hw, oy + hd),
+        z0: z3,
+        z1: shallow + 0.02f32,
+        cb: 0.032f32,
+        cv: 0.028f32,
+        cap_t: false,
+        sb: 0.92f32,
+        jit: 0.5f32,
+        seed: seed + 60.0f32,
+    }, false, 0.65f32, 0.0f32)
+    let sq = (deep_q + 2u64) % 4u64
+    let bs = quad_bounds(sq, sx, sy)
+    let scx = 0.5f32 * (bs[0] + bs[2])
+    let scy = 0.5f32 * (bs[1] + bs[3])
+    let shw = max_f(0.08f32, 0.30f32 * (bs[2] - bs[0]))
+    let shd = max_f(0.08f32, 0.30f32 * (bs[3] - bs[1]))
+    kit_block(mut k, Prism {
+        poly: rect(scx - shw, scy - shd, scx + shw, scy + shd),
+        z0: bots[sq] - span * (0.12f32 + 0.08f32 * hash2(seed, 70.0f32)),
+        z1: bots[sq] + 0.02f32,
+        cb: 0.03f32,
+        cv: 0.025f32,
+        cap_t: false,
+        sb: 0.82f32,
+        seed: seed + 71.0f32,
+    }, false, 0.6f32, 0.0f32)
+    let tw = 0.15f32 + 0.04f32 * hash2(seed, 80.0f32)
+    let td = 0.15f32 + 0.04f32 * hash2(seed, 81.0f32)
+    let tx = ox + (hash2(seed, 82.0f32) - 0.5f32) * 0.08f32
+    let ty = oy + (hash2(seed, 83.0f32) - 0.5f32) * 0.08f32
+    kit_block(mut k, Prism {
+        poly: rect(tx - tw, ty - td, tx + tw, ty + td),
+        z0: zmin,
+        z1: z3 + 0.02f32,
+        cb: 0.026f32,
+        cv: 0.024f32,
+        cap_t: false,
+        sb: 0.72f32,
+        seed: seed + 90.0f32,
+    }, false, 0.5f32, 0.0f32)
+}
+
+pub fn add_monolith_cliff(mut k: Kit, seed: f32, zdeck: f32, zmin: f32) {
+    let zband = zdeck - 0.42f32
+    add_course_band(mut k, seed, zdeck, zband, 0.03f32, 1.0f32)
+    add_underside(mut k, seed + 31.0f32, zband, zmin)
+}
+
+fn arch_hit(zc: f32, th: f32, hb: f32, ztop: f32) -> [f32; 3] {
+    let c = std.f32.cos(th)
+    let sn = std.f32.sin(th)
+    let side_r = if c > 1e-5f32 { zc + hb / c * sn } else { 1e9f32 }
+    let side_l = if c < -1e-5f32 { zc + hb / (0.0f32 - c) * sn } else { 1e9f32 }
+    if side_r <= ztop {
+        [hb, side_r, 0.0f32]
+    } else if side_l <= ztop {
+        [0.0f32 - hb, side_l, 2.0f32]
+    } else {
+        let t = (ztop - zc) / sn
+        [t * c, ztop, 1.0f32]
+    }
+}
+
+pub struct ArchSpec {
+    pub frame: u64
+    pub w0: f32
+    pub w1: f32
+    pub a: f32
+    pub zs: f32
+    pub rise: f32
+    pub ztop: f32
+    pub key_top: f32
+    pub hb: f32
+    pub nv: u64
+    pub ch: f32
+    pub cv: f32
+    pub skip_top: bool
+    pub skip_sides: bool
+    pub seed: f32
+    pub dens: f32
+}
+
+pub fn add_arch(mut k: Kit, sp: ArchSpec) {
+    let r = (sp.a * sp.a + sp.rise * sp.rise) / (2.0f32 * sp.rise)
+    let zc = sp.zs + sp.rise - r
+    let th_s = std.f32.atan2(sp.zs - zc, sp.a)
+    let pi = 3.14159265f32
+    let wide = sp.hb > sp.a + 1e-4f32
+    for i in 0u64..sp.nv {
+        let ta = th_s + (pi - 2.0f32 * th_s) * i.to_f32() / sp.nv.to_f32()
+        let tb = th_s + (pi - 2.0f32 * th_s) * (i + 1u64).to_f32() / sp.nv.to_f32()
+        let is_key = sp.nv % 2u64 == 1u64 && i == sp.nv / 2u64
+        let zt = if is_key { sp.key_top } else { sp.ztop }
+        let pax = r * std.f32.cos(ta)
+        let paz = zc + r * std.f32.sin(ta)
+        let pbx = r * std.f32.cos(tb)
+        let pbz = zc + r * std.f32.sin(tb)
+        let ha = if i == 0u64 && wide { [sp.hb, sp.zs, 0.0f32] } else { arch_hit(zc, ta, sp.hb, zt) }
+        let hbb = if i + 1u64 == sp.nv && wide { [0.0f32 - sp.hb, sp.zs, 2.0f32] } else { arch_hit(zc, tb, sp.hb, zt) }
+        let hs: Vec<f32> = []
+        let zs_: Vec<f32> = []
+        hs.push(pax)
+        zs_.push(paz)
+        if abs_f(ha[0] - pax) + abs_f(ha[1] - paz) > 1e-5f32 {
+            hs.push(ha[0])
+            zs_.push(ha[1])
+        }
+        if ha[2] < 0.5f32 && hbb[2] > 0.5f32 {
+            hs.push(sp.hb)
+            zs_.push(zt)
+        }
+        if hbb[2] > 1.5f32 && ha[2] < 1.5f32 {
+            hs.push(0.0f32 - sp.hb)
+            zs_.push(zt)
+        }
+        if abs_f(hbb[0] - pbx) + abs_f(hbb[1] - pbz) > 1e-5f32 {
+            hs.push(hbb[0])
+            zs_.push(hbb[1])
+        }
+        hs.push(pbx)
+        zs_.push(pbz)
+        let n = hs.len()
+        let mask = 0u64
+        for e in 0u64..n {
+            let f = (e + 1u64) % n
+            let on_r = hs[e] >= sp.hb - 1e-4f32 && hs[f] >= sp.hb - 1e-4f32
+            let on_l = hs[e] <= 1e-4f32 - sp.hb && hs[f] <= 1e-4f32 - sp.hb
+            let on_t = zs_[e] >= zt - 1e-4f32 && zs_[f] >= zt - 1e-4f32 && !is_key
+            if ((on_r || on_l) && sp.skip_sides) || (on_t && sp.skip_top) {
+                mask = mask | (1u64 << e)
+            }
+        }
+        let poly: Vec<f32> = []
+        for e in 0u64..n {
+            if sp.frame == 2u64 {
+                poly.push(zs_[e])
+                poly.push(hs[e])
+            } else {
+                poly.push(hs[e])
+                poly.push(zs_[e])
+            }
+        }
+        kit_block(mut k, Prism {
+            poly,
+            z0: sp.w0,
+            z1: sp.w1,
+            ct: sp.ch,
+            cb: sp.ch,
+            cv: sp.cv,
+            skip: mask,
+            frame: sp.frame,
+            seed: sp.seed + i.to_f32() * 2.3f32,
+        }, false, sp.dens, 0.0f32)
+    }
+}
+
+pub struct KitMatSpec {
     pub name: str
-    pub base_col: [f32; 3]
-    pub var_col: [f32; 3]
+    pub base_a: [f32; 3]
+    pub base_b: [f32; 3]
     pub edge_col: [f32; 3]
-    pub ink_col: [f32; 3]
-    pub metallic: f32
-    pub rough_min: f32
-    pub rough_max: f32
-    pub ao_dist: f32
-    pub ao_strength: f32
-    pub edge_radius: f32
-    pub edge_strength: f32
-    pub noise_scale: f32
-    pub bump_strength: f32
-    pub bump_dist: f32
-    pub abyss_fade: bool
+    pub edge_strength: f32 = 0.5
+    pub mask_mode: u64 = 0
+    pub emit_strength: f32 = 0.0
+    pub fade_top: f32 = -0.85
+    pub fade_bot: f32 = -2.0
+    pub fade_max: f32 = 0.58
+    pub shaft_v0: f32 = 0.3
+    pub shaft_v1: f32 = 1.14
+    pub shaft_hw: f32 = 0.145
 }
 
 pub struct RichMat {
@@ -88,205 +1010,169 @@ pub struct RichMat {
     pub emit_out: str
 }
 
-pub fn make_stone_mat(s: baku.Scene, spec: StoneMatSpec) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+pub fn make_kit_mat(s: baku.Scene, spec: KitMatSpec, mask_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
     let g = s.graph(spec.name)?
     let tc = g.tex_coord()?
-    let n1 = g.noise(spec.noise_scale, 7.0, 0.65)?.input("Vector", tc, "Object")?
-    let n2 = g.voronoi(spec.noise_scale * 0.72, "F1")?.input("Vector", tc, "Object")?
-    let n3 = g.noise(spec.noise_scale * 2.4, 5.0, 0.60)?.input("Vector", tc, "Object")?
+    let geom = g.geometry()?
+    let tag = g.attribute("Tag")?
+    let tag_rgb = g.node("separate_color")?.input("Color", tag, "Color")?
+    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
+    let sep_nrm = g.node("separate_xyz")?.input("Vector", geom, "Normal")?
 
-    let surf_mix = g.mix_color("MIX", 0.58)?
-        .vec("A", spec.base_col)?
-        .vec("B", spec.var_col)?
-        .input("Factor", n1, "Fac")?
+    let n_low = g.noise(2.4, 3.0, 0.45)?.input("Vector", tc, "Object")?
+    let n_mid = g.noise(7.5, 4.0, 0.5)?.input("Vector", tc, "Object")?
+    let n_fine = g.noise(34.0, 3.0, 0.5)?.input("Vector", tc, "Object")?
 
-    let ao = g.ao(spec.ao_dist, 16)?
+    let tone_a = g.math("MULTIPLY")?.input("Value", tag_rgb, "Red")?.float("Value_001", 0.62)?
+    let tone_b = g.math("MULTIPLY")?.input("Value", n_low, "Fac")?.float("Value_001", 0.38)?
+    let tone_c = g.math("ADD")?.input("Value", tone_a, "Value")?.input("Value_001", tone_b, "Value")?
+    let tone_d = g.map_range(0.2, 0.8, 0.0, 1.0, true)?.input("Value", tone_c, "Value")?
+    let base = g.mix_color("MIX", 0.5)?
+        .input("Factor", tone_d, "Result")?
+        .vec("A", spec.base_a)?
+        .vec("B", spec.base_b)?
+    let mott = g.map_range(0.3, 0.7, 0.92, 1.06, true)?.input("Value", n_mid, "Fac")?
+    let base_m = g.mix_color("MULTIPLY", 1.0)?
+        .input("A", base, "Result")?
+        .input("B", mott, "Result")?
+
+    let obs = g.mix_color("MIX", 1.0)?
+        .input("Factor", tag_rgb, "Green")?
+        .input("A", base_m, "Result")?
+        .vec("B", baku.srgb(0.040, 0.042, 0.055))?
+
+    let ao = g.ao(0.16, 16)?
     let ao_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.16, color: [spec.ink_col[0], spec.ink_col[1], spec.ink_col[2], 1.0] },
-        baku.RampStop { pos: 0.52, color: [0.68, 0.70, 0.74, 1.0] },
-        baku.RampStop { pos: 0.84, color: [1.0, 1.0, 1.0, 1.0] },
+        baku.RampStop { pos: 0.10, color: [0.012, 0.012, 0.016, 1.0] },
+        baku.RampStop { pos: 0.50, color: [0.55, 0.56, 0.60, 1.0] },
+        baku.RampStop { pos: 0.90, color: [1.0, 1.0, 1.0, 1.0] },
     ])?.input("Fac", ao, "AO")?
-
-    let ao_dark = g.mix_color("MULTIPLY", spec.ao_strength)?
-        .input("A", surf_mix, "Result")?
+    let ao_dark = g.mix_color("MULTIPLY", 1.0)?
+        .input("A", obs, "Result")?
         .input("B", ao_ramp, "Color")?
 
-    let geom = g.geometry()?
-    let bev = g.bevel_node(spec.edge_radius, 4)?
+    let bev = g.bevel_node(0.012, 8)?
     let edge_dist = g.vector_math("DISTANCE")?
         .input("Vector", bev, "Normal")?
         .input("Vector_001", geom, "Normal")?
-    let edge_ramp = g.color_ramp([
-        baku.RampStop { pos: 0.06, color: [0.0, 0.0, 0.0, 1.0] },
-        baku.RampStop { pos: 0.36, color: [1.0, 1.0, 1.0, 1.0] },
-    ])?.input("Fac", edge_dist, "Value")?
-
-    let edge_fac = g.math("MULTIPLY")?
-        .input("Value", edge_ramp, "Color")?
-        .float("Value_001", spec.edge_strength)?
-
+    let edge_ramp = g.map_range(0.04, 0.30, 0.0, 1.0, true)?.input("Value", edge_dist, "Value")?
+    let edge_fac = g.math("MULTIPLY")?.input("Value", edge_ramp, "Result")?.float("Value_001", spec.edge_strength)?
     let col_edge = g.mix_color("MIX", 1.0)?
         .input("Factor", edge_fac, "Value")?
         .input("A", ao_dark, "Result")?
         .vec("B", spec.edge_col)?
 
-    let final_col = if spec.abyss_fade {
-        let sep = g.node("separate_xyz")?.input("Vector", tc, "Object")?
-        let z_mask = g.map_range(-0.84, -0.24, 0.86, 0.0, true)?.input("Value", sep, "Z")?
-        g.mix_color("MIX", 1.0)?
-            .input("Factor", z_mask, "Result")?
-            .input("A", col_edge, "Result")?
-            .vec("B", spec.ink_col)?
+    let mask_rgb = if spec.mask_mode == 1u64 {
+        let abs_nx = g.math("ABSOLUTE")?.input("Value", sep_nrm, "X")?
+        let abs_ny = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Y")?
+        let is_xface = g.math("GREATER_THAN")?.input("Value", abs_nx, "Value")?.input("Value_001", abs_ny, "Value")?
+        let u_x = g.map_range(0.0 - spec.shaft_hw, spec.shaft_hw, 0.0, 1.0, true)?.input("Value", sep_pos, "X")?
+        let u_y = g.map_range(0.0 - spec.shaft_hw, spec.shaft_hw, 0.0, 1.0, true)?.input("Value", sep_pos, "Y")?
+        let u_sel = g.mix_color("MIX", 1.0)?.input("Factor", is_xface, "Value")?.input("A", u_x, "Result")?.input("B", u_y, "Result")?
+        let u_sep = g.node("separate_color")?.input("Color", u_sel, "Result")?
+        let v_z = g.map_range(spec.shaft_v0, spec.shaft_v1, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+        let comb = g.node("combine_xyz")?.input("X", u_sep, "Red")?.input("Y", v_z, "Result")?.float("Z", 0.0)?
+        let mt = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", comb, "Vector")?
+        g.node("separate_color")?.input("Color", mt, "Color")?
     } else {
-        col_edge
+        let map_uv = g.mapping([0.5, 0.5, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 1.0])?.input("Vector", tc, "Object")?
+        let mt = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", map_uv, "Vector")?
+        g.node("separate_color")?.input("Color", mt, "Color")?
     }
 
-    let rough_val = g.map_range(0.22, 0.78, spec.rough_min, spec.rough_max, true)?
-        .input("Value", n1, "Fac")?
+    let gate = if spec.mask_mode == 1u64 {
+        let abs_nz = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Z")?
+        let side_n = g.map_range(0.55, 0.25, 0.0, 1.0, true)?.input("Value", abs_nz, "Value")?
+        let z_lo = g.map_range(spec.shaft_v0 - 0.02, spec.shaft_v0 + 0.02, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+        let z_hi = g.map_range(spec.shaft_v1 + 0.02, spec.shaft_v1 - 0.02, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+        let zb = g.math("MULTIPLY")?.input("Value", z_lo, "Result")?.input("Value_001", z_hi, "Result")?
+        g.math("MULTIPLY")?.input("Value", side_n, "Result")?.input("Value_001", zb, "Value")?
+    } else {
+        g.math("MULTIPLY")?.input("Value", tag_rgb, "Blue")?.float("Value_001", 1.0)?
+    }
 
-    let h_a = g.math("ADD")?
-        .input("Value", n1, "Fac")?
-        .input("Value_001", n2, "Distance")?
-    let h_b = g.math("MULTIPLY")?
-        .input("Value", n3, "Fac")?
-        .float("Value_001", 0.35)?
-    let h_mix = g.math("ADD")?
-        .input("Value", h_a, "Value")?
-        .input("Value_001", h_b, "Value")?
-    let bump = g.bump(spec.bump_strength, spec.bump_dist)?
-        .input("Height", h_mix, "Value")?
-        .input("Normal", bev, "Normal")?
+    let rune = g.math("MULTIPLY")?.input("Value", mask_rgb, "Red")?.input("Value_001", gate, "Value")?
+    let ink = g.math("MULTIPLY")?.input("Value", mask_rgb, "Blue")?.input("Value_001", gate, "Value")?
+    let h_d = g.math("SUBTRACT")?.input("Value", mask_rgb, "Green")?.float("Value_001", 0.5)?
+    let h_m = g.math("MULTIPLY")?.input("Value", h_d, "Value")?.input("Value_001", gate, "Value")?
 
+    let col_inked = g.mix_color("MIX", 1.0)?
+        .input("Factor", ink, "Value")?
+        .input("A", col_edge, "Result")?
+        .vec("B", col_ink_deep())?
+
+    let rune_alb = g.color_ramp([
+        baku.RampStop { pos: 0.05, color: [0.030, 0.006, 0.008, 1.0] },
+        baku.RampStop { pos: 0.55, color: [0.420, 0.010, 0.014, 1.0] },
+        baku.RampStop { pos: 1.00, color: [0.860, 0.040, 0.030, 1.0] },
+    ])?.input("Fac", rune, "Value")?
+    let rune_f = g.map_range(0.0, 0.35, 0.0, 1.0, true)?.input("Value", rune, "Value")?
+    let col_rune = g.mix_color("MIX", 1.0)?
+        .input("Factor", rune_f, "Result")?
+        .input("A", col_inked, "Result")?
+        .input("B", rune_alb, "Color")?
+
+    let fade = g.map_range(spec.fade_top, spec.fade_bot, 0.0, spec.fade_max, true)?.input("Value", sep_pos, "Z")?
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", fade, "Result")?
+        .input("A", col_rune, "Result")?
+        .vec("B", col_ink_deep())?
+
+    let rough_s = g.map_range(0.3, 0.7, 0.80, 0.92, true)?.input("Value", n_mid, "Fac")?
+    let rough_o = g.mix_color("MIX", 1.0)?
+        .input("Factor", tag_rgb, "Green")?
+        .input("A", rough_s, "Result")?
+        .vec("B", [0.30, 0.30, 0.30])?
+    let rough_f = g.mix_color("MIX", 1.0)?
+        .input("Factor", rune_f, "Result")?
+        .input("A", rough_o, "Result")?
+        .vec("B", [0.22, 0.22, 0.22])?
+
+    let grain_h = g.math("ADD")?.input("Value", n_fine, "Fac")?.input("Value_001", n_mid, "Fac")?
+    let grain_bump = g.bump(0.06, 0.004)?.input("Height", grain_h, "Value")?.input("Normal", bev, "Normal")?
+    let mask_bump = g.bump(0.75, 0.010)?.input("Height", h_m, "Value")?.input("Normal", grain_bump, "Normal")?
+
+    let emit_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.00, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.40, color: [0.300, 0.004, 0.004, 1.0] },
+        baku.RampStop { pos: 0.80, color: [0.900, 0.030, 0.012, 1.0] },
+        baku.RampStop { pos: 1.00, color: [1.000, 0.110, 0.050, 1.0] },
+    ])?.input("Fac", rune, "Value")?
+
+    let has_emit = spec.emit_strength > 0.0f32
     let bsdf = g.bsdf()
         .input("Base Color", final_col, "Result")?
-        .float("Metallic", spec.metallic)?
-        .input("Roughness", rough_val, "Result")?
-        .input("Normal", bump, "Normal")?
+        .float("Metallic", 0.03)?
+        .input("Roughness", rough_f, "Result")?
+        .input("Normal", mask_bump, "Normal")?
+    if has_emit {
+        let _ = bsdf.input("Emission Color", emit_ramp, "Color")?.float("Emission Strength", spec.emit_strength)?
+    }
     let _ = g.output("surface", bsdf, "BSDF")?
-
-    let zero_em = g.mix_color("MIX", 0.0)?
-        .vec("A", [0.0, 0.0, 0.0])?
-        .vec("B", [0.0, 0.0, 0.0])?
 
     RichMat {
         graph: g,
         mat: g.mat,
         albedo_node: final_col,
         albedo_out: "Result",
-        metallic: spec.metallic,
-        has_emit: false,
-        emit_node: zero_em,
-        emit_out: "Result",
+        metallic: 0.03,
+        has_emit,
+        emit_node: emit_ramp,
+        emit_out: "Color",
     }
 }
 
-pub fn make_tapered_prism(
-    s: baku.Scene,
-    name: str,
-    mat: baku.Mat,
-    cx: f32,
-    cy: f32,
-    z0: f32,
-    z1: f32,
-    w0: f32,
-    d0: f32,
-    w1: f32,
-    d1: f32,
-    bevel_w: f32,
-) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
-    let hw0 = 0.5f32 * w0
-    let hd0 = 0.5f32 * d0
-    let hw1 = 0.5f32 * w1
-    let hd1 = 0.5f32 * d1
-    let xyz: [f32] = [
-        cx - hw0, cy - hd0, z0,
-        cx + hw0, cy - hd0, z0,
-        cx + hw0, cy + hd0, z0,
-        cx - hw0, cy + hd0, z0,
-        cx - hw1, cy - hd1, z1,
-        cx + hw1, cy - hd1, z1,
-        cx + hw1, cy + hd1, z1,
-        cx - hw1, cy + hd1, z1,
-    ]
-    let idx: [u32] = [
-        0, 2, 1,  0, 3, 2,
-        4, 5, 6,  4, 6, 7,
-        0, 1, 5,  0, 5, 4,
-        1, 2, 6,  1, 6, 5,
-        2, 3, 7,  2, 7, 6,
-        3, 0, 4,  3, 4, 7,
-    ]
-    let o = s.mesh(name, xyz, idx)?
-    let _ = if bevel_w > 0.0005f32 {
-        o.bevel(bevel_w, 1)?.apply_modifiers()?
-    } else {
-        o
+pub fn neutral_mask(s: baku.Scene, name: str) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let pixels: Vec<u8> = []
+    for _ in 0u64..64u64 {
+        pixels.push(0u8)
+        pixels.push(128u8)
+        pixels.push(0u8)
+        pixels.push(255u8)
     }
-    let _ = o.flat()?.recalc_normals(false)?.mat(mat)?
-    o
-}
-
-pub fn make_beveled_block(
-    s: baku.Scene,
-    name: str,
-    mat: baku.Mat,
-    sx: f32,
-    sy: f32,
-    sz: f32,
-    px: f32,
-    py: f32,
-    pz: f32,
-    bev: f32,
-) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
-    let o = s.box(name, sx, sy, sz)?
-        .at(px, py, pz)?
-        .bevel(bev, 1)?
-        .apply_modifiers()?
-        .flat()?
-        .recalc_normals(false)?
-        .mat(mat)?
-    o
-}
-
-pub fn build_craggy_underside(
-    s: baku.Scene,
-    prefix: str,
-    mat: baku.Mat,
-    variant: i32,
-) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
-    let parts: Vec<baku.Obj> = []
-    if variant == 0 {
-        parts.push(make_tapered_prism(s, "${prefix}_U1", mat, -0.14, 0.12, -0.44, -0.16, 0.50, 0.52, 0.64, 0.64, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U2", mat, 0.18, -0.14, -0.40, -0.16, 0.44, 0.48, 0.58, 0.62, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U3", mat, -0.22, -0.22, -0.34, -0.16, 0.36, 0.34, 0.48, 0.48, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U4", mat, 0.22, 0.20, -0.38, -0.16, 0.34, 0.36, 0.46, 0.48, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U5", mat, -0.08, 0.06, -0.66, -0.38, 0.30, 0.32, 0.46, 0.48, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U6", mat, 0.14, -0.10, -0.60, -0.34, 0.24, 0.26, 0.38, 0.40, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U7", mat, -0.04, 0.02, -0.85, -0.60, 0.14, 0.16, 0.28, 0.30, 0.014)?)
-    } else if variant == 1 {
-        parts.push(make_tapered_prism(s, "${prefix}_U1", mat, 0.12, 0.14, -0.42, -0.16, 0.52, 0.48, 0.66, 0.62, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U2", mat, -0.16, -0.12, -0.46, -0.16, 0.46, 0.50, 0.60, 0.64, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U3", mat, -0.24, 0.22, -0.35, -0.16, 0.34, 0.34, 0.44, 0.46, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U4", mat, 0.24, -0.22, -0.37, -0.16, 0.32, 0.36, 0.44, 0.46, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U5", mat, 0.06, -0.06, -0.68, -0.40, 0.28, 0.30, 0.44, 0.46, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U6", mat, -0.16, 0.10, -0.58, -0.36, 0.24, 0.24, 0.36, 0.38, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U7", mat, 0.05, -0.04, -0.85, -0.62, 0.12, 0.15, 0.26, 0.28, 0.014)?)
-    } else if variant == 2 {
-        parts.push(make_tapered_prism(s, "${prefix}_U1", mat, -0.10, -0.10, -0.44, -0.16, 0.56, 0.54, 0.72, 0.70, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U2", mat, 0.18, 0.16, -0.40, -0.16, 0.46, 0.46, 0.58, 0.60, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U3", mat, 0.20, -0.22, -0.36, -0.16, 0.36, 0.36, 0.48, 0.48, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U4", mat, -0.06, -0.04, -0.66, -0.38, 0.34, 0.34, 0.50, 0.48, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U5", mat, 0.12, 0.12, -0.60, -0.36, 0.24, 0.26, 0.36, 0.38, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U6", mat, -0.03, -0.02, -0.85, -0.60, 0.16, 0.16, 0.30, 0.28, 0.014)?)
-    } else {
-        parts.push(make_tapered_prism(s, "${prefix}_U1", mat, -0.22, 0.02, -0.44, -0.16, 0.38, 0.64, 0.50, 0.80, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U2", mat, 0.22, -0.02, -0.44, -0.16, 0.38, 0.64, 0.50, 0.80, 0.016)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U3", mat, 0.00, 0.00, -0.36, -0.16, 0.44, 0.54, 0.56, 0.66, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U4", mat, -0.18, 0.04, -0.66, -0.40, 0.24, 0.36, 0.36, 0.50, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U5", mat, 0.18, -0.04, -0.66, -0.40, 0.24, 0.36, 0.36, 0.50, 0.014)?)
-        parts.push(make_tapered_prism(s, "${prefix}_U6", mat, 0.00, 0.00, -0.85, -0.58, 0.16, 0.20, 0.32, 0.34, 0.014)?)
-    }
-    parts
+    let img = s.image_from_rgba8(name, 8u32, 8u32, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img)?
+    img
 }
 
 pub fn slot_indices(n: u64) -> Vec<u32> {
@@ -297,131 +1183,43 @@ pub fn slot_indices(n: u64) -> Vec<u32> {
     out
 }
 
-pub fn bake_dungeon_maps(
-    s: baku.Scene,
-    obj: baku.Obj,
-    mats: [RichMat],
-    prefix: str,
-    bake_emit: bool,
-) needs { baku.Baku } fails { baku.BaError } {
+fn bake_one(obj: baku.Obj, kind: baku.BakeType, path: str, img: str, spp: u32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = obj.bake(baku.BakeOptions {
+        kind,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: spp,
+        device: "AUTO",
+        margin: 6,
+        margin_type: .Extend,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: path.clone(),
+        image_name: img.clone(),
+        material_slots: [0u32],
+    })?
+}
+
+pub fn bake_dungeon_maps(s: baku.Scene, obj: baku.Obj, rm: RichMat, prefix: str) needs { baku.Baku } fails { baku.BaError } {
     let _ = s.save_blend_ex("build/dungeon-${prefix}.blend", baku.SaveBlendOptions {
         relative_remap: true,
         autopack: true,
     })?
-
     let _ = s.color_config(baku.ColorConfig { view_transform: "Standard", look: "", exposure: 0.0, gamma: 1.0 })?
-    let _ = obj.uv_add("UVMap")?
-    let _ = obj.uv_set_active("UVMap")?
-    let _ = obj.uv_smart_project(58.0, 0.025)?
-    let _ = obj.uv_set_active_render("UVMap")?
 
-    let p_nrm = "build/tex/${prefix}_normal.png"
-    let p_rgh = "build/tex/${prefix}_roughness.png"
-    let p_col = "build/tex/${prefix}_basecolor.png"
-    let p_met = "build/tex/${prefix}_metallic.png"
-    let p_emi = "build/tex/${prefix}_emission.png"
+    bake_one(obj, .Normal, "build/tex/${prefix}_normal.png", "${prefix}_nrm", 32u32)?
+    bake_one(obj, .Roughness, "build/tex/${prefix}_roughness.png", "${prefix}_rgh", 32u32)?
 
-    let _ = obj.bake(baku.BakeOptions {
-        kind: .Normal,
-        uv_layer: "UVMap",
-        width: 512,
-        height: 512,
-        samples: 24,
-        device: "AUTO",
-        margin: 8,
-        margin_type: .AdjacentFaces,
-        normal_space: .Tangent,
-        format: .Png8,
-        path: p_nrm.clone(),
-        image_name: "${prefix}_nrm",
-        material_slots: slot_indices(mats.len()),
-    })?
-
-    let _ = obj.bake(baku.BakeOptions {
-        kind: .Roughness,
-        uv_layer: "UVMap",
-        width: 512,
-        height: 512,
-        samples: 16,
-        device: "AUTO",
-        margin: 8,
-        margin_type: .AdjacentFaces,
-        normal_space: .Tangent,
-        format: .Png8,
-        path: p_rgh.clone(),
-        image_name: "${prefix}_rgh",
-        material_slots: slot_indices(mats.len()),
-    })?
-
-    if bake_emit {
-        for rm in mats {
-            if rm.has_emit {
-                let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?
-                    .input("Color", rm.emit_node, rm.emit_out)?
-                let _ = rm.graph.output("surface", em, "Emission")?
-            } else {
-                let em = rm.graph.emission([0.0, 0.0, 0.0], 0.0)?
-                let _ = rm.graph.output("surface", em, "Emission")?
-            }
-        }
-        let _ = obj.bake(baku.BakeOptions {
-            kind: .Emit,
-            uv_layer: "UVMap",
-            width: 512,
-            height: 512,
-            samples: 24,
-            device: "AUTO",
-            margin: 8,
-            margin_type: .AdjacentFaces,
-            normal_space: .Tangent,
-            format: .Png8,
-            path: p_emi.clone(),
-            image_name: "${prefix}_emi",
-            material_slots: slot_indices(mats.len()),
-        })?
-    }
-
-    for rm in mats {
-        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?
-            .input("Color", rm.albedo_node, rm.albedo_out)?
+    if rm.has_emit {
+        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?.input("Color", rm.emit_node, rm.emit_out)?
         let _ = rm.graph.output("surface", em, "Emission")?
+        bake_one(obj, .Emit, "build/tex/${prefix}_emission.png", "${prefix}_emi", 32u32)?
     }
-    let _ = obj.bake(baku.BakeOptions {
-        kind: .Emit,
-        uv_layer: "UVMap",
-        width: 512,
-        height: 512,
-        samples: 44,
-        device: "AUTO",
-        margin: 8,
-        margin_type: .AdjacentFaces,
-        normal_space: .Tangent,
-        format: .Png8,
-        path: p_col.clone(),
-        image_name: "${prefix}_col",
-        material_slots: slot_indices(mats.len()),
-    })?
 
-    for rm in mats {
-        let mv = rm.metallic
-        let em = rm.graph.emission([mv, mv, mv], 1.0)?
-        let _ = rm.graph.output("surface", em, "Emission")?
-    }
-    let _ = obj.bake(baku.BakeOptions {
-        kind: .Emit,
-        uv_layer: "UVMap",
-        width: 512,
-        height: 512,
-        samples: 8,
-        device: "AUTO",
-        margin: 8,
-        margin_type: .AdjacentFaces,
-        normal_space: .Tangent,
-        format: .Png8,
-        path: p_met.clone(),
-        image_name: "${prefix}_met",
-        material_slots: slot_indices(mats.len()),
-    })?
+    let ea = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?.input("Color", rm.albedo_node, rm.albedo_out)?
+    let _ = rm.graph.output("surface", ea, "Emission")?
+    bake_one(obj, .Emit, "build/tex/${prefix}_basecolor.png", "${prefix}_col", 48u32)?
 
     let _ = s.save_blend_ex("build/dungeon-${prefix}-uv.blend", baku.SaveBlendOptions {
         relative_remap: true,
@@ -429,12 +1227,7 @@ pub fn bake_dungeon_maps(
     })?
 }
 
-pub fn pack_and_export_glb(
-    s: baku.Scene,
-    prefix: str,
-    has_emit: bool,
-    emit_strength: f32,
-) needs { baku.Baku } fails { baku.BaError } {
+pub fn pack_and_export_glb(s: baku.Scene, prefix: str, has_emit: bool, emit_strength: f32) needs { baku.Baku } fails { baku.BaError } {
     let _ = s.import_blend("build/dungeon-${prefix}-uv.blend")?
     let objs = s.scene_objects()?
     let meshes: Vec<baku.Obj> = []
