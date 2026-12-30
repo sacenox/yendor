@@ -1,0 +1,184 @@
+use baku;
+
+pub struct Palette {
+    pub iron: baku.Mat,
+    pub steel: baku.Mat,
+    pub chainmail: baku.Mat,
+    pub dark_iron: baku.Mat,
+    pub brass: baku.Mat,
+    pub gold: baku.Mat,
+    pub gold_deep: baku.Mat,
+    pub silver_gold: baku.Mat,
+    pub wood_oak: baku.Mat,
+    pub wood_dark: baku.Mat,
+    pub leather: baku.Mat,
+    pub leather_dark: baku.Mat,
+    pub parchment: baku.Mat,
+    pub ribbon: baku.Mat,
+    pub wax: baku.Mat,
+    pub ruby_liquid: baku.Mat,
+    pub glass: baku.Mat,
+    pub cork: baku.Mat,
+    pub amethyst: baku.Mat,
+    pub amber_crystal: baku.Mat,
+    pub linen: baku.Mat,
+    pub twine: baku.Mat,
+    pub bread: baku.Mat,
+    pub cheese: baku.Mat,
+    pub cheese_rind: baku.Mat,
+    pub rune_glow: baku.Mat,
+}
+
+pub fn make_palette(s: baku.Scene) -> Palette needs { baku.Baku } fails { baku.BaError } {
+    let iron = s.material("ItemIron", baku.Pbr {
+        base_color: baku.srgb(0.32, 0.35, 0.40),
+        metallic: 0.90,
+        roughness: 0.34,
+    })?
+    let steel = s.material("ItemSteel", baku.Pbr {
+        base_color: baku.srgb(0.76, 0.80, 0.86),
+        metallic: 0.94,
+        roughness: 0.22,
+    })?
+    let chainmail = s.material("ItemChainmail", baku.Pbr {
+        base_color: baku.srgb(0.66, 0.70, 0.76),
+        metallic: 0.86,
+        roughness: 0.42,
+    })?
+    let dark_iron = s.material("ItemDarkIron", baku.Pbr {
+        base_color: baku.srgb(0.15, 0.17, 0.21),
+        metallic: 0.76,
+        roughness: 0.48,
+    })?
+    let brass = s.material("ItemBrass", baku.Pbr {
+        base_color: baku.srgb(0.80, 0.58, 0.22),
+        metallic: 0.92,
+        roughness: 0.28,
+    })?
+    let gold = s.material("ItemGold", baku.Pbr {
+        base_color: baku.srgb(0.98, 0.74, 0.16),
+        metallic: 0.96,
+        roughness: 0.18,
+    })?
+    let gold_deep = s.material("ItemGoldDeep", baku.Pbr {
+        base_color: baku.srgb(0.76, 0.48, 0.10),
+        metallic: 0.92,
+        roughness: 0.30,
+    })?
+    let silver_gold = s.material("ItemSilverGold", baku.Pbr {
+        base_color: baku.srgb(0.86, 0.84, 0.80),
+        metallic: 0.94,
+        roughness: 0.20,
+    })?
+    let wood_oak = s.material("ItemWoodOak", baku.Pbr {
+        base_color: baku.srgb(0.44, 0.25, 0.11),
+        metallic: 0.0,
+        roughness: 0.68,
+    })?
+    let wood_dark = s.material("ItemWoodDark", baku.Pbr {
+        base_color: baku.srgb(0.28, 0.15, 0.07),
+        metallic: 0.0,
+        roughness: 0.74,
+    })?
+    let leather = s.material("ItemLeather", baku.Pbr {
+        base_color: baku.srgb(0.40, 0.21, 0.09),
+        metallic: 0.0,
+        roughness: 0.62,
+    })?
+    let leather_dark = s.material("ItemLeatherDark", baku.Pbr {
+        base_color: baku.srgb(0.20, 0.11, 0.06),
+        metallic: 0.0,
+        roughness: 0.68,
+    })?
+    let parchment = s.material("ItemParchment", baku.Pbr {
+        base_color: baku.srgb(0.86, 0.73, 0.48),
+        metallic: 0.0,
+        roughness: 0.78,
+    })?
+    let ribbon = s.material("ItemRibbon", baku.Pbr {
+        base_color: baku.srgb(0.56, 0.06, 0.08),
+        metallic: 0.0,
+        roughness: 0.56,
+    })?
+    let wax = s.material("ItemWax", baku.Pbr {
+        base_color: baku.srgb(0.78, 0.07, 0.09),
+        metallic: 0.0,
+        roughness: 0.22,
+        coat: 0.6,
+    })?
+    let ruby_liquid = s.material("ItemRubyLiquid", baku.Pbr {
+        base_color: baku.srgb(0.62, 0.02, 0.04),
+        metallic: 0.06,
+        roughness: 0.10,
+        coat: 0.9,
+        emission: baku.srgb(0.55, 0.02, 0.03),
+        emission_strength: 0.55,
+    })?
+    let glass = s.material("ItemGlass", baku.Pbr {
+        base_color: baku.srgb(0.92, 0.96, 1.0),
+        metallic: 0.0,
+        roughness: 0.04,
+        ior: 1.5,
+        transmission: 0.92,
+        coat: 0.9,
+    })?.set_alpha(0.22)?
+    let cork = s.material("ItemCork", baku.Pbr {
+        base_color: baku.srgb(0.60, 0.39, 0.19),
+        metallic: 0.0,
+        roughness: 0.88,
+    })?
+    let amethyst = s.material("ItemAmethyst", baku.Pbr {
+        base_color: baku.srgb(0.46, 0.06, 0.86),
+        metallic: 0.12,
+        roughness: 0.08,
+        coat: 0.9,
+        emission: baku.srgb(0.44, 0.05, 0.82),
+        emission_strength: 0.60,
+    })?
+    let amber_crystal = s.material("ItemAmberCrystal", baku.Pbr {
+        base_color: baku.srgb(1.0, 0.60, 0.08),
+        metallic: 0.06,
+        roughness: 0.10,
+        coat: 0.8,
+        emission: baku.srgb(1.0, 0.52, 0.05),
+        emission_strength: 1.85,
+    })?
+    let linen = s.material("ItemLinen", baku.Pbr {
+        base_color: baku.srgb(0.84, 0.75, 0.56),
+        metallic: 0.0,
+        roughness: 0.84,
+    })?
+    let twine = s.material("ItemTwine", baku.Pbr {
+        base_color: baku.srgb(0.44, 0.28, 0.14),
+        metallic: 0.0,
+        roughness: 0.86,
+    })?
+    let bread = s.material("ItemBread", baku.Pbr {
+        base_color: baku.srgb(0.70, 0.36, 0.10),
+        metallic: 0.0,
+        roughness: 0.76,
+    })?
+    let cheese = s.material("ItemCheese", baku.Pbr {
+        base_color: baku.srgb(0.98, 0.78, 0.16),
+        metallic: 0.0,
+        roughness: 0.54,
+    })?
+    let cheese_rind = s.material("ItemCheeseRind", baku.Pbr {
+        base_color: baku.srgb(0.76, 0.46, 0.07),
+        metallic: 0.0,
+        roughness: 0.68,
+    })?
+    let rune_glow = s.material("ItemRuneGlow", baku.Pbr {
+        base_color: baku.srgb(1.0, 0.78, 0.20),
+        metallic: 0.25,
+        roughness: 0.16,
+        emission: baku.srgb(1.0, 0.66, 0.10),
+        emission_strength: 1.30,
+    })?
+    Palette {
+        iron, steel, chainmail, dark_iron, brass, gold, gold_deep, silver_gold,
+        wood_oak, wood_dark, leather, leather_dark, parchment, ribbon, wax,
+        ruby_liquid, glass, cork, amethyst, amber_crystal, linen, twine,
+        bread, cheese, cheese_rind, rune_glow,
+    }
+}

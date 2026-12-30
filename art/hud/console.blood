@@ -1,0 +1,236 @@
+use baku;
+
+pub const GLOBE_L_X: f32 = -6.35;
+pub const GLOBE_R_X: f32 = 6.35;
+pub const GLOBE_Z: f32 = -0.05;
+pub const GLOBE_CENTER_Y: f32 = 1.05;
+
+pub const SOCKET_Y: f32 = 0.34;
+pub const SOCKET_Z: f32 = -0.35;
+pub const SOCKET_XS: [f32; 4] = [-4.15, -2.85, -1.55, -0.25];
+
+pub const AMULET_X: f32 = 1.15;
+pub const AMULET_Y: f32 = 0.36;
+pub const AMULET_Z: f32 = -0.35;
+
+pub const KEY_Y: f32 = 0.36;
+pub const KEY_Z: f32 = -0.35;
+pub const KEY_XS: [f32; 3] = [2.65, 3.65, 4.65];
+
+pub const COIN_DISH_X: f32 = -1.75;
+pub const COIN_DISH_Y: f32 = 0.41;
+pub const COIN_DISH_Z: f32 = 0.88;
+
+pub const PLATE_Y: f32 = 0.48;
+pub const PLATE_Z: f32 = 0.88;
+pub const NAMEPLATE_Y: f32 = 0.24;
+pub const NAMEPLATE_Z: f32 = 1.28;
+
+priv fn add_cradle_iron(mut b: MeshBuf, cx: f32, cz: f32) {
+    let chalice: [[f32; 2]; 5] = [
+        [0.86, 0.32],
+        [1.18, 0.48],
+        [1.18, 0.65],
+        [1.10, 0.72],
+        [0.92, 0.66],
+    ]
+    add_lathe(mut b, cx, cz, chalice, 16u32, false)
+    let angles: [f32; 4] = [-2.35619, -0.82030, 0.82030, 2.35619]
+    for k in 0u64..4u64 {
+        add_claw(mut b, cx, cz, angles[k])
+    }
+    add_front_claw(mut b, cx, cz)
+}
+
+priv fn add_cradle_brass(mut b: MeshBuf, cx: f32, cz: f32) {
+    let collar: [[f32; 2]; 4] = [
+        [1.08, 0.69],
+        [1.03, 0.76],
+        [0.92, 0.73],
+        [0.94, 0.67],
+    ]
+    add_lathe(mut b, cx, cz, collar, 16u32, true)
+    let stud_angles: [f32; 4] = [-2.35619, -0.82030, 0.82030, 2.35619]
+    for k in 0u64..4u64 {
+        let a = stud_angles[k]
+        add_rivet(mut b, cx + 1.13 * a.cos(), 0.70, cz + 1.13 * a.sin(), 0.065, 0.05)
+    }
+    add_rivet(mut b, cx, 0.76, cz + 1.10, 0.06, 0.045)
+}
+
+priv fn add_ankh_relief(mut b: MeshBuf, cx: f32, y0: f32, y1: f32, cz: f32) {
+    let segs: u64 = 10u64
+    let loop_cz = cz - 0.16
+    let ro_x: f32 = 0.16
+    let ro_z: f32 = 0.175
+    let ri_x: f32 = 0.075
+    let ri_z: f32 = 0.09
+    let base = (b.xyz.len() / 3u64).to_u32()
+    for k in 0u64..segs {
+        let a = TAU * (k.to_f32() / 10.0)
+        let ca = a.cos()
+        let sa = a.sin()
+        let _ = add_v(mut b, cx + ro_x * ca, y0, loop_cz + ro_z * sa)
+        let _ = add_v(mut b, cx + ro_x * ca, y1, loop_cz + ro_z * sa)
+        let _ = add_v(mut b, cx + ri_x * ca, y1, loop_cz + ri_z * sa)
+        let _ = add_v(mut b, cx + ri_x * ca, y0, loop_cz + ri_z * sa)
+    }
+    for k in 0u64..segs {
+        let k1 = (k + 1u64) % segs
+        let r0 = base + (k * 4u64).to_u32()
+        let r1 = base + (k1 * 4u64).to_u32()
+        add_quad(mut b, r0, r1, r1 + 1u32, r0 + 1u32)
+        add_quad(mut b, r0 + 1u32, r1 + 1u32, r1 + 2u32, r0 + 2u32)
+        add_quad(mut b, r0 + 2u32, r1 + 2u32, r1 + 3u32, r0 + 3u32)
+    }
+    add_chamfer_box(mut b, cx - 0.24, cx + 0.24, y0, y1, cz + 0.01, cz + 0.10, 0.015, 0.015)
+    add_chamfer_box(mut b, cx - 0.065, cx + 0.065, y0, y1, cz + 0.09, cz + 0.34, 0.015, 0.015)
+}
+
+pub fn build_hud_console(s: baku.Scene, m: HudMats) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let stone_b = buf_new()
+    let trim_b = buf_new()
+    let well_b = buf_new()
+    let ankh_b = buf_new()
+    let iron_b = buf_new()
+    let brass_b = buf_new()
+    let plate_b = buf_new()
+    let ivory_b = buf_new()
+    let lamp_b = buf_new()
+
+    add_box(mut stone_b, -5.20, 5.20, 0.0, 0.33, -1.55, 1.32)
+    add_box(mut stone_b, -5.20, 5.20, 0.33, 0.46, -1.55, -0.90)
+    add_box(mut stone_b, -5.20, 5.20, 0.33, 0.46, 0.20, 0.62)
+    add_bevel_deck(mut stone_b, -5.20, -1.80, 0.0, 0.46, 1.14, 1.32, 1.55, 0.05)
+    add_bevel_deck(mut stone_b, -1.78, 1.78, 0.0, 0.46, 1.14, 1.32, 1.55, 0.05)
+    add_bevel_deck(mut stone_b, 1.80, 5.20, 0.0, 0.46, 1.14, 1.32, 1.55, 0.05)
+    add_box(mut stone_b, -5.20, -2.00, 0.33, 0.46, 0.62, 1.14)
+    add_box(mut stone_b, -1.50, 5.20, 0.33, 0.46, 0.62, 1.14)
+
+    add_box(mut stone_b, -5.20, -4.68, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, -3.62, -3.38, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, -2.32, -2.08, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, -1.02, -0.78, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, 0.28, 0.66, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, 1.64, 2.16, 0.33, 0.46, -0.90, 0.20)
+    add_box(mut stone_b, 0.64, 1.66, 0.33, 0.46, -0.90, -0.82)
+    add_box(mut stone_b, 0.64, 1.66, 0.33, 0.46, 0.12, 0.20)
+    add_box(mut stone_b, 5.06, 5.20, 0.33, 0.46, -0.90, 0.20)
+
+    add_bevel_deck(mut stone_b, -8.00, -5.02, 0.0, 0.50, -1.55, 1.08, 1.55, 0.08)
+    add_bevel_deck(mut stone_b, 5.02, 8.00, 0.0, 0.50, -1.55, 1.08, 1.55, 0.08)
+
+    add_chamfer_box(mut trim_b, -7.88, -5.18, 0.46, 0.55, -1.48, -1.16, 0.04, 0.03)
+    add_chamfer_box(mut trim_b, 5.18, 7.88, 0.46, 0.55, -1.48, -1.16, 0.04, 0.03)
+    add_chamfer_box(mut trim_b, -7.94, -7.52, 0.44, 0.56, -1.32, 1.00, 0.04, 0.03)
+    add_chamfer_box(mut trim_b, 7.52, 7.94, 0.44, 0.56, -1.32, 1.00, 0.04, 0.03)
+    add_chamfer_box(mut trim_b, -4.90, 4.95, 0.44, 0.49, 0.34, 0.46, 0.025, 0.02)
+
+    add_chamfer_box(mut iron_b, -5.22, 5.22, 0.44, 0.54, -1.56, -1.36, 0.03, 0.03)
+    add_chamfer_box(mut iron_b, -8.02, 8.02, 0.0, 0.14, 1.44, 1.58, 0.03, 0.03)
+    add_chamfer_box(mut iron_b, -5.24, -4.94, 0.42, 0.56, -1.46, 1.32, 0.04, 0.04)
+    add_chamfer_box(mut iron_b, 5.02, 5.32, 0.42, 0.56, -1.46, 1.32, 0.04, 0.04)
+
+    add_chamfer_box(mut brass_b, -8.02, -7.42, 0.42, 0.57, -1.58, -1.18, 0.03, 0.03)
+    add_chamfer_box(mut brass_b, 7.42, 8.02, 0.42, 0.57, -1.58, -1.18, 0.03, 0.03)
+    add_chamfer_box(mut brass_b, -5.30, -4.86, 0.46, 0.59, -1.56, -1.18, 0.03, 0.03)
+    add_chamfer_box(mut brass_b, 4.94, 5.38, 0.46, 0.59, -1.56, -1.18, 0.03, 0.03)
+    add_chamfer_box(mut brass_b, -8.02, -7.42, 0.10, 0.40, 1.18, 1.56, 0.03, 0.03)
+    add_chamfer_box(mut brass_b, 7.42, 8.02, 0.10, 0.40, 1.18, 1.56, 0.03, 0.03)
+
+    let rivet_pts: [[f32; 3]; 10] = [
+        [-7.72, 0.57, -1.38],
+        [7.72, 0.57, -1.38],
+        [-5.08, 0.59, -1.38],
+        [5.16, 0.59, -1.38],
+        [-5.08, 0.56, 0.40],
+        [5.16, 0.56, 0.40],
+        [-5.08, 0.56, 1.18],
+        [5.16, 0.56, 1.18],
+        [-7.72, 0.40, 1.38],
+        [7.72, 0.40, 1.38],
+    ]
+    for k in 0u64..10u64 {
+        add_rivet(mut brass_b, rivet_pts[k][0], rivet_pts[k][1], rivet_pts[k][2], 0.065, 0.045)
+    }
+
+    add_cradle_iron(mut iron_b, GLOBE_L_X, GLOBE_Z)
+    add_cradle_iron(mut iron_b, GLOBE_R_X, GLOBE_Z)
+    add_cradle_brass(mut brass_b, GLOBE_L_X, GLOBE_Z)
+    add_cradle_brass(mut brass_b, GLOBE_R_X, GLOBE_Z)
+
+    add_disc(mut well_b, GLOBE_L_X, 0.34, GLOBE_Z, 0.86, 12u32)
+    add_disc(mut well_b, GLOBE_R_X, 0.34, GLOBE_Z, 0.86, 12u32)
+
+    let tilt: f32 = -0.44
+    let np_xs: [f32; 2] = [GLOBE_L_X, GLOBE_R_X]
+    for k in 0u64..2u64 {
+        let nx = np_xs[k]
+        add_tilted_box(mut iron_b, nx, NAMEPLATE_Y + 0.01, NAMEPLATE_Z, 1.94, 0.46, 0.10, tilt)
+        add_tilted_box(mut brass_b, nx, NAMEPLATE_Y + 0.02, NAMEPLATE_Z + 0.04, 1.78, 0.38, 0.08, tilt)
+        add_tilted_box(mut plate_b, nx, NAMEPLATE_Y + 0.03, NAMEPLATE_Z + 0.07, 1.58, 0.30, 0.04, tilt)
+        add_rivet_tilted(mut brass_b, nx - 0.78, NAMEPLATE_Y + 0.03, NAMEPLATE_Z + 0.08, 0.045, 0.035, tilt)
+        add_rivet_tilted(mut brass_b, nx + 0.78, NAMEPLATE_Y + 0.03, NAMEPLATE_Z + 0.08, 0.045, 0.035, tilt)
+    }
+
+    for k in 0u64..4u64 {
+        let sx = SOCKET_XS[k]
+        add_bevel_frame(mut brass_b, sx, SOCKET_Z, 1.12, 1.12, 0.86, 0.86, 0.45, 0.54, SOCKET_Y, 0.05)
+        add_top_quad(mut well_b, sx - 0.44, sx + 0.44, SOCKET_Y, SOCKET_Z - 0.44, SOCKET_Z + 0.44)
+    }
+
+    let am_outer: [[f32; 2]; 5] = [
+        [0.70, 0.44],
+        [0.66, 0.57],
+        [0.54, 0.57],
+        [0.48, 0.48],
+        [0.48, 0.36],
+    ]
+    add_lathe(mut ankh_b, AMULET_X, AMULET_Z, am_outer, 20u32, false)
+    add_disc(mut well_b, AMULET_X, AMULET_Y, AMULET_Z, 0.49, 20u32)
+    add_ankh_relief(mut ankh_b, AMULET_X, AMULET_Y, AMULET_Y + 0.10, AMULET_Z)
+
+    add_bevel_frame(mut iron_b, 3.65, KEY_Z, 3.12, 1.12, 2.90, 0.92, 0.45, 0.53, KEY_Y, 0.04)
+    add_top_quad(mut well_b, 2.18, 5.12, KEY_Y, KEY_Z - 0.47, KEY_Z + 0.47)
+    add_box(mut iron_b, 3.12, 3.18, KEY_Y, 0.49, KEY_Z - 0.46, KEY_Z + 0.46)
+    add_box(mut iron_b, 4.12, 4.18, KEY_Y, 0.49, KEY_Z - 0.46, KEY_Z + 0.46)
+
+    let plate_cx: [f32; 4] = [-4.24, -0.54, 0.78, 2.04]
+    let plate_w: [f32; 4] = [0.96, 1.48, 0.88, 1.36]
+    for k in 0u64..4u64 {
+        let px = plate_cx[k]
+        let pw = plate_w[k]
+        add_bevel_frame(mut brass_b, px, PLATE_Z, pw, 0.56, pw - 0.14, 0.42, 0.45, 0.53, PLATE_Y, 0.035)
+        add_top_quad(mut ivory_b, px - (pw - 0.14) * 0.5, px + (pw - 0.14) * 0.5, PLATE_Y, PLATE_Z - 0.21, PLATE_Z + 0.21)
+    }
+
+    add_bevel_frame(mut brass_b, -2.52, PLATE_Z, 2.20, 0.56, 2.06, 0.42, 0.45, 0.53, PLATE_Y, 0.035)
+    add_top_quad(mut ivory_b, -3.55, -2.01, PLATE_Y, PLATE_Z - 0.21, PLATE_Z + 0.21)
+    let dish_rim: [[f32; 2]; 4] = [
+        [0.24, 0.46],
+        [0.22, 0.52],
+        [0.18, 0.50],
+        [0.17, COIN_DISH_Y],
+    ]
+    add_lathe(mut brass_b, COIN_DISH_X, COIN_DISH_Z, dish_rim, 14u32, false)
+    add_disc(mut well_b, COIN_DISH_X, COIN_DISH_Y, COIN_DISH_Z, 0.18, 14u32)
+
+    let lamp_cx: [f32; 2] = [3.41, 4.59]
+    for k in 0u64..2u64 {
+        let lx = lamp_cx[k]
+        add_bevel_frame(mut iron_b, lx, PLATE_Z, 1.06, 0.56, 0.92, 0.42, 0.45, 0.53, PLATE_Y, 0.035)
+        add_top_quad(mut lamp_b, lx - 0.46, lx + 0.46, PLATE_Y, PLATE_Z - 0.21, PLATE_Z + 0.21)
+    }
+
+    let root = to_obj(s, "HudConsole", stone_b, m.stone_body, 0.0)?
+    let p_trim = to_obj(s, "HudConsoleTrim", trim_b, m.stone_trim, 0.0)?
+    let p_well = to_obj(s, "HudConsoleWell", well_b, m.stone_well, 0.0)?
+    let p_ankh = to_obj(s, "HudConsoleAnkh", ankh_b, m.stone_ankh, 35.0)?
+    let p_iron = to_obj(s, "HudConsoleIron", iron_b, m.iron_forged, 35.0)?
+    let p_brass = to_obj(s, "HudConsoleBrass", brass_b, m.brass_aged, 35.0)?
+    let p_plate = to_obj(s, "HudConsolePlate", plate_b, m.brass_plate, 0.0)?
+    let p_ivory = to_obj(s, "HudConsoleIvory", ivory_b, m.ivory_drum, 0.0)?
+    let p_lamp = to_obj(s, "HudConsoleLamp", lamp_b, m.lamp_glass, 0.0)?
+    let _ = root.join([p_trim, p_well, p_ankh, p_iron, p_brass, p_plate, p_ivory, p_lamp])?
+    root
+}

@@ -1,0 +1,143 @@
+use baku;
+
+pub struct HudMats {
+    pub stone_body: baku.Mat
+    pub stone_trim: baku.Mat
+    pub stone_well: baku.Mat
+    pub stone_ankh: baku.Mat
+    pub iron_forged: baku.Mat
+    pub brass_aged: baku.Mat
+    pub brass_plate: baku.Mat
+    pub brass_key: baku.Mat
+    pub ivory_drum: baku.Mat
+    pub lamp_glass: baku.Mat
+    pub liquid_core: baku.Mat
+    pub blown_glass: baku.Mat
+    pub preview_hp: baku.Mat
+    pub preview_food: baku.Mat
+    pub preview_lamp: baku.Mat
+    pub preview_glass: baku.Mat
+}
+
+priv fn make_preview_glass(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("PreviewBlownGlass")?
+    let shine = g.principled()?.vec("base_color", [0.95, 0.97, 1.0])?.float("metallic", 0.25)?.float("roughness", 0.04)?
+    let rim = g.map_range(0.05, 0.72, 0.06, 0.85, true)?.input("value", g.fresnel(1.48)?, "fac")?
+    let ray = g.light_path()?
+    let unseen = g.math("MAXIMUM")?.input("Value", ray, "is_shadow_ray")?.input("Value_001", g.geometry()?, "backfacing")?
+    let seen = g.math("SUBTRACT")?.float("Value", 1.0)?.input("Value_001", unseen, "value")?
+    let fac = g.math("MULTIPLY")?.input("Value", rim, "result")?.input("Value_001", seen, "value")?
+    let clear = g.transparent([0.94, 0.96, 0.99])?
+    let mix = g.mix_shader(0.15)?.input("fac", fac, "value")?.input("closure1", clear, "BSDF")?.input("closure2", shine, "BSDF")?
+    let _ = g.output("surface", mix, "closure")?
+    g.mat
+}
+
+pub fn build_hud_mats(s: baku.Scene) -> HudMats needs { baku.Baku } fails { baku.BaError } {
+    let stone_body = s.material("HudStoneBody", baku.Pbr {
+        base_color: baku.srgb(0.20, 0.25, 0.32),
+        metallic: 0.0,
+        roughness: 0.82,
+    })?
+    let stone_trim = s.material("HudStoneTrim", baku.Pbr {
+        base_color: baku.srgb(0.27, 0.33, 0.42),
+        metallic: 0.0,
+        roughness: 0.74,
+    })?
+    let stone_well = s.material("HudStoneWell", baku.Pbr {
+        base_color: baku.srgb(0.07, 0.09, 0.13),
+        metallic: 0.0,
+        roughness: 0.92,
+    })?
+    let stone_ankh = s.material("HudStoneAnkh", baku.Pbr {
+        base_color: baku.srgb(0.30, 0.36, 0.45),
+        metallic: 0.08,
+        roughness: 0.62,
+    })?
+    let iron_forged = s.material("HudIronForged", baku.Pbr {
+        base_color: baku.srgb(0.14, 0.17, 0.21),
+        metallic: 0.82,
+        roughness: 0.42,
+    })?
+    let brass_aged = s.material("HudBrassAged", baku.Pbr {
+        base_color: baku.srgb(0.70, 0.51, 0.23),
+        metallic: 0.86,
+        roughness: 0.31,
+    })?
+    let brass_plate = s.material("HudBrassPlate", baku.Pbr {
+        base_color: baku.srgb(0.50, 0.36, 0.18),
+        metallic: 0.76,
+        roughness: 0.42,
+    })?
+    let brass_key = s.material("HudBrassKey", baku.Pbr {
+        base_color: baku.srgb(0.78, 0.59, 0.31),
+        metallic: 0.84,
+        roughness: 0.27,
+    })?
+    let ivory_drum = s.material("HudIvoryDrum", baku.Pbr {
+        base_color: baku.srgb(0.81, 0.75, 0.63),
+        metallic: 0.0,
+        roughness: 0.64,
+    })?
+    let lamp_glass = s.material("HudLampGlass", baku.Pbr {
+        base_color: baku.srgb(0.16, 0.12, 0.08),
+        metallic: 0.10,
+        roughness: 0.18,
+    })?
+    let liquid_core = s.material("HudLiquidCore", baku.Pbr {
+        base_color: baku.srgb(0.96, 0.94, 0.92),
+        metallic: 0.0,
+        roughness: 0.16,
+        emission: baku.srgb(0.96, 0.94, 0.92),
+        emission_strength: 0.28,
+    })?
+    let blown_glass = s.material("HudBlownGlass", baku.Pbr {
+        base_color: [0.85, 0.90, 0.95],
+        metallic: 0.12,
+        roughness: 0.08,
+    })?.set_alpha(0.24)?
+    let preview_hp = s.material("PreviewHpLiquid", baku.Pbr {
+        base_color: baku.srgb(0.68, 0.03, 0.04),
+        metallic: 0.0,
+        roughness: 0.18,
+        coat: 0.25,
+        coat_roughness: 0.08,
+        emission: baku.srgb(0.76, 0.05, 0.04),
+        emission_strength: 0.52,
+    })?
+    let preview_food = s.material("PreviewFoodLiquid", baku.Pbr {
+        base_color: baku.srgb(0.80, 0.36, 0.02),
+        metallic: 0.0,
+        roughness: 0.18,
+        coat: 0.25,
+        coat_roughness: 0.08,
+        emission: baku.srgb(0.88, 0.44, 0.04),
+        emission_strength: 0.48,
+    })?
+    let preview_lamp = s.material("PreviewLampAmber", baku.Pbr {
+        base_color: baku.srgb(0.88, 0.56, 0.16),
+        metallic: 0.0,
+        roughness: 0.24,
+        emission: baku.srgb(0.88, 0.52, 0.14),
+        emission_strength: 0.45,
+    })?
+    let preview_glass = make_preview_glass(s)?
+    HudMats {
+        stone_body,
+        stone_trim,
+        stone_well,
+        stone_ankh,
+        iron_forged,
+        brass_aged,
+        brass_plate,
+        brass_key,
+        ivory_drum,
+        lamp_glass,
+        liquid_core,
+        blown_glass,
+        preview_hp,
+        preview_food,
+        preview_lamp,
+        preview_glass,
+    }
+}

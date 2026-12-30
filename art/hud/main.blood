@@ -1,0 +1,77 @@
+use baku;
+
+priv fn export_opts(names: Vec<str>) -> baku.ExportOptions {
+    baku.ExportOptions {
+        animations: false,
+        vertex_colors: .None,
+        all_vertex_colors: false,
+        draco: false,
+        meshopt: false,
+        selected_only: false,
+        apply_modifiers: true,
+        cameras: false,
+        lights: false,
+        y_up: true,
+        objects: names.clone(),
+    }
+}
+
+priv fn run_export(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let m = build_hud_mats(s)?
+    let _ = build_hud_console(s, m)?
+    let _ = build_hud_globe(s, m, "00_GlobeLiquid", "01_GlobeGlass")?
+    let _ = build_hud_key(s, m, "HudKey")?
+
+    s.export_asset_ex("web/models/hud-console.glb", export_opts(["HudConsole"]))?
+    s.export_asset_ex("web/models/hud-globe.glb", export_opts(["00_GlobeLiquid", "01_GlobeGlass"]))?
+    s.export_asset_ex("web/models/hud-key.glb", export_opts(["HudKey"]))?
+}
+
+priv fn run_preview(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let spp = baku.arg_u32("spp", 48u32)
+    let out = baku.arg_str("out", "build/art-hud-sheet.png")
+    let m = build_hud_mats(s)?
+
+    s.sky(0.015, 0.018, 0.026)?
+
+    let _ = build_hud_console(s, m)?
+
+    let hp_g = build_hud_globe(s, m, "HpLiquid", "HpGlass")?
+    let _ = hp_g.liquid.mat(m.preview_hp)?.scale(1.0, 1.0, 0.44)?.at(GLOBE_L_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.38)?
+    let _ = hp_g.glass.mat(m.preview_glass)?.at(GLOBE_L_X, -GLOBE_Z, GLOBE_CENTER_Y)?
+
+    let food_g = build_hud_globe(s, m, "FoodLiquid", "FoodGlass")?
+    let _ = food_g.liquid.mat(m.preview_food)?.scale(1.0, 1.0, 0.38)?.at(GLOBE_R_X, -GLOBE_Z, GLOBE_CENTER_Y - 0.43)?
+    let _ = food_g.glass.mat(m.preview_glass)?.at(GLOBE_R_X, -GLOBE_Z, GLOBE_CENTER_Y)?
+
+    for k in 0u64..3u64 {
+        let key = build_hud_key(s, m, "PreviewKey$k")?
+        let _ = key.at(KEY_XS[k], -KEY_Z, KEY_Y)?
+    }
+
+    let lamp_b = buf_new()
+    add_box(mut lamp_b, 2.97, 3.85, PLATE_Y + 0.005, PLATE_Y + 0.02, PLATE_Z - 0.19, PLATE_Z + 0.19)
+    add_box(mut lamp_b, 4.15, 5.03, PLATE_Y + 0.005, PLATE_Y + 0.02, PLATE_Z - 0.19, PLATE_Z + 0.19)
+    let _ = to_obj(s, "PreviewLamps", lamp_b, m.preview_lamp, 0.0)?
+
+    let _ = s.light(baku.area(1500.0, 5.0).at(-4.5, -6.5, 9.2).look_at(0.0, 0.0, 0.4).temperature(3800.0))?.hide_from_camera()?
+    let _ = s.light(baku.area(560.0, 4.5).at(6.2, -5.5, 6.8).look_at(0.0, 0.0, 0.4).temperature(6200.0))?.hide_from_camera()?
+    let _ = s.light(baku.area(420.0, 3.5).at(0.0, 5.0, 5.2).look_at(0.0, 0.0, 0.6).temperature(4600.0))?.hide_from_camera()?
+    let _ = s.light(baku.point(55.0, 0.35).at(GLOBE_L_X, -GLOBE_Z - 0.2, GLOBE_CENTER_Y + 0.1).color(1.0, 0.16, 0.12))?.hide_from_camera()?
+    let _ = s.light(baku.point(55.0, 0.35).at(GLOBE_R_X, -GLOBE_Z - 0.2, GLOBE_CENTER_Y + 0.1).color(1.0, 0.56, 0.12))?.hide_from_camera()?
+
+    let cam = baku.camera(37.5).at(0.0, -14.8, 10.6).look_at(0.0, 0.2, 2.85)
+    s.shot(baku.Shot { frame: 0u32, name: "HudHero", camera: cam })?
+
+    let film = baku.Film { width: 1280u32, height: 720u32, samples: spp, device: "GPU", denoise: true }
+    s.render(film, out, 0u32)?
+}
+
+pub fn run(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let mode = baku.arg_str("mode", "export")
+    if mode == "preview" {
+        run_preview(s)?
+    } else {
+        run_export(s)?
+    }
+}

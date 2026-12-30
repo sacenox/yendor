@@ -1,0 +1,171 @@
+use baku;
+
+priv fn add_curved_flame_tongue(mut b: MeshBuf, ox: f32, oy: f32, oz: f32, r0: f32, h: f32, bend_x: f32, bend_y: f32, segs: u32) {
+    let levels: [[f32; 4]; 6] = [
+        [0.0, 0.55, 0.0, 0.0],
+        [0.18, 1.0, 0.05, 0.05],
+        [0.42, 0.88, 0.35, 0.25],
+        [0.68, 0.56, 0.72, 0.55],
+        [0.88, 0.26, 0.92, 0.82],
+        [1.0, 0.04, 1.0, 1.0],
+    ]
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for lv in levels {
+        let z = oz + h * lv[0]
+        let r = r0 * lv[1]
+        let cx = ox + bend_x * lv[2]
+        let cy = oy + bend_y * lv[3]
+        let ring: Vec<[f32; 3]> = []
+        for s in 0u32..segs {
+            let a = s.to_f32() * TAU / segs.to_f32()
+            ring.push([cx + r * a.cos(), cy + r * a.sin(), z])
+        }
+        rings.push(ring)
+    }
+    add_loft(mut b, rings, true, true, true)
+}
+
+pub fn build_torch(s: baku.Scene, m: DungeonMats, prefix: str) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let iron = new_buf()
+    let rivet = new_buf()
+    let wood = new_buf()
+    let ember = new_buf()
+    let outer = new_buf()
+    let core = new_buf()
+
+    let plate: Vec<[f32; 2]> = [
+        [-0.048, -0.115],
+        [-0.054, 0.048],
+        [0.0, 0.080],
+        [0.054, 0.048],
+        [0.048, -0.115],
+        [0.0, -0.145],
+    ]
+    add_beveled_poly_y(mut iron, plate, -0.024, 0.0, 0.008)
+
+    add_rivet_y(mut rivet, -0.032, -0.024, 0.032, 0.009, -1.0)
+    add_rivet_y(mut rivet, 0.032, -0.024, 0.032, 0.009, -1.0)
+    add_rivet_y(mut rivet, -0.028, -0.024, -0.095, 0.009, -1.0)
+    add_rivet_y(mut rivet, 0.028, -0.024, -0.095, 0.009, -1.0)
+
+    add_beveled_brick_y(mut iron, -0.014, 0.014, -0.090, -0.016, -0.004, 0.020, 0.004)
+
+    let brace_pts: [[f32; 2]; 5] = [
+        [-0.018, -0.112],
+        [-0.058, -0.098],
+        [-0.082, -0.070],
+        [-0.094, -0.034],
+        [-0.092, -0.002],
+    ]
+    let brace_rings: Vec<Vec<[f32; 3]>> = []
+    let hw = 0.011
+    let ht = 0.009
+    for pt in brace_pts {
+        brace_rings.push([
+            [-hw, pt[0] - ht, pt[1]],
+            [hw, pt[0] - ht, pt[1]],
+            [hw, pt[0] + ht, pt[1]],
+            [-hw, pt[0] + ht, pt[1]],
+        ])
+    }
+    add_loft(mut iron, brace_rings, true, true, true)
+
+    let shaft_y = -0.100
+    let shaft_z = -0.035
+    let tilt = 0.16
+
+    let shaft_wood = new_buf()
+    add_lathe_z(mut shaft_wood, 0.0, shaft_y, shaft_z, [
+        [0.006, -0.178],
+        [0.022, -0.165],
+        [0.020, -0.145],
+        [0.023, -0.050],
+        [0.030, 0.055],
+        [0.034, 0.088],
+    ], 8u32, true, true)
+    transform_rot_x(mut shaft_wood, shaft_y, shaft_z, tilt)
+    for v in shaft_wood.xyz { wood.xyz.push(v) }
+    for t in shaft_wood.tris { wood.tris.push(t) }
+
+    let shaft_iron = new_buf()
+    add_ring_z(mut shaft_iron, 0.0, shaft_y, 0.021, 0.036, shaft_z - 0.048, shaft_z - 0.024, 0.004, 8u32)
+    add_ring_z(mut shaft_iron, 0.0, shaft_y, 0.026, 0.040, shaft_z + 0.030, shaft_z + 0.056, 0.004, 8u32)
+    add_lathe_z(mut shaft_iron, 0.0, shaft_y, shaft_z, [
+        [0.026, 0.068],
+        [0.038, 0.080],
+        [0.056, 0.115],
+        [0.064, 0.128],
+        [0.064, 0.142],
+        [0.052, 0.142],
+        [0.044, 0.118],
+    ], 8u32, true, true)
+    add_lathe_z(mut shaft_iron, 0.0, shaft_y, shaft_z, [
+        [0.005, -0.184],
+        [0.024, -0.172],
+        [0.023, -0.156],
+    ], 8u32, true, true)
+    transform_rot_x(mut shaft_iron, shaft_y, shaft_z, tilt)
+    let iron_off = (iron.xyz.len() / 3u64).to_u32()
+    for v in shaft_iron.xyz { iron.xyz.push(v) }
+    for t in shaft_iron.tris { iron.tris.push(t + iron_off) }
+
+    let cup_ribs = new_buf()
+    for k in 0u32..4u32 {
+        let a = k.to_f32() * TAU / 4.0 + PI * 0.25
+        let ca = a.cos()
+        let sa = a.sin()
+        let r_lo = 0.038
+        let r_hi = 0.065
+        let rx0 = r_lo * ca
+        let ry0 = shaft_y + r_lo * sa
+        let rx1 = r_hi * ca
+        let ry1 = shaft_y + r_hi * sa
+        let nx = -sa * 0.007
+        let ny = ca * 0.007
+        let r0: Vec<[f32; 3]> = [
+            [rx0 - nx, ry0 - ny, shaft_z + 0.074],
+            [rx0 + nx, ry0 + ny, shaft_z + 0.074],
+            [rx0 + nx + ca * 0.008, ry0 + ny + sa * 0.008, shaft_z + 0.082],
+            [rx0 - nx + ca * 0.008, ry0 - ny + sa * 0.008, shaft_z + 0.082],
+        ]
+        let r1: Vec<[f32; 3]> = [
+            [rx1 - nx, ry1 - ny, shaft_z + 0.136],
+            [rx1 + nx, ry1 + ny, shaft_z + 0.136],
+            [rx1 + nx + ca * 0.008, ry1 + ny + sa * 0.008, shaft_z + 0.144],
+            [rx1 - nx + ca * 0.008, ry1 - ny + sa * 0.008, shaft_z + 0.144],
+        ]
+        add_loft(mut cup_ribs, [r0, r1], true, true, true)
+    }
+    transform_rot_x(mut cup_ribs, shaft_y, shaft_z, tilt)
+    let riv_off = (rivet.xyz.len() / 3u64).to_u32()
+    for v in cup_ribs.xyz { rivet.xyz.push(v) }
+    for t in cup_ribs.tris { rivet.tris.push(t + riv_off) }
+
+    let ember_local = new_buf()
+    add_lathe_z(mut ember_local, 0.0, shaft_y, shaft_z, [
+        [0.048, 0.122],
+        [0.050, 0.136],
+        [0.036, 0.148],
+        [0.006, 0.152],
+    ], 8u32, false, true)
+    transform_rot_x(mut ember_local, shaft_y, shaft_z, tilt)
+    for v in ember_local.xyz { ember.xyz.push(v) }
+    for t in ember_local.tris { ember.tris.push(t) }
+
+    let flame_y = -0.122
+    let flame_z = 0.098
+    add_curved_flame_tongue(mut core, 0.0, flame_y - 0.008, flame_z, 0.035, 0.072, 0.004, -0.004, 8u32)
+    add_curved_flame_tongue(mut outer, 0.0, flame_y + 0.006, flame_z - 0.004, 0.044, 0.124, 0.012, 0.006, 8u32)
+    add_curved_flame_tongue(mut outer, -0.024, flame_y - 0.002, flame_z + 0.002, 0.024, 0.078, -0.016, -0.006, 6u32)
+    add_curved_flame_tongue(mut outer, 0.026, flame_y - 0.002, flame_z + 0.002, 0.024, 0.088, 0.016, -0.004, 6u32)
+
+    let parts: Vec<baku.Obj> = [
+        emit_part(s, "${prefix}Iron", iron, m.iron_forged, 35.0)?,
+        emit_part(s, "${prefix}Rivet", rivet, m.iron_rivet, 35.0)?,
+        emit_part(s, "${prefix}Wood", wood, m.wood_torch, 35.0)?,
+        emit_part(s, "${prefix}Ember", ember, m.ember_bed, 45.0)?,
+        emit_part(s, "${prefix}FlameOuter", outer, m.flame_outer, 65.0)?,
+        emit_part(s, "${prefix}FlameCore", core, m.flame_core, 65.0)?,
+    ]
+    join_parts(parts)?
+}

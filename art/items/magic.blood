@@ -1,0 +1,302 @@
+use baku;
+
+pub fn build_ring(s: baku.Scene, pal: Palette) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let major_r = 0.142f32
+    let rad_in = 0.038f32
+    let width_y = 0.044f32
+    let tilt = -0.48f32
+    let center_z = (major_r + rad_in) * tilt.cos() + width_y * (-tilt).sin() - 0.0152
+    let rf = frame_euler([0.0, 0.0, center_z], tilt, 0.0, 0.0)
+
+    let band = mesh()
+    let band_rings: Vec<Vec<[f32; 3]>> = []
+    for i in 0u32..16u32 {
+        let a = i.to_f32() * TAU / 16.0
+        let ca = a.cos()
+        let sa = a.sin()
+        let ring: Vec<[f32; 3]> = []
+        for j in 0u32..8u32 {
+            let b = (j.to_f32() + 0.5) * TAU / 8.0
+            let rr = major_r + rad_in * b.cos()
+            let yy = width_y * b.sin()
+            ring.push(place(rf, rr * ca, yy, rr * sa))
+        }
+        band_rings.push(ring)
+    }
+    loft(mut band, band_rings, true, true)
+
+    let gem_f = frame_child(rf, [0.0, 0.0, major_r + rad_in - 0.014], 0.0, 0.0, 0.0)
+    let gem = mesh()
+    let gem_rings: Vec<Vec<[f32; 3]>> = []
+    let glevels: [[f32; 3]; 5] = [
+        [0.000, 0.000, -0.022],
+        [0.064, 0.054, 0.020],
+        [0.084, 0.070, 0.048],
+        [0.052, 0.044, 0.092],
+        [0.000, 0.000, 0.094],
+    ]
+    for gl in glevels {
+        if gl[0] < 0.001 {
+            gem_rings.push([place(gem_f, 0.0, 0.0, gl[2])])
+        } else {
+            let gr: Vec<[f32; 3]> = []
+            for c in 0u32..8u32 {
+                let a = (c.to_f32() + 0.5) * TAU / 8.0
+                gr.push(place(gem_f, gl[0] * a.cos(), gl[1] * a.sin(), gl[2]))
+            }
+            gem_rings.push(gr)
+        }
+    }
+    loft(mut gem, gem_rings, true, false)
+
+    let bezel = mesh()
+    let col_rings: Vec<Vec<[f32; 3]>> = []
+    let clevels: [[f32; 3]; 3] = [
+        [0.064, 0.054, -0.010],
+        [0.076, 0.064, 0.018],
+        [0.088, 0.074, 0.040],
+    ]
+    for cl in clevels {
+        let cr: Vec<[f32; 3]> = []
+        for c in 0u32..8u32 {
+            let a = (c.to_f32() + 0.5) * TAU / 8.0
+            cr.push(place(gem_f, cl[0] * a.cos(), cl[1] * a.sin(), cl[2]))
+        }
+        col_rings.push(cr)
+    }
+    loft(mut bezel, col_rings, true, false)
+    for k in 0u32..4u32 {
+        let a = (k.to_f32() + 0.5) * PI * 0.5
+        let px = 0.082 * a.cos()
+        let py = 0.068 * a.sin()
+        let pf = frame_axis(
+            place(gem_f, px, py, 0.020),
+            vsub(place(gem_f, px * 0.66, py * 0.66, 0.088), place(gem_f, px, py, 0.020)),
+            gem_f.x,
+        )
+        cone(mut bezel, pf, 0.017, 0.008, 0.074, 5u32, true, true)
+    }
+
+    let o_band = finish_part(s, "RingBand", band, pal.gold, 45.0)?
+    let o_gem = finish_part(s, "RingGem", gem, pal.amethyst, -1.0)?
+    let o_bezel = finish_part(s, "RingBezel", bezel, pal.silver_gold, 35.0)?
+    let joined = o_band.join([o_gem, o_bezel])?
+    [joined]
+}
+
+pub fn build_wand(s: baku.Scene, pal: Palette) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let shaft_path: Vec<[f32; 3]> = [
+        [-0.280, -0.014, 0.036],
+        [-0.232, -0.020, 0.033],
+        [-0.168, -0.006, 0.032],
+        [-0.095, 0.022, 0.041],
+        [-0.015, 0.028, 0.053],
+        [0.062, 0.006, 0.071],
+        [0.128, -0.018, 0.093],
+        [0.184, -0.018, 0.117],
+    ]
+    let shaft_r: Vec<f32> = [0.030, 0.023, 0.024, 0.026, 0.029, 0.032, 0.042, 0.048]
+    let shaft = mesh()
+    sweep_tube(mut shaft, shaft_path, shaft_r, 8u32, true, true)
+
+    let grip_path: Vec<[f32; 3]> = [
+        [-0.155, -0.001, 0.033],
+        [-0.125, 0.011, 0.036],
+        [-0.095, 0.022, 0.041],
+        [-0.065, 0.026, 0.045],
+        [-0.035, 0.027, 0.050],
+    ]
+    let grip_r: Vec<f32> = [0.030, 0.034, 0.030, 0.034, 0.032]
+    let grip = mesh()
+    sweep_tube(mut grip, grip_path, grip_r, 8u32, true, true)
+
+    let tip_o: [f32; 3] = [0.180, -0.018, 0.115]
+    let tip_dir = vnorm([0.088, -0.004, 0.040])
+    let tip_f = frame_axis(tip_o, tip_dir, UP)
+
+    let brass = mesh()
+    lathe(mut brass, tip_f, [
+        [0.0, -0.028], [0.046, -0.024], [0.056, -0.004], [0.054, 0.020], [0.038, 0.026], [0.0, 0.026],
+    ], 8u32)
+    for k in 0u32..4u32 {
+        let a = k.to_f32() * PI * 0.5 + PI * 0.25
+        let claw_path: Vec<[f32; 3]> = [
+            place(tip_f, 0.048 * a.cos(), 0.048 * a.sin(), 0.008),
+            place(tip_f, 0.062 * a.cos(), 0.062 * a.sin(), 0.052),
+            place(tip_f, 0.040 * a.cos(), 0.040 * a.sin(), 0.102),
+        ]
+        sweep_tube(mut brass, claw_path, [0.013, 0.010, 0.005], 5u32, true, true)
+    }
+    let butt_f = frame_axis([-0.268, -0.015, 0.035], vnorm([0.050, -0.005, -0.004]), UP)
+    lathe(mut brass, butt_f, [
+        [0.0, -0.020], [0.032, -0.014], [0.035, 0.004], [0.026, 0.018], [0.0, 0.018],
+    ], 8u32)
+
+    let crystal = mesh()
+    lathe(mut crystal, tip_f, [
+        [0.0, 0.004],
+        [0.046, 0.042],
+        [0.056, 0.084],
+        [0.036, 0.128],
+        [0.0, 0.160],
+    ], 6u32)
+
+    [
+        finish_part(s, "WandShaft", shaft, pal.wood_dark, 40.0)?,
+        finish_part(s, "WandGrip", grip, pal.leather, 45.0)?,
+        finish_part(s, "WandBrass", brass, pal.brass, 40.0)?,
+        finish_part(s, "WandCrystal", crystal, pal.amber_crystal, -1.0)?,
+    ]
+}
+
+priv fn add_coin(mut rim: Mesh, mut face: Mesh, f: Frame, r: f32, h: f32) {
+    let b = h * 0.26
+    lathe(mut rim, f, [
+        [0.0, 0.0],
+        [r, 0.0],
+        [r, h - b],
+        [r - b, h],
+        [0.0, h],
+    ], 10u32)
+    lathe(mut face, f, [
+        [r * 0.66, h + 0.001],
+        [0.0, h + 0.001],
+    ], 10u32)
+}
+
+priv fn add_coin_stack(mut rim: Mesh, mut face: Mesh, cx: f32, cy: f32, count: u32, r: f32, ch: f32) {
+    let rings: Vec<Vec<[f32; 3]>> = []
+    rings.push([[cx, cy, 0.0]])
+    for k in 0u32..count {
+        let z0 = k.to_f32() * ch
+        let jx = ((k.to_f32() * 2.3).sin()) * 0.007
+        let jy = ((k.to_f32() * 3.1).cos()) * 0.007
+        let ox = cx + jx
+        let oy = cy + jy
+        let levels: [[f32; 2]; 2] = [
+            [r * 0.90, z0 + 0.002],
+            [r, z0 + ch * 0.62],
+        ]
+        for lv in levels {
+            let ring: Vec<[f32; 3]> = []
+            for c in 0u32..10u32 {
+                let a = c.to_f32() * TAU / 10.0
+                ring.push([ox + lv[0] * a.cos(), oy + lv[0] * a.sin(), lv[1]])
+            }
+            rings.push(ring)
+        }
+    }
+    let top_z = count.to_f32() * ch
+    let tjx = (((count - 1u32).to_f32() * 2.3).sin()) * 0.007
+    let tjy = (((count - 1u32).to_f32() * 3.1).cos()) * 0.007
+    let tox = cx + tjx
+    let toy = cy + tjy
+    let top_lip: Vec<[f32; 3]> = []
+    for c in 0u32..10u32 {
+        let a = c.to_f32() * TAU / 10.0
+        top_lip.push([tox + r * 0.90 * a.cos(), toy + r * 0.90 * a.sin(), top_z])
+    }
+    rings.push(top_lip)
+    rings.push([[tox, toy, top_z]])
+    loft(mut rim, rings, true, false)
+
+    lathe(mut face, frame_at([tox, toy, top_z + 0.001]), [
+        [r * 0.66, 0.0],
+        [0.0, 0.0],
+    ], 10u32)
+}
+
+pub fn build_gold(s: baku.Scene, pal: Palette) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let coins = mesh()
+    let faces = mesh()
+    let r = 0.088f32
+    let ch = 0.044f32
+
+    add_coin_stack(mut coins, mut faces, -0.010, 0.072, 5u32, r, ch)
+    add_coin_stack(mut coins, mut faces, -0.148, -0.036, 3u32, r, ch)
+    add_coin_stack(mut coins, mut faces, 0.138, 0.015, 2u32, r, ch)
+
+    add_coin(mut coins, mut faces, frame_at([-0.005, -0.138, 0.0]), 0.082, 0.032)
+    add_coin(mut coins, mut faces, frame_at([0.165, -0.120, 0.0]), 0.080, 0.032)
+    add_coin(mut coins, mut faces, frame_at([-0.168, 0.118, 0.0]), 0.078, 0.032)
+    add_coin(mut coins, mut faces, frame_euler([-0.052, -0.082, 0.029], 0.32, 0.16, 0.15), 0.078, 0.030)
+
+    [
+        finish_part(s, "GoldCoins", coins, pal.gold, 42.0)?,
+        finish_part(s, "GoldFaces", faces, pal.gold_deep, 42.0)?,
+    ]
+}
+
+pub fn build_amulet(s: baku.Scene, pal: Palette) -> Vec<baku.Obj> needs { baku.Baku } fails { baku.BaError } {
+    let ankh = mesh()
+    let shaft_f = frame_euler([0.0, 0.032, 0.0], PI * 0.5, 0.0, 0.0)
+    prism_poly(mut ankh, shaft_f, [
+        [-0.042, 0.000],
+        [0.042, 0.000],
+        [0.028, 0.248],
+        [-0.028, 0.248],
+    ], 0.064, 0.012)
+
+    let arm_f = frame_euler([0.0, 0.032, 0.246], PI * 0.5, 0.0, 0.0)
+    prism_poly(mut ankh, arm_f, [
+        [-0.172, -0.038],
+        [-0.044, -0.024],
+        [0.044, -0.024],
+        [0.172, -0.038],
+        [0.172, 0.038],
+        [0.044, 0.024],
+        [-0.044, 0.024],
+        [-0.172, 0.038],
+    ], 0.064, 0.012)
+
+    let boss_f = frame_euler([0.0, 0.040, 0.246], PI * 0.5, 0.0, 0.0)
+    prism_poly(mut ankh, boss_f, [
+        [0.000, -0.046],
+        [0.046, 0.000],
+        [0.000, 0.046],
+        [-0.046, 0.000],
+    ], 0.080, 0.011)
+
+    let loop_f = frame_at([0.0, 0.0, 0.362])
+    torus_oval(mut ankh, loop_f, 0.066, 0.082, 0.025, 0.029, 14u32, 6u32)
+
+    let runes = mesh()
+    for side in [-1.0f32, 1.0f32] {
+        let ry = side * 0.033
+        let rf = frame_euler([0.0, ry + 0.004, 0.042], PI * 0.5, 0.0, 0.0)
+        prism_poly(mut runes, rf, [
+            [-0.010, 0.000], [0.010, 0.000], [0.007, 0.140], [-0.007, 0.140],
+        ], 0.008, 0.0)
+        let bf = frame_euler([0.0, side * 0.040 + 0.004, 0.246], PI * 0.5, 0.0, 0.0)
+        prism_poly(mut runes, bf, [
+            [0.000, -0.022], [0.022, 0.000], [0.000, 0.022], [-0.022, 0.000],
+        ], 0.008, 0.0)
+        for sx in [-1.0f32, 1.0f32] {
+            let af = frame_euler([sx * 0.104, ry + 0.004, 0.246], PI * 0.5, 0.0, 0.0)
+            prism_poly(mut runes, af, [
+                [-0.038, -0.009], [0.038, -0.009], [0.038, 0.009], [-0.038, 0.009],
+            ], 0.008, 0.0)
+        }
+    }
+
+    let chain = mesh()
+    torus(mut chain, frame_euler([0.0, 0.0, 0.464], 0.0, PI * 0.5, 0.0), 0.022, 0.009, 0.009, 8u32, 5u32)
+    let cpath: Vec<[f32; 3]> = []
+    let cradii: Vec<f32> = []
+    for k in 0u32..17u32 {
+        let t = (k.to_f32() / 16.0) * 2.0 - 1.0
+        let x = t * 0.148
+        let y = 0.014 * (t * t)
+        let z = 0.468 + 0.072 * (t * t)
+        cpath.push([x, y, z])
+        let bead = if k % 2u32 == 0u32 { 0.0140 } else { 0.0092 }
+        cradii.push(bead)
+    }
+    sweep_tube(mut chain, cpath, cradii, 6u32, true, true)
+
+    [
+        finish_part(s, "AmuletAnkh", ankh, pal.gold, 30.0)?,
+        finish_part(s, "AmuletRunes", runes, pal.rune_glow, 25.0)?,
+        finish_part(s, "AmuletChain", chain, pal.gold_deep, 40.0)?,
+    ]
+}

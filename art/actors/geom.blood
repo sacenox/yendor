@@ -1,0 +1,541 @@
+use baku;
+
+pub const PI: f32 = 3.141592653589793
+pub const TAU: f32 = 6.283185307179586
+pub const DEG: f32 = 0.017453292519943295
+
+@derive(Copy)
+pub struct V3 { pub x: f32, pub y: f32, pub z: f32 }
+
+@derive(Copy)
+pub struct Q4 { pub w: f32, pub x: f32, pub y: f32, pub z: f32 }
+
+pub const V3_ZERO: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+pub const Q4_ID: Q4 = Q4 { w: 1.0, x: 0.0, y: 0.0, z: 0.0 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+pub fn v3_add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn v3_sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn v3_neg(a: V3) -> V3 { V3 { x: -a.x, y: -a.y, z: -a.z } }
+pub fn v3_mul(a: V3, s: f32) -> V3 { V3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+pub fn v3_dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn v3_cross(a: V3, b: V3) -> V3 {
+    V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+pub fn v3_len(a: V3) -> f32 { v3_dot(a, a).sqrt() }
+pub fn v3_unit(a: V3) -> V3 {
+    let l = v3_len(a)
+    if l <= 1e-8 { V3_ZERO } else { v3_mul(a, 1.0 / l) }
+}
+pub fn v3_lerp(a: V3, b: V3, t: f32) -> V3 {
+    v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
+}
+
+pub fn clamp01(x: f32) -> f32 { x.max(0.0).min(1.0) }
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = clamp01((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub fn spow(v: f32, e: f32) -> f32 {
+    let a = v.abs()
+    if a <= 1e-7 { 0.0 } else {
+        let p = (a.ln() * e).exp()
+        if v < 0.0 { -p } else { p }
+    }
+}
+
+pub fn q4_norm(q: Q4) -> Q4 {
+    let l = (q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z).sqrt()
+    if l <= 1e-12 { Q4_ID } else { Q4 { w: q.w / l, x: q.x / l, y: q.y / l, z: q.z / l } }
+}
+
+pub fn q4_mul(a: Q4, b: Q4) -> Q4 {
+    Q4 {
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    }
+}
+
+pub fn q4_rot(q: Q4, v: V3) -> V3 {
+    let u = v3(q.x, q.y, q.z)
+    let t = v3_mul(v3_cross(u, v), 2.0)
+    v3_add(v3_add(v, v3_mul(t, q.w)), v3_cross(u, t))
+}
+
+pub fn q4_axis(axis: V3, rad: f32) -> Q4 {
+    let u = v3_unit(axis)
+    let h = rad * 0.5
+    let s = h.sin()
+    Q4 { w: h.cos(), x: u.x * s, y: u.y * s, z: u.z * s }
+}
+
+pub fn q4_euler(rx: f32, ry: f32, rz: f32) -> Q4 {
+    let qx = q4_axis(v3(1.0, 0.0, 0.0), rx)
+    let qy = q4_axis(v3(0.0, 1.0, 0.0), ry)
+    let qz = q4_axis(v3(0.0, 0.0, 1.0), rz)
+    q4_mul(qz, q4_mul(qy, qx))
+}
+
+pub fn q4_from_to(from_v: V3, to_v: V3) -> Q4 {
+    let a = v3_unit(from_v)
+    let b = v3_unit(to_v)
+    let d = v3_dot(a, b)
+    if d < -0.99999 {
+        let ortho = v3_cross(v3(1.0, 0.0, 0.0), a)
+        let ax = if v3_len(ortho) < 1e-4 { v3_cross(v3(0.0, 1.0, 0.0), a) } else { ortho }
+        return q4_axis(ax, PI)
+    }
+    let c = v3_cross(a, b)
+    q4_norm(Q4 { w: 1.0 + d, x: c.x, y: c.y, z: c.z })
+}
+
+@derive(Copy)
+pub struct W4 {
+    pub b0: u32
+    pub b1: u32
+    pub b2: u32
+    pub b3: u32
+    pub w0: f32
+    pub w1: f32
+    pub w2: f32
+    pub w3: f32
+}
+
+pub fn w_rigid(b: u32) -> W4 {
+    W4 { b0: b, b1: 0u32, b2: 0u32, b3: 0u32, w0: 1.0, w1: 0.0, w2: 0.0, w3: 0.0 }
+}
+
+pub fn w_pair(b0: u32, b1: u32, t: f32) -> W4 {
+    let f = clamp01(t)
+    W4 { b0, b1, b2: 0u32, b3: 0u32, w0: 1.0 - f, w1: f, w2: 0.0, w3: 0.0 }
+}
+
+pub struct Part {
+    pub xyz: Vec<f32>
+    pub tris: Vec<u32>
+    pub weights: Vec<W4>
+}
+
+pub fn part_new() -> Part {
+    Part { xyz: [], tris: [], weights: [] }
+}
+
+pub fn part_vert(mut p: Part, pos: V3, w: W4) -> u32 {
+    let idx = (p.xyz.len() / 3u64).to_u32()
+    p.xyz.push(pos.x)
+    p.xyz.push(pos.y)
+    p.xyz.push(pos.z)
+    p.weights.push(w)
+    idx
+}
+
+pub fn part_tri(mut p: Part, a: u32, b: u32, c: u32) {
+    p.tris.push(a)
+    p.tris.push(b)
+    p.tris.push(c)
+}
+
+pub fn add_ellipsoid(mut p: Part, center: V3, radii: V3, rot: Q4, segs: u32, rings: u32, w: W4) {
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    let rf = rings.to_f32()
+    let _ = part_vert(mut p, v3_add(center, q4_rot(rot, v3(0.0, 0.0, radii.z))), w)
+    for r in 1u32..rings {
+        let phi = PI * r.to_f32() / rf
+        let sp = phi.sin()
+        let cp = phi.cos()
+        for k in 0u32..segs {
+            let th = TAU * k.to_f32() / sf
+            let loc = v3(radii.x * sp * th.cos(), radii.y * sp * th.sin(), radii.z * cp)
+            let _ = part_vert(mut p, v3_add(center, q4_rot(rot, loc)), w)
+        }
+    }
+    let bot = part_vert(mut p, v3_add(center, q4_rot(rot, v3(0.0, 0.0, -radii.z))), w)
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, base, base + 1u32 + k, base + 1u32 + k1)
+    }
+    for r in 0u32..(rings - 2u32) {
+        let row0 = base + 1u32 + r * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row1 + k, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row0 + k1)
+        }
+    }
+    let last_row = base + 1u32 + (rings - 2u32) * segs
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, last_row + k, bot, last_row + k1)
+    }
+}
+
+pub fn add_ellipsoid_zblend(mut p: Part, center: V3, radii: V3, rot: Q4, segs: u32, rings: u32, b_lo: u32, b_hi: u32, z_lo: f32, z_hi: f32) {
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    let rf = rings.to_f32()
+    let top_p = v3_add(center, q4_rot(rot, v3(0.0, 0.0, radii.z)))
+    let _ = part_vert(mut p, top_p, w_pair(b_lo, b_hi, smoothstep(z_lo, z_hi, top_p.z)))
+    for r in 1u32..rings {
+        let phi = PI * r.to_f32() / rf
+        let sp = phi.sin()
+        let cp = phi.cos()
+        for k in 0u32..segs {
+            let th = TAU * k.to_f32() / sf
+            let loc = v3(radii.x * sp * th.cos(), radii.y * sp * th.sin(), radii.z * cp)
+            let pt = v3_add(center, q4_rot(rot, loc))
+            let _ = part_vert(mut p, pt, w_pair(b_lo, b_hi, smoothstep(z_lo, z_hi, pt.z)))
+        }
+    }
+    let bot_p = v3_add(center, q4_rot(rot, v3(0.0, 0.0, -radii.z)))
+    let bot = part_vert(mut p, bot_p, w_pair(b_lo, b_hi, smoothstep(z_lo, z_hi, bot_p.z)))
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, base, base + 1u32 + k, base + 1u32 + k1)
+    }
+    for r in 0u32..(rings - 2u32) {
+        let row0 = base + 1u32 + r * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row1 + k, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row0 + k1)
+        }
+    }
+    let last_row = base + 1u32 + (rings - 2u32) * segs
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, last_row + k, bot, last_row + k1)
+    }
+}
+
+pub fn add_superbox(mut p: Part, center: V3, radii: V3, rot: Q4, e_xy: f32, e_z: f32, segs: u32, rings: u32, w: W4) {
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    let rf = rings.to_f32()
+    let _ = part_vert(mut p, v3_add(center, q4_rot(rot, v3(0.0, 0.0, radii.z))), w)
+    for r in 1u32..rings {
+        let phi = PI * r.to_f32() / rf
+        let sp = spow(phi.sin(), e_z)
+        let cp = spow(phi.cos(), e_z)
+        for k in 0u32..segs {
+            let th = TAU * k.to_f32() / sf
+            let loc = v3(radii.x * sp * spow(th.cos(), e_xy), radii.y * sp * spow(th.sin(), e_xy), radii.z * cp)
+            let _ = part_vert(mut p, v3_add(center, q4_rot(rot, loc)), w)
+        }
+    }
+    let bot = part_vert(mut p, v3_add(center, q4_rot(rot, v3(0.0, 0.0, -radii.z))), w)
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, base, base + 1u32 + k, base + 1u32 + k1)
+    }
+    for r in 0u32..(rings - 2u32) {
+        let row0 = base + 1u32 + r * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row1 + k, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row0 + k1)
+        }
+    }
+    let last_row = base + 1u32 + (rings - 2u32) * segs
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, last_row + k, bot, last_row + k1)
+    }
+}
+
+@derive(Copy)
+pub struct Ring {
+    pub c: V3
+    pub rx: f32
+    pub ry: f32
+    pub w: W4
+}
+
+pub fn add_loft(mut p: Part, rings: [Ring], segs: u32, cap_lo: bool, cap_hi: bool) {
+    let n = rings.len
+    if n < 2u64 { return }
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    for i in 0u64..n {
+        let r = rings[i]
+        let prev_c = if i == 0u64 { rings[0u64].c } else { rings[i - 1u64].c }
+        let next_c = if i + 1u64 == n { rings[n - 1u64].c } else { rings[i + 1u64].c }
+        let tang = v3_unit(v3_sub(next_c, prev_c))
+        let ref_u = if tang.z.abs() > 0.92 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+        let u_ax = v3_unit(v3_cross(ref_u, tang))
+        let v_ax = v3_unit(v3_cross(tang, u_ax))
+        let rot_u = if tang.z > 0.92 { v3(1.0, 0.0, 0.0) } else if tang.z < -0.92 { v3(-1.0, 0.0, 0.0) } else { u_ax }
+        let rot_v = v3_unit(v3_cross(tang, rot_u))
+        for k in 0u32..segs {
+            let a = TAU * k.to_f32() / sf
+            let pt = v3_add(r.c, v3_add(v3_mul(rot_u, r.rx * a.cos()), v3_mul(rot_v, r.ry * a.sin())))
+            let _ = part_vert(mut p, pt, r.w)
+        }
+    }
+    for i in 0u64..(n - 1u64) {
+        let row0 = base + i.to_u32() * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row0 + k1, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row1 + k)
+        }
+    }
+    if cap_lo {
+        let c0 = part_vert(mut p, rings[0u64].c, rings[0u64].w)
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, c0, base + k1, base + k)
+        }
+    }
+    if cap_hi {
+        let last = base + (n - 1u64).to_u32() * segs
+        let c1 = part_vert(mut p, rings[n - 1u64].c, rings[n - 1u64].w)
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, c1, last + k, last + k1)
+        }
+    }
+}
+
+pub fn add_z_tube(mut p: Part, rings: [Ring], segs: u32, cap_lo: bool, cap_hi: bool) {
+    let n = rings.len
+    if n < 2u64 { return }
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    for i in 0u64..n {
+        let r = rings[i]
+        for k in 0u32..segs {
+            let a = TAU * k.to_f32() / sf
+            let _ = part_vert(mut p, v3(r.c.x + r.rx * a.cos(), r.c.y + r.ry * a.sin(), r.c.z), r.w)
+        }
+    }
+    for i in 0u64..(n - 1u64) {
+        let row0 = base + i.to_u32() * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row0 + k1, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row1 + k)
+        }
+    }
+    if cap_lo {
+        let c0 = part_vert(mut p, rings[0u64].c, rings[0u64].w)
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, c0, base + k1, base + k)
+        }
+    }
+    if cap_hi {
+        let last = base + (n - 1u64).to_u32() * segs
+        let c1 = part_vert(mut p, rings[n - 1u64].c, rings[n - 1u64].w)
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, c1, last + k, last + k1)
+        }
+    }
+}
+
+pub fn add_cone(mut p: Part, base_c: V3, tip_c: V3, rx: f32, ry: f32, segs: u32, w: W4) {
+    let tang = v3_unit(v3_sub(tip_c, base_c))
+    let ref_u = if tang.z.abs() > 0.92 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+    let u_ax = v3_unit(v3_cross(ref_u, tang))
+    let v_ax = v3_unit(v3_cross(tang, u_ax))
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    for k in 0u32..segs {
+        let a = TAU * k.to_f32() / sf
+        let pt = v3_add(base_c, v3_add(v3_mul(u_ax, rx * a.cos()), v3_mul(v_ax, ry * a.sin())))
+        let _ = part_vert(mut p, pt, w)
+    }
+    let tip = part_vert(mut p, tip_c, w)
+    let bot = part_vert(mut p, base_c, w)
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, base + k, base + k1, tip)
+        part_tri(mut p, bot, base + k1, base + k)
+    }
+}
+
+pub fn add_capsule(mut p: Part, a: V3, b: V3, ra: f32, rb: f32, segs: u32, wa: W4, wb: W4) {
+    let d = v3_sub(b, a)
+    let l = v3_len(d)
+    if l <= 1e-6 { return }
+    let t = v3_mul(d, 1.0 / l)
+    let ref_u = if t.z.abs() > 0.92 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+    let u_ax = v3_unit(v3_cross(ref_u, t))
+    let v_ax = v3_unit(v3_cross(t, u_ax))
+    let m0 = v3_add(a, v3_mul(t, -ra * 0.65))
+    let m1 = v3_lerp(a, b, 0.5)
+    let m2 = v3_add(b, v3_mul(t, rb * 0.65))
+    let base = (p.xyz.len() / 3u64).to_u32()
+    let sf = segs.to_f32()
+    let pts: [V3; 5] = [m0, a, m1, b, m2]
+    let rads: [f32; 5] = [ra * 0.55, ra, (ra + rb) * 0.5, rb, rb * 0.55]
+    let ws: [W4; 5] = [wa, wa, w_pair(wa.b0, wb.b0, 0.5), wb, wb]
+    let _ = part_vert(mut p, v3_add(a, v3_mul(t, -ra)), wa)
+    for ri in 0u64..5u64 {
+        let rc = pts[ri]
+        let rr = rads[ri]
+        let rw = ws[ri]
+        for k in 0u32..segs {
+            let ang = TAU * k.to_f32() / sf
+            let pt = v3_add(rc, v3_add(v3_mul(u_ax, rr * ang.cos()), v3_mul(v_ax, rr * ang.sin())))
+            let _ = part_vert(mut p, pt, rw)
+        }
+    }
+    let tip = part_vert(mut p, v3_add(b, v3_mul(t, rb)), wb)
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, base, base + 1u32 + k1, base + 1u32 + k)
+    }
+    for ri in 0u32..4u32 {
+        let row0 = base + 1u32 + ri * segs
+        let row1 = row0 + segs
+        for k in 0u32..segs {
+            let k1 = (k + 1u32) % segs
+            part_tri(mut p, row0 + k, row0 + k1, row1 + k1)
+            part_tri(mut p, row0 + k, row1 + k1, row1 + k)
+        }
+    }
+    let last_row = base + 1u32 + 4u32 * segs
+    for k in 0u32..segs {
+        let k1 = (k + 1u32) % segs
+        part_tri(mut p, last_row + k, last_row + k1, tip)
+    }
+}
+
+pub fn add_wing_sheet(mut p: Part, top_edge: [V3], bot_edge: [V3], half_t: f32, side: f32, b_body: u32, b_wing: u32) {
+    let n = top_edge.len
+    if n < 2u64 { return }
+    let base_f = (p.xyz.len() / 3u64).to_u32()
+    for i in 0u64..n {
+        let blend = smoothstep(0.0, 1.0, i.to_f32() / 1.4)
+        let w = w_pair(b_body, b_wing, blend)
+        let a = top_edge[i]
+        let b = bot_edge[i]
+        let m = v3_lerp(a, b, 0.5)
+        let _ = part_vert(mut p, v3(a.x, a.y - half_t, a.z), w)
+        let _ = part_vert(mut p, v3(m.x, m.y - half_t * 1.15, m.z), w)
+        let _ = part_vert(mut p, v3(b.x, b.y - half_t * 0.65, b.z), w)
+    }
+    let base_b = (p.xyz.len() / 3u64).to_u32()
+    for i in 0u64..n {
+        let blend = smoothstep(0.0, 1.0, i.to_f32() / 1.4)
+        let w = w_pair(b_body, b_wing, blend)
+        let a = top_edge[i]
+        let b = bot_edge[i]
+        let m = v3_lerp(a, b, 0.5)
+        let _ = part_vert(mut p, v3(a.x, a.y + half_t, a.z), w)
+        let _ = part_vert(mut p, v3(m.x, m.y + half_t * 1.15, m.z), w)
+        let _ = part_vert(mut p, v3(b.x, b.y + half_t * 0.65, b.z), w)
+    }
+    let flip = side < 0.0
+    for i in 0u64..(n - 1u64) {
+        let f0 = base_f + i.to_u32() * 3u32
+        let f1 = f0 + 3u32
+        let b0 = base_b + i.to_u32() * 3u32
+        let b1 = b0 + 3u32
+        for r in 0u32..2u32 {
+            if !flip {
+                part_tri(mut p, f0 + r, f0 + r + 1u32, f1 + r + 1u32)
+                part_tri(mut p, f0 + r, f1 + r + 1u32, f1 + r)
+                part_tri(mut p, b0 + r, b1 + r + 1u32, b0 + r + 1u32)
+                part_tri(mut p, b0 + r, b1 + r, b1 + r + 1u32)
+            } else {
+                part_tri(mut p, f0 + r, f1 + r + 1u32, f0 + r + 1u32)
+                part_tri(mut p, f0 + r, f1 + r, f1 + r + 1u32)
+                part_tri(mut p, b0 + r, b0 + r + 1u32, b1 + r + 1u32)
+                part_tri(mut p, b0 + r, b1 + r + 1u32, b1 + r)
+            }
+        }
+        if !flip {
+            part_tri(mut p, f0, f1, b1)
+            part_tri(mut p, f0, b1, b0)
+            part_tri(mut p, f0 + 2u32, b1 + 2u32, f1 + 2u32)
+            part_tri(mut p, f0 + 2u32, b0 + 2u32, b1 + 2u32)
+        } else {
+            part_tri(mut p, f0, b1, f1)
+            part_tri(mut p, f0, b0, b1)
+            part_tri(mut p, f0 + 2u32, f1 + 2u32, b1 + 2u32)
+            part_tri(mut p, f0 + 2u32, b1 + 2u32, b0 + 2u32)
+        }
+    }
+    let last_f = base_f + (n - 1u64).to_u32() * 3u32
+    let last_b = base_b + (n - 1u64).to_u32() * 3u32
+    for r in 0u32..2u32 {
+        if !flip {
+            part_tri(mut p, base_f + r, base_b + r + 1u32, base_f + r + 1u32)
+            part_tri(mut p, base_f + r, base_b + r, base_b + r + 1u32)
+            part_tri(mut p, last_f + r, last_f + r + 1u32, last_b + r + 1u32)
+            part_tri(mut p, last_f + r, last_b + r + 1u32, last_b + r)
+        } else {
+            part_tri(mut p, base_f + r, base_f + r + 1u32, base_b + r + 1u32)
+            part_tri(mut p, base_f + r, base_b + r + 1u32, base_b + r)
+            part_tri(mut p, last_f + r, last_b + r + 1u32, last_f + r + 1u32)
+            part_tri(mut p, last_f + r, last_b + r, last_b + r + 1u32)
+        }
+    }
+}
+
+pub fn make_bone(name: str, parent: i32, x: f32, y: f32, z: f32) -> baku.BoneDef {
+    baku.BoneDef { name: name.clone(), parent, head: [x, y, z], tail: [x, y, z + 0.08], roll: 0.0 }
+}
+
+pub fn finish_part(
+    s: baku.Scene,
+    name: str,
+    part: Part,
+    mat: baku.Mat,
+    arm: baku.Obj,
+    bone_names: [str],
+    smooth_deg: f32,
+    offset: V3,
+) -> baku.Obj needs { baku.Baku, baku.BakuExt } fails { baku.BaError } {
+    let n_verts = part.weights.len()
+    let obj = s.mesh(name, part.xyz, part.tris)?.recalc_normals(false)?.smooth(smooth_deg)?.mat(mat)?
+    let _ = obj.parent(arm)?
+    let _ = obj.add_modifier("Armature", baku.ModifierSpec { kind: baku.ModifierKind.Armature, target: .Some { value: arm } })?
+    let n_bones = bone_names.len
+    for b in 0u64..n_bones {
+        let bu = b.to_u32()
+        let buf: Vec<f32> = []
+        let any = false
+        for i in 0u64..n_verts {
+            let w = part.weights[i]
+            let sum = w.w0 + w.w1 + w.w2 + w.w3
+            let inv = if sum > 1e-6 { 1.0 / sum } else { 1.0 }
+            let acc: f32 = 0.0
+            if w.b0 == bu { acc = acc + w.w0 * inv }
+            if w.b1 == bu { acc = acc + w.w1 * inv }
+            if w.b2 == bu { acc = acc + w.w2 * inv }
+            if w.b3 == bu { acc = acc + w.w3 * inv }
+            if acc > 0.0005 {
+                buf.push(acc)
+                any = true
+            } else {
+                buf.push(0.0)
+            }
+        }
+        if any {
+            let _ = obj.vertex_group(bone_names[b], buf.view_of())?
+        }
+    }
+    let _ = offset
+    obj
+}
+
+pub fn pbr_srgb(s: baku.Scene, name: str, r: f32, g: f32, b: f32, metallic: f32, roughness: f32) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    s.material(name, baku.Pbr { base_color: baku.srgb(r, g, b), metallic, roughness })?
+}
+
+pub fn pbr_emit(s: baku.Scene, name: str, r: f32, g: f32, b: f32, strength: f32, roughness: f32) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let col = baku.srgb(r, g, b)
+    s.material(name, baku.Pbr { base_color: col, metallic: 0.0, roughness, emission: col, emission_strength: strength })?
+}

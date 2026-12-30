@@ -1,0 +1,74 @@
+use baku;
+
+pub fn build_stairs(s: baku.Scene, m: DungeonMats, prefix: str) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let light = new_buf()
+    let mid = new_buf()
+    let dark = new_buf()
+    let pit = new_buf()
+
+    let rim = 0.115
+    let inner = 0.50 - rim
+    let z_lo = -0.020
+    let z_hi = 0.060
+    let bv = 0.014
+    let g = 0.004
+
+    add_beveled_brick_z(mut light, -0.50, -0.17, -0.50, -inner, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut mid, -0.17 + g, 0.17 - g, -0.50, -inner, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut light, 0.17, 0.50, -0.50, -inner, z_lo, z_hi, bv)
+
+    add_beveled_brick_z(mut mid, -0.50, -0.17, inner, 0.50, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut light, -0.17 + g, 0.17 - g, inner, 0.50, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut mid, 0.17, 0.50, inner, 0.50, z_lo, z_hi, bv)
+
+    add_beveled_brick_z(mut mid, -0.50, -inner, -inner + g, -0.002, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut light, -0.50, -inner, 0.002, inner - g, z_lo, z_hi, bv)
+
+    add_beveled_brick_z(mut light, inner, 0.50, -inner + g, -0.002, z_lo, z_hi, bv)
+    add_beveled_brick_z(mut mid, inner, 0.50, 0.002, inner - g, z_lo, z_hi, bv)
+
+    let wall_t = 0.035
+    let z_mid = -0.34
+    let z_bot = -0.65
+
+    add_box(mut dark, -inner - wall_t, -inner - wall_t, z_mid, inner + wall_t, -inner, 0.0)
+    add_box(mut dark, -inner - wall_t, inner, z_mid, inner + wall_t, inner + wall_t, 0.0)
+    add_box(mut dark, -inner - wall_t, -inner, z_mid, -inner, inner, 0.0)
+    add_box(mut dark, inner, -inner, z_mid, inner + wall_t, inner, 0.0)
+
+    add_beveled_brick_y(mut mid, -inner, -0.004, inner - 0.016, inner + 0.010, -0.175, -0.016, 0.008)
+    add_beveled_brick_y(mut dark, 0.004, inner, inner - 0.016, inner + 0.010, -0.175, -0.016, 0.008)
+    add_beveled_brick_y(mut dark, -inner, 0.060, inner - 0.016, inner + 0.010, -0.340, -0.180, 0.008)
+    add_beveled_brick_y(mut mid, 0.068, inner, inner - 0.016, inner + 0.010, -0.340, -0.180, 0.008)
+
+    add_box(mut pit, -inner - wall_t, -inner - wall_t, z_bot, inner + wall_t, -inner, z_mid)
+    add_box(mut pit, -inner - wall_t, inner, z_bot, inner + wall_t, inner + wall_t, z_mid)
+    add_box(mut pit, -inner - wall_t, -inner, z_bot, -inner, inner, z_mid)
+    add_box(mut pit, inner, -inner, z_bot, inner + wall_t, inner, z_mid)
+    add_box(mut pit, -inner - wall_t, -inner - wall_t, z_bot - 0.02, inner + wall_t, inner + wall_t, z_bot)
+
+    let s_w = 0.132
+    let s_h = 0.112
+    for i in 0u32..5u32 {
+        let fi = i.to_f32()
+        let x1 = inner - fi * s_w
+        let x0 = x1 - s_w
+        let top_z = -0.068 - fi * s_h
+        let bot_z = (top_z - s_h - 0.025).max(z_bot)
+        if i == 0u32 {
+            add_beveled_brick_z(mut light, x0, x1, -inner, inner, bot_z, top_z, 0.014)
+        } else if i <= 2u32 {
+            add_beveled_brick_z(mut mid, x0, x1, -inner, inner, bot_z, top_z, 0.014)
+        } else {
+            add_beveled_brick_z(mut dark, x0, x1, -inner, inner, bot_z, top_z, 0.014)
+        }
+    }
+
+    let parts: Vec<baku.Obj> = [
+        emit_part(s, "${prefix}Light", light, m.stone_light, 25.0)?,
+        emit_part(s, "${prefix}Mid", mid, m.stone_mid, 25.0)?,
+        emit_part(s, "${prefix}Dark", dark, m.stone_dark, 25.0)?,
+        emit_part(s, "${prefix}Pit", pit, m.stone_pit, 0.0)?,
+    ]
+    join_parts(parts)?
+}

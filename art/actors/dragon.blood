@@ -1,0 +1,231 @@
+use baku;
+
+pub const DRAGON_BONES: [str; 10] = ["root", "pelvis", "torso", "neck", "head", "jaw", "wing_l", "wing_r", "tail_1", "tail_2"]
+
+priv const D_PELVIS: u32 = 1u32
+priv const D_TORSO: u32 = 2u32
+priv const D_NECK: u32 = 3u32
+priv const D_HEAD: u32 = 4u32
+priv const D_JAW: u32 = 5u32
+priv const D_WING_L: u32 = 6u32
+priv const D_WING_R: u32 = 7u32
+priv const D_TAIL1: u32 = 8u32
+priv const D_TAIL2: u32 = 9u32
+
+pub fn build_dragon(s: baku.Scene, prefix: str, at_pos: V3, yaw: f32) -> (baku.Obj, Vec<str>) needs { baku.Baku, baku.BakuExt } fails { baku.BaError } {
+    let arm = s.empty("${prefix}Rig")?
+    let bones: [baku.BoneDef; 10] = [
+        make_bone("root", baku.BONE_ROOT, 0.0, 0.0, 0.0)
+        make_bone("pelvis", 0i32, 0.0, 0.04, 0.34)
+        make_bone("torso", 1i32, 0.0, 0.0, 0.56)
+        make_bone("neck", 2i32, 0.0, -0.10, 0.80)
+        make_bone("head", 3i32, 0.0, -0.18, 0.98)
+        make_bone("jaw", 4i32, 0.0, -0.24, 0.90)
+        make_bone("wing_l", 2i32, -0.18, 0.08, 0.72)
+        make_bone("wing_r", 2i32, 0.18, 0.08, 0.72)
+        make_bone("tail_1", 1i32, 0.0, 0.24, 0.30)
+        make_bone("tail_2", 8i32, 0.0, 0.44, 0.24)
+    ]
+    s.armature_put(arm, bones)?
+
+    let p_red = part_new()
+    let p_dark = part_new()
+    let p_belly = part_new()
+    let p_memb = part_new()
+    let p_ivory = part_new()
+    let p_eye = part_new()
+    let p_mouth = part_new()
+
+    let w_pelv = w_rigid(D_PELVIS)
+    let w_torso = w_rigid(D_TORSO)
+    let w_neck = w_rigid(D_NECK)
+    let w_head = w_rigid(D_HEAD)
+    let w_jaw = w_rigid(D_JAW)
+
+    let body_rings: [Ring; 8] = [
+        Ring { c: v3(0.0, 0.08, 0.20), rx: 0.165, ry: 0.165, w: w_pelv }
+        Ring { c: v3(0.0, 0.05, 0.30), rx: 0.235, ry: 0.230, w: w_pelv }
+        Ring { c: v3(0.0, 0.02, 0.42), rx: 0.248, ry: 0.238, w: w_pair(D_PELVIS, D_TORSO, 0.30) }
+        Ring { c: v3(0.0, -0.01, 0.54), rx: 0.232, ry: 0.215, w: w_pair(D_PELVIS, D_TORSO, 0.75) }
+        Ring { c: v3(0.0, -0.03, 0.67), rx: 0.205, ry: 0.188, w: w_torso }
+        Ring { c: v3(0.0, -0.07, 0.78), rx: 0.148, ry: 0.145, w: w_pair(D_TORSO, D_NECK, 0.45) }
+        Ring { c: v3(0.0, -0.13, 0.89), rx: 0.118, ry: 0.118, w: w_neck }
+        Ring { c: v3(0.0, -0.17, 0.98), rx: 0.105, ry: 0.108, w: w_pair(D_NECK, D_HEAD, 0.65) }
+    ]
+    add_z_tube(mut p_red, body_rings, 12u32, true, true)
+
+    let belly_specs: [[f32; 5]; 6] = [
+        [0.30, -0.175, 0.145, 0.068, 0.055]
+        [0.41, -0.195, 0.158, 0.068, 0.058]
+        [0.52, -0.192, 0.152, 0.064, 0.056]
+        [0.63, -0.178, 0.136, 0.058, 0.052]
+        [0.74, -0.168, 0.108, 0.052, 0.048]
+        [0.84, -0.198, 0.082, 0.046, 0.044]
+    ]
+    for i in 0u64..6u64 {
+        let bs = belly_specs[i]
+        let bw = if i < 2u64 {
+            w_pelv
+        } else if i < 4u64 {
+            w_torso
+        } else {
+            w_neck
+        }
+        add_superbox(mut p_belly, v3(0.0, bs[1u64], bs[0u64]), v3(bs[2u64], bs[3u64], bs[4u64]), q4_euler(-0.18, 0.0, 0.0), 0.68, 0.65, 8u32, 3u32, bw)
+    }
+
+    for si in 0u32..2u32 {
+        let sx: f32 = if si == 0u32 { -1.0 } else { 1.0 }
+        let hx = sx * 0.215
+        add_ellipsoid(mut p_red, v3(hx, 0.04, 0.28), v3(0.118, 0.138, 0.138), Q4_ID, 8u32, 5u32, w_pelv)
+        let shin: [Ring; 3] = [
+            Ring { c: v3(hx * 1.05, 0.01, 0.08), rx: 0.072, ry: 0.076, w: w_pelv }
+            Ring { c: v3(hx * 1.05, 0.03, 0.16), rx: 0.082, ry: 0.088, w: w_pelv }
+            Ring { c: v3(hx, 0.04, 0.26), rx: 0.105, ry: 0.115, w: w_pelv }
+        ]
+        add_z_tube(mut p_red, shin, 8u32, false, true)
+        add_superbox(mut p_red, v3(hx * 1.06, -0.045, 0.045), v3(0.088, 0.118, 0.045), Q4_ID, 0.65, 0.55, 8u32, 3u32, w_pelv)
+
+        for tc in 0u32..3u32 {
+            let tx = (tc.to_f32() - 1.0) * 0.048
+            let cb = v3(hx * 1.06 + tx, -0.145, 0.032)
+            let ct = v3(hx * 1.06 + tx * 1.25, -0.205, 0.012)
+            add_cone(mut p_ivory, cb, ct, 0.018, 0.016, 4u32, w_pelv)
+        }
+
+        let fa = v3(sx * 0.195, -0.095, 0.625)
+        let fb = v3(sx * 0.242, -0.205, 0.525)
+        add_capsule(mut p_red, fa, fb, 0.046, 0.038, 6u32, w_torso, w_torso)
+        add_cone(mut p_ivory, v3(fb.x - sx * 0.018, fb.y - 0.025, fb.z - 0.010), v3(fb.x - sx * 0.028, fb.y - 0.075, fb.z - 0.025), 0.012, 0.012, 4u32, w_torso)
+        add_cone(mut p_ivory, v3(fb.x + sx * 0.018, fb.y - 0.025, fb.z - 0.010), v3(fb.x + sx * 0.028, fb.y - 0.075, fb.z - 0.025), 0.012, 0.012, 4u32, w_torso)
+    }
+
+    let tail_rings: [Ring; 7] = [
+        Ring { c: v3(0.0, 0.17, 0.30), rx: 0.125, ry: 0.120, w: w_pelv }
+        Ring { c: v3(0.0, 0.29, 0.25), rx: 0.102, ry: 0.098, w: w_pair(D_PELVIS, D_TAIL1, 0.65) }
+        Ring { c: v3(0.02, 0.42, 0.22), rx: 0.082, ry: 0.078, w: w_rigid(D_TAIL1) }
+        Ring { c: v3(0.10, 0.52, 0.23), rx: 0.066, ry: 0.064, w: w_pair(D_TAIL1, D_TAIL2, 0.55) }
+        Ring { c: v3(0.22, 0.54, 0.28), rx: 0.050, ry: 0.048, w: w_rigid(D_TAIL2) }
+        Ring { c: v3(0.32, 0.46, 0.35), rx: 0.034, ry: 0.034, w: w_rigid(D_TAIL2) }
+        Ring { c: v3(0.36, 0.39, 0.40), rx: 0.018, ry: 0.018, w: w_rigid(D_TAIL2) }
+    ]
+    add_loft(mut p_red, tail_rings, 7u32, false, true)
+    add_cone(mut p_dark, v3(0.34, 0.42, 0.38), v3(0.41, 0.33, 0.47), 0.046, 0.024, 5u32, w_rigid(D_TAIL2))
+
+    add_cone(mut p_belly, v3(0.0, 0.02, 0.90), v3(0.0, 0.09, 0.96), 0.024, 0.032, 4u32, w_neck)
+    add_cone(mut p_belly, v3(0.0, 0.10, 0.77), v3(0.0, 0.19, 0.81), 0.026, 0.034, 4u32, w_torso)
+    add_cone(mut p_belly, v3(0.0, 0.17, 0.62), v3(0.0, 0.26, 0.65), 0.026, 0.034, 4u32, w_torso)
+    add_cone(mut p_belly, v3(0.0, 0.20, 0.46), v3(0.0, 0.29, 0.48), 0.024, 0.032, 4u32, w_pelv)
+    add_cone(mut p_belly, v3(0.01, 0.35, 0.30), v3(0.02, 0.39, 0.39), 0.020, 0.028, 4u32, w_rigid(D_TAIL1))
+    add_cone(mut p_belly, v3(0.14, 0.53, 0.29), v3(0.16, 0.58, 0.38), 0.018, 0.024, 4u32, w_rigid(D_TAIL2))
+
+    add_ellipsoid(mut p_red, v3(0.0, -0.20, 1.035), v3(0.155, 0.152, 0.118), Q4_ID, 10u32, 7u32, w_head)
+    add_superbox(mut p_red, v3(0.0, -0.355, 0.995), v3(0.112, 0.115, 0.068), q4_euler(0.08, 0.0, 0.0), 0.55, 0.55, 8u32, 4u32, w_head)
+
+    add_cone(mut p_ivory, v3(0.0, -0.435, 1.035), v3(0.0, -0.485, 1.105), 0.024, 0.022, 5u32, w_head)
+
+    add_superbox(mut p_red, v3(0.0, -0.340, 0.905), v3(0.095, 0.108, 0.034), q4_euler(-0.10, 0.0, 0.0), 0.58, 0.58, 6u32, 3u32, w_jaw)
+    add_superbox(mut p_mouth, v3(0.0, -0.335, 0.932), v3(0.075, 0.082, 0.016), Q4_ID, 0.6, 0.6, 4u32, 3u32, w_jaw)
+
+    for si in 0u32..2u32 {
+        let sx: f32 = if si == 0u32 { -1.0 } else { 1.0 }
+        add_superbox(mut p_red, v3(sx * 0.078, -0.285, 1.112), v3(0.056, 0.065, 0.030), q4_euler(0.22, -sx * 0.25, -sx * 0.20), 0.55, 0.55, 6u32, 3u32, w_head)
+        add_ellipsoid(mut p_eye, v3(sx * 0.092, -0.292, 1.062), v3(0.034, 0.032, 0.030), q4_euler(0.0, 0.0, -sx * 0.38), 6u32, 4u32, w_head)
+        add_ellipsoid(mut p_mouth, v3(sx * 0.108, -0.314, 1.062), v3(0.010, 0.014, 0.022), q4_euler(0.0, 0.0, -sx * 0.38), 5u32, 3u32, w_head)
+
+        add_ellipsoid(mut p_dark, v3(sx * 0.052, -0.458, 1.015), v3(0.016, 0.012, 0.014), Q4_ID, 4u32, 3u32, w_head)
+
+        let horn_rings: [Ring; 5] = [
+            Ring { c: v3(sx * 0.088, -0.155, 1.110), rx: 0.036, ry: 0.036, w: w_head }
+            Ring { c: v3(sx * 0.138, -0.105, 1.168), rx: 0.030, ry: 0.030, w: w_head }
+            Ring { c: v3(sx * 0.195, -0.042, 1.212), rx: 0.022, ry: 0.022, w: w_head }
+            Ring { c: v3(sx * 0.228, 0.018, 1.252), rx: 0.014, ry: 0.014, w: w_head }
+            Ring { c: v3(sx * 0.220, 0.062, 1.280), rx: 0.004, ry: 0.004, w: w_head }
+        ]
+        add_loft(mut p_ivory, horn_rings, 6u32, false, true)
+        add_cone(mut p_ivory, v3(sx * 0.125, -0.185, 0.995), v3(sx * 0.215, -0.145, 0.975), 0.022, 0.018, 4u32, w_head)
+
+        add_cone(mut p_ivory, v3(sx * 0.072, -0.420, 0.942), v3(sx * 0.075, -0.432, 0.905), 0.012, 0.012, 4u32, w_head)
+        add_cone(mut p_ivory, v3(sx * 0.042, -0.445, 0.942), v3(sx * 0.042, -0.452, 0.912), 0.010, 0.010, 4u32, w_head)
+        add_cone(mut p_ivory, v3(sx * 0.062, -0.400, 0.930), v3(sx * 0.064, -0.410, 0.962), 0.010, 0.010, 4u32, w_jaw)
+    }
+
+    for si in 0u32..2u32 {
+        let sx: f32 = if si == 0u32 { -1.0 } else { 1.0 }
+        let wb = if si == 0u32 { D_WING_L } else { D_WING_R }
+        let w_wing = w_rigid(wb)
+        let w_root = w_pair(D_TORSO, wb, 0.45)
+
+        let p_sh = v3(sx * 0.170, 0.095, 0.720)
+        let p_el = v3(sx * 0.365, 0.195, 0.995)
+        let p_tip = v3(sx * 0.625, 0.295, 1.060)
+        let p_f1 = v3(sx * 0.310, 0.185, 0.560)
+        let p_f2 = v3(sx * 0.460, 0.235, 0.610)
+        let p_f3 = v3(sx * 0.585, 0.280, 0.740)
+
+        add_capsule(mut p_dark, p_sh, p_el, 0.032, 0.024, 5u32, w_root, w_wing)
+        add_capsule(mut p_dark, p_el, p_tip, 0.024, 0.012, 5u32, w_wing, w_wing)
+        add_cone(mut p_ivory, p_el, v3(sx * 0.385, 0.165, 1.070), 0.016, 0.014, 4u32, w_wing)
+        add_capsule(mut p_dark, p_el, p_f1, 0.014, 0.009, 4u32, w_wing, w_wing)
+        add_capsule(mut p_dark, p_el, p_f2, 0.014, 0.009, 4u32, w_wing, w_wing)
+        add_capsule(mut p_dark, p_el, p_f3, 0.012, 0.008, 4u32, w_wing, w_wing)
+
+        let top_edge: [V3; 7] = [
+            p_sh
+            v3_lerp(p_sh, p_el, 0.55)
+            p_el
+            v3_lerp(p_el, p_tip, 0.33)
+            v3_lerp(p_el, p_tip, 0.65)
+            v3_lerp(p_el, p_tip, 0.88)
+            p_tip
+        ]
+        let bot_edge: [V3; 7] = [
+            v3(sx * 0.175, 0.125, 0.545)
+            v3(sx * 0.255, 0.165, 0.600)
+            p_f1
+            v3(sx * 0.390, 0.215, 0.655)
+            p_f2
+            v3(sx * 0.530, 0.260, 0.755)
+            p_f3
+        ]
+        add_wing_sheet(mut p_memb, top_edge, bot_edge, 0.010, sx, D_TORSO, wb)
+    }
+
+    let m_red = pbr_srgb(s, "${prefix}Crimson", 0.78, 0.14, 0.12, 0.0, 0.48)?
+    let m_dark = pbr_srgb(s, "${prefix}DarkRed", 0.52, 0.08, 0.08, 0.0, 0.54)?
+    let m_belly = pbr_srgb(s, "${prefix}BellyGold", 0.94, 0.78, 0.42, 0.0, 0.56)?
+    let m_memb = pbr_srgb(s, "${prefix}WingAmber", 0.90, 0.44, 0.15, 0.0, 0.62)?
+    let m_ivory = pbr_srgb(s, "${prefix}Ivory", 0.95, 0.90, 0.76, 0.0, 0.36)?
+    let m_eye = pbr_emit(s, "${prefix}EyeGold", 1.0, 0.80, 0.14, 0.45, 0.18)?
+    let m_mouth = pbr_srgb(s, "${prefix}MouthDark", 0.14, 0.04, 0.06, 0.0, 0.28)?
+
+    let names: Vec<str> = []
+    let n0 = "${prefix}Scales"
+    let n1 = "${prefix}WingFrame"
+    let n2 = "${prefix}BellyPlates"
+    let n3 = "${prefix}WingMembrane"
+    let n4 = "${prefix}HornsClaws"
+    let n5 = "${prefix}Eyes"
+    let n6 = "${prefix}MouthPupils"
+
+    let _ = finish_part(s, n0.clone(), p_red, m_red, arm, DRAGON_BONES, 120.0, at_pos)?
+    let _ = finish_part(s, n1.clone(), p_dark, m_dark, arm, DRAGON_BONES, 70.0, at_pos)?
+    let _ = finish_part(s, n2.clone(), p_belly, m_belly, arm, DRAGON_BONES, 65.0, at_pos)?
+    let _ = finish_part(s, n3.clone(), p_memb, m_memb, arm, DRAGON_BONES, 65.0, at_pos)?
+    let _ = finish_part(s, n4.clone(), p_ivory, m_ivory, arm, DRAGON_BONES, 55.0, at_pos)?
+    let _ = finish_part(s, n5.clone(), p_eye, m_eye, arm, DRAGON_BONES, 180.0, at_pos)?
+    let _ = finish_part(s, n6.clone(), p_mouth, m_mouth, arm, DRAGON_BONES, 120.0, at_pos)?
+
+    names.push(n0)
+    names.push(n1)
+    names.push(n2)
+    names.push(n3)
+    names.push(n4)
+    names.push(n5)
+    names.push(n6)
+
+    if at_pos.x != 0.0 || at_pos.y != 0.0 || at_pos.z != 0.0 || yaw != 0.0 {
+        let _ = arm.at(at_pos.x, at_pos.y, at_pos.z)?.rot(0.0, 0.0, yaw)?
+    }
+    (arm, names)
+}

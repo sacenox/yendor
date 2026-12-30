@@ -1,0 +1,454 @@
+use baku;
+
+pub const PI: f32 = 3.14159265
+pub const TAU: f32 = 6.2831853
+
+pub struct MeshBuf {
+    pub xyz: Vec<f32>,
+    pub tris: Vec<u32>,
+}
+
+pub fn new_buf() -> MeshBuf {
+    MeshBuf { xyz: [], tris: [] }
+}
+
+pub fn add_vert(mut b: MeshBuf, x: f32, y: f32, z: f32) -> u32 {
+    let idx = (b.xyz.len() / 3u64).to_u32()
+    b.xyz.push(x)
+    b.xyz.push(y)
+    b.xyz.push(z)
+    idx
+}
+
+pub fn add_tri(mut b: MeshBuf, a: u32, c: u32, d: u32) {
+    b.tris.push(a)
+    b.tris.push(c)
+    b.tris.push(d)
+}
+
+pub fn add_quad(mut b: MeshBuf, a: u32, c: u32, d: u32, e: u32) {
+    b.tris.push(a)
+    b.tris.push(c)
+    b.tris.push(d)
+    b.tris.push(a)
+    b.tris.push(d)
+    b.tris.push(e)
+}
+
+priv fn cap_ring(mut b: MeshBuf, start: u32, n: u64, reverse: bool) {
+    if n < 3u64 { return }
+    for i in 1u64..(n - 1u64) {
+        let a = start
+        let c = start + i.to_u32()
+        let d = start + (i + 1u64).to_u32()
+        if reverse {
+            add_tri(mut b, a, d, c)
+        } else {
+            add_tri(mut b, a, c, d)
+        }
+    }
+}
+
+pub fn add_loft(mut b: MeshBuf, rings: Vec<Vec<[f32; 3]>>, closed: bool, cap_start: bool, cap_end: bool) {
+    if rings.len() < 2u64 { return }
+    let starts: Vec<u32> = []
+    for r in 0u64..rings.len() {
+        starts.push((b.xyz.len() / 3u64).to_u32())
+        for p in rings[r] {
+            let _ = add_vert(mut b, p[0], p[1], p[2])
+        }
+    }
+    let n = rings[0].len()
+    let segs = if closed { n } else { n - 1u64 }
+    for r in 0u64..(rings.len() - 1u64) {
+        let s0 = starts[r]
+        let s1 = starts[r + 1u64]
+        for c in 0u64..segs {
+            let c0 = c.to_u32()
+            let c1 = if closed { ((c + 1u64) % n).to_u32() } else { c0 + 1u32 }
+            add_quad(mut b, s0 + c0, s0 + c1, s1 + c1, s1 + c0)
+        }
+    }
+    if cap_start {
+        cap_ring(mut b, starts[0], n, true)
+    }
+    if cap_end {
+        cap_ring(mut b, starts[rings.len() - 1u64], n, false)
+    }
+}
+
+pub fn add_beveled_poly_y(mut b: MeshBuf, poly: Vec<[f32; 2]>, y0: f32, y1: f32, bevel: f32) {
+    let n = poly.len()
+    if n < 3u64 { return }
+    let cx: f32 = 0.0
+    let cz: f32 = 0.0
+    for p in poly {
+        cx = cx + p[0]
+        cz = cz + p[1]
+    }
+    cx = cx / n.to_f32()
+    cz = cz / n.to_f32()
+    let bv = bevel.min((y1 - y0) * 0.42)
+    let r0: Vec<[f32; 3]> = []
+    let r1: Vec<[f32; 3]> = []
+    let r2: Vec<[f32; 3]> = []
+    let r3: Vec<[f32; 3]> = []
+    for p in poly {
+        let dx = p[0] - cx
+        let dz = p[1] - cz
+        let dist = (dx * dx + dz * dz).sqrt().max(0.0001)
+        let shrink = ((dist - bv * 1.15) / dist).max(0.15)
+        let ix = cx + dx * shrink
+        let iz = cz + dz * shrink
+        r0.push([ix, y0, iz])
+        r1.push([p[0], y0 + bv, p[1]])
+        r2.push([p[0], y1 - bv, p[1]])
+        r3.push([ix, y1, iz])
+    }
+    add_loft(mut b, [r0, r1, r2, r3], true, true, true)
+}
+
+pub fn add_raised_poly_y(mut b: MeshBuf, poly: Vec<[f32; 2]>, y_base: f32, height: f32, dir: f32, bevel: f32) {
+    let n = poly.len()
+    if n < 3u64 { return }
+    let cx: f32 = 0.0
+    let cz: f32 = 0.0
+    for p in poly {
+        cx = cx + p[0]
+        cz = cz + p[1]
+    }
+    cx = cx / n.to_f32()
+    cz = cz / n.to_f32()
+    let bv = bevel.min(height * 0.5)
+    let y_top = y_base + dir * height
+    let r_base: Vec<[f32; 3]> = []
+    let r_top: Vec<[f32; 3]> = []
+    for p in poly {
+        let dx = p[0] - cx
+        let dz = p[1] - cz
+        let dist = (dx * dx + dz * dz).sqrt().max(0.0001)
+        let shrink = ((dist - bv) / dist).max(0.2)
+        r_base.push([p[0], y_base, p[1]])
+        r_top.push([cx + dx * shrink, y_top, cz + dz * shrink])
+    }
+    if dir > 0.0 {
+        add_loft(mut b, [r_base, r_top], true, false, true)
+    } else {
+        add_loft(mut b, [r_top, r_base], true, true, false)
+    }
+}
+
+pub fn add_beveled_poly_z(mut b: MeshBuf, poly: Vec<[f32; 2]>, z0: f32, z1: f32, bevel: f32) {
+    let n = poly.len()
+    if n < 3u64 { return }
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    for p in poly {
+        cx = cx + p[0]
+        cy = cy + p[1]
+    }
+    cx = cx / n.to_f32()
+    cy = cy / n.to_f32()
+    let bv = bevel.min((z1 - z0) * 0.42)
+    let r0: Vec<[f32; 3]> = []
+    let r1: Vec<[f32; 3]> = []
+    let r2: Vec<[f32; 3]> = []
+    let r3: Vec<[f32; 3]> = []
+    for p in poly {
+        let dx = p[0] - cx
+        let dy = p[1] - cy
+        let dist = (dx * dx + dy * dy).sqrt().max(0.0001)
+        let shrink = ((dist - bv * 1.15) / dist).max(0.15)
+        let ix = cx + dx * shrink
+        let iy = cy + dy * shrink
+        r0.push([ix, iy, z0])
+        r1.push([p[0], p[1], z0 + bv])
+        r2.push([p[0], p[1], z1 - bv])
+        r3.push([ix, iy, z1])
+    }
+    add_loft(mut b, [r0, r1, r2, r3], true, true, true)
+}
+
+pub fn add_raised_poly_z(mut b: MeshBuf, poly: Vec<[f32; 2]>, z0: f32, z1: f32, bevel: f32) {
+    let n = poly.len()
+    if n < 3u64 { return }
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    for p in poly {
+        cx = cx + p[0]
+        cy = cy + p[1]
+    }
+    cx = cx / n.to_f32()
+    cy = cy / n.to_f32()
+    let bv = bevel.min((z1 - z0) * 0.5)
+    let r0: Vec<[f32; 3]> = []
+    let r1: Vec<[f32; 3]> = []
+    for p in poly {
+        let dx = p[0] - cx
+        let dy = p[1] - cy
+        let dist = (dx * dx + dy * dy).sqrt().max(0.0001)
+        let shrink = ((dist - bv) / dist).max(0.2)
+        r0.push([p[0], p[1], z0])
+        r1.push([cx + dx * shrink, cy + dy * shrink, z1])
+    }
+    add_loft(mut b, [r0, r1], true, false, true)
+}
+
+pub fn add_beveled_brick_y(mut b: MeshBuf, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, bevel: f32) {
+    let bv = bevel.min((x1 - x0) * 0.35).min((y1 - y0) * 0.4).min((z1 - z0) * 0.35)
+    let r0: Vec<[f32; 3]> = [
+        [x0 + bv, y0, z0 + bv],
+        [x0 + bv, y0, z1 - bv],
+        [x1 - bv, y0, z1 - bv],
+        [x1 - bv, y0, z0 + bv],
+    ]
+    let r1: Vec<[f32; 3]> = [
+        [x0, y0 + bv, z0],
+        [x0, y0 + bv, z1],
+        [x1, y0 + bv, z1],
+        [x1, y0 + bv, z0],
+    ]
+    let r2: Vec<[f32; 3]> = [
+        [x0, y1 - bv, z0],
+        [x0, y1 - bv, z1],
+        [x1, y1 - bv, z1],
+        [x1, y1 - bv, z0],
+    ]
+    let r3: Vec<[f32; 3]> = [
+        [x0 + bv, y1, z0 + bv],
+        [x0 + bv, y1, z1 - bv],
+        [x1 - bv, y1, z1 - bv],
+        [x1 - bv, y1, z0 + bv],
+    ]
+    add_loft(mut b, [r0, r1, r2, r3], true, true, true)
+}
+
+pub fn add_beveled_brick_z(mut b: MeshBuf, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, bevel: f32) {
+    let bv = bevel.min((x1 - x0) * 0.35).min((y1 - y0) * 0.35).min((z1 - z0) * 0.4)
+    let r0: Vec<[f32; 3]> = [
+        [x0 + bv, y0 + bv, z0],
+        [x1 - bv, y0 + bv, z0],
+        [x1 - bv, y1 - bv, z0],
+        [x0 + bv, y1 - bv, z0],
+    ]
+    let r1: Vec<[f32; 3]> = [
+        [x0, y0, z0 + bv],
+        [x1, y0, z0 + bv],
+        [x1, y1, z0 + bv],
+        [x0, y1, z0 + bv],
+    ]
+    let r2: Vec<[f32; 3]> = [
+        [x0, y0, z1 - bv],
+        [x1, y0, z1 - bv],
+        [x1, y1, z1 - bv],
+        [x0, y1, z1 - bv],
+    ]
+    let r3: Vec<[f32; 3]> = [
+        [x0 + bv, y0 + bv, z1],
+        [x1 - bv, y0 + bv, z1],
+        [x1 - bv, y1 - bv, z1],
+        [x0 + bv, y1 - bv, z1],
+    ]
+    add_loft(mut b, [r0, r1, r2, r3], true, true, true)
+}
+
+pub fn add_box(mut b: MeshBuf, x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32) {
+    let v0 = add_vert(mut b, x0, y0, z0)
+    let v1 = add_vert(mut b, x1, y0, z0)
+    let v2 = add_vert(mut b, x1, y1, z0)
+    let v3 = add_vert(mut b, x0, y1, z0)
+    let v4 = add_vert(mut b, x0, y0, z1)
+    let v5 = add_vert(mut b, x1, y0, z1)
+    let v6 = add_vert(mut b, x1, y1, z1)
+    let v7 = add_vert(mut b, x0, y1, z1)
+    add_quad(mut b, v0, v3, v2, v1)
+    add_quad(mut b, v4, v5, v6, v7)
+    add_quad(mut b, v0, v1, v5, v4)
+    add_quad(mut b, v1, v2, v6, v5)
+    add_quad(mut b, v2, v3, v7, v6)
+    add_quad(mut b, v3, v0, v4, v7)
+}
+
+pub fn add_lathe_z(mut b: MeshBuf, cx: f32, cy: f32, cz: f32, profile: Vec<[f32; 2]>, segs: u32, cap_start: bool, cap_end: bool) {
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for p in profile {
+        let ring: Vec<[f32; 3]> = []
+        let r = p[0]
+        let z = cz + p[1]
+        for s in 0u32..segs {
+            let a = s.to_f32() * TAU / segs.to_f32()
+            ring.push([cx + r * a.cos(), cy + r * a.sin(), z])
+        }
+        rings.push(ring)
+    }
+    add_loft(mut b, rings, true, cap_start, cap_end)
+}
+
+pub fn add_ring_z(mut b: MeshBuf, cx: f32, cy: f32, r_in: f32, r_out: f32, z0: f32, z1: f32, bevel: f32, segs: u32) {
+    let bv = bevel.min((r_out - r_in) * 0.35).min((z1 - z0) * 0.45)
+    let rings: Vec<Vec<[f32; 3]>> = []
+    let cross: [[f32; 2]; 4] = [
+        [r_in, z0],
+        [r_out, z0],
+        [r_out - bv, z1],
+        [r_in + bv, z1],
+    ]
+    for s in 0u32..segs {
+        let a = s.to_f32() * TAU / segs.to_f32()
+        let ca = a.cos()
+        let sa = a.sin()
+        let ring: Vec<[f32; 3]> = []
+        for c in cross {
+            ring.push([cx + c[0] * ca, cy + c[0] * sa, c[1]])
+        }
+        rings.push(ring)
+    }
+    let starts: Vec<u32> = []
+    for r in 0u64..rings.len() {
+        starts.push((b.xyz.len() / 3u64).to_u32())
+        for p in rings[r] {
+            let _ = add_vert(mut b, p[0], p[1], p[2])
+        }
+    }
+    let m = rings.len()
+    for r in 0u64..m {
+        let s0 = starts[r]
+        let s1 = starts[(r + 1u64) % m]
+        for c in 0u64..4u64 {
+            let c0 = c.to_u32()
+            let c1 = ((c + 1u64) % 4u64).to_u32()
+            add_quad(mut b, s0 + c0, s0 + c1, s1 + c1, s1 + c0)
+        }
+    }
+}
+
+pub fn add_raised_ring_z(mut b: MeshBuf, cx: f32, cy: f32, r_in: f32, r_out: f32, z0: f32, z1: f32, bevel: f32, segs: u32) {
+    let bv = bevel.min((r_out - r_in) * 0.35).min((z1 - z0) * 0.45)
+    let rings: Vec<Vec<[f32; 3]>> = []
+    let cross: [[f32; 2]; 4] = [
+        [r_out, z0],
+        [r_out - bv, z1],
+        [r_in + bv, z1],
+        [r_in, z0],
+    ]
+    for s in 0u32..segs {
+        let a = s.to_f32() * TAU / segs.to_f32()
+        let ca = a.cos()
+        let sa = a.sin()
+        let ring: Vec<[f32; 3]> = []
+        for c in cross {
+            ring.push([cx + c[0] * ca, cy + c[0] * sa, c[1]])
+        }
+        rings.push(ring)
+    }
+    let starts: Vec<u32> = []
+    for r in 0u64..rings.len() {
+        starts.push((b.xyz.len() / 3u64).to_u32())
+        for p in rings[r] {
+            let _ = add_vert(mut b, p[0], p[1], p[2])
+        }
+    }
+    let m = rings.len()
+    for r in 0u64..m {
+        let s0 = starts[r]
+        let s1 = starts[(r + 1u64) % m]
+        for c in 0u64..3u64 {
+            let c0 = c.to_u32()
+            let c1 = (c + 1u64).to_u32()
+            add_quad(mut b, s0 + c0, s1 + c0, s1 + c1, s0 + c1)
+        }
+    }
+}
+
+pub fn add_bar_z(mut b: MeshBuf, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, z0: f32, z1: f32, bevel: f32) {
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let len = (dx * dx + dy * dy).sqrt().max(0.0001)
+    let nx = -dy / len * (width * 0.5)
+    let ny = dx / len * (width * 0.5)
+    let poly: Vec<[f32; 2]> = [
+        [x0 - nx, y0 - ny],
+        [x1 - nx, y1 - ny],
+        [x1 + nx, y1 + ny],
+        [x0 + nx, y0 + ny],
+    ]
+    add_raised_poly_z(mut b, poly, z0, z1, bevel)
+}
+
+pub fn add_rivet_y(mut b: MeshBuf, x: f32, y: f32, z: f32, r: f32, dir: f32) {
+    let base: Vec<u32> = []
+    let segs = 5u32
+    for s in 0u32..segs {
+        let a = s.to_f32() * TAU / segs.to_f32()
+        base.push(add_vert(mut b, x + r * a.cos(), y, z + r * a.sin()))
+    }
+    let tip = add_vert(mut b, x, y + dir * r * 0.72, z)
+    for s in 0u64..5u64 {
+        let s1 = (s + 1u64) % 5u64
+        if dir > 0.0 {
+            add_tri(mut b, tip, base[s], base[s1])
+        } else {
+            add_tri(mut b, tip, base[s1], base[s])
+        }
+    }
+}
+
+pub fn add_rivet_z(mut b: MeshBuf, x: f32, y: f32, z: f32, r: f32, h: f32) {
+    let base: Vec<u32> = []
+    let segs = 6u32
+    for s in 0u32..segs {
+        let a = s.to_f32() * TAU / segs.to_f32()
+        base.push(add_vert(mut b, x + r * a.cos(), y + r * a.sin(), z))
+    }
+    let tip = add_vert(mut b, x, y, z + h)
+    for s in 0u64..6u64 {
+        let s1 = (s + 1u64) % 6u64
+        add_tri(mut b, base[s], base[s1], tip)
+    }
+}
+
+pub fn transform_rot_z(mut b: MeshBuf, pivot_x: f32, pivot_y: f32, angle: f32, dx: f32, dy: f32) {
+    let ca = angle.cos()
+    let sa = angle.sin()
+    let n = b.xyz.len() / 3u64
+    for i in 0u64..n {
+        let x = b.xyz[i * 3u64] - pivot_x
+        let y = b.xyz[i * 3u64 + 1u64] - pivot_y
+        b.xyz[i * 3u64] = pivot_x + x * ca - y * sa + dx
+        b.xyz[i * 3u64 + 1u64] = pivot_y + x * sa + y * ca + dy
+    }
+}
+
+pub fn transform_rot_x(mut b: MeshBuf, pivot_y: f32, pivot_z: f32, angle: f32) {
+    let ca = angle.cos()
+    let sa = angle.sin()
+    let n = b.xyz.len() / 3u64
+    for i in 0u64..n {
+        let y = b.xyz[i * 3u64 + 1u64] - pivot_y
+        let z = b.xyz[i * 3u64 + 2u64] - pivot_z
+        b.xyz[i * 3u64 + 1u64] = pivot_y + y * ca - z * sa
+        b.xyz[i * 3u64 + 2u64] = pivot_z + y * sa + z * ca
+    }
+}
+
+pub fn emit_part(s: baku.Scene, name: str, b: MeshBuf, mat: baku.Mat, smooth_deg: f32) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.mesh(name, b.xyz, b.tris)?.mat(mat)?.recalc_normals(false)?
+    if smooth_deg <= 0.0 {
+        o.flat()?
+    } else {
+        o.smooth(smooth_deg)?
+    }
+}
+
+pub fn join_parts(parts: Vec<baku.Obj>) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let first = parts[0]
+    if parts.len() > 1u64 {
+        let rest: Vec<baku.Obj> = []
+        for i in 1u64..parts.len() {
+            rest.push(parts[i])
+        }
+        let _ = first.join(rest)?
+    }
+    let _ = first.uv_smart_project(66.0, 0.02)?
+    first
+}
