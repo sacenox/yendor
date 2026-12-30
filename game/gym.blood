@@ -74,6 +74,13 @@ pub const ANIM_STEP: u8 = 1
 pub const ANIM_BUMP: u8 = 2
 pub const ANIM_WAIT: u8 = 3
 
+pub const STEP_NORMAL: u8 = 0
+pub const STEP_RUN: u8 = 1
+pub const STEP_AUTOWALK: u8 = 2
+
+pub const MAX_PATH_LEN: u64 = 256
+pub const DOUBLE_CLICK_SEC: f32 = 0.38
+
 pub const BTN_COUNT: u64 = 5
 pub const BTN_PACK: i32 = 0
 pub const BTN_KNOWN: i32 = 1
@@ -206,6 +213,19 @@ pub struct State {
     pub hover_tile_y: i32,
     pub hover_btn: i32,
     pub hover_socket: i32,
+    pub last_click_tx: i32,
+    pub last_click_ty: i32,
+    pub last_click_time: f32,
+    pub path_active: u8,
+    pub path_pad0: u8,
+    pub path_pad1: u8,
+    pub path_pad2: u8,
+    pub path_goal_x: i32,
+    pub path_goal_y: i32,
+    pub path_len: u32,
+    pub path_step: u32,
+    pub path_x: [i16; 256],
+    pub path_y: [i16; 256],
     pub btn_press: [f32; 5],
     pub queue_head: u32,
     pub queue_len: u32,
@@ -372,6 +392,21 @@ pub fn State.push_log_turn(mut s: State, prefix: str, num: u32, suffix: str) {
     let at: u64 = 0
     at = push_str_buf(mut buf, at, prefix)
     at = push_u32_buf(mut buf, at, num)
+    at = push_str_buf(mut buf, at, suffix)
+    s.log_lines[0] = s.log_lines[1]
+    s.log_lines[1] = s.log_lines[2]
+    s.log_lines[2] = LogLine { len: at.to_u32(), buf: buf }
+}
+
+pub fn State.push_log_xy(mut s: State, prefix: str, x: i32, y: i32, suffix: str) {
+    let buf = [0u8; 60]
+    let at: u64 = 0
+    at = push_str_buf(mut buf, at, prefix)
+    at = push_str_buf(mut buf, at, "(")
+    at = push_u32_buf(mut buf, at, if x > 0 { x.to_u32() } else { 0 })
+    at = push_str_buf(mut buf, at, ",")
+    at = push_u32_buf(mut buf, at, if y > 0 { y.to_u32() } else { 0 })
+    at = push_str_buf(mut buf, at, ")")
     at = push_str_buf(mut buf, at, suffix)
     s.log_lines[0] = s.log_lines[1]
     s.log_lines[1] = s.log_lines[2]
@@ -673,7 +708,219 @@ priv fn State.corridor_exits(s: State, x: i32, y: i32) -> u32 {
     n
 }
 
-priv fn State.try_step(mut s: State, dx: i32, dy: i32, is_run: bool) -> bool {
+pub fn State.cancel_auto_walk(mut s: State) {
+    s.path_active = 0
+    s.path_len = 0
+    s.path_step = 0
+    s.path_goal_x = -1
+    s.path_goal_y = -1
+}
+
+pub fn State.can_bfs_step(s: State, cx: i32, cy: i32, nx: i32, ny: i32) -> bool {
+    if !in_bounds(nx, ny) { return false }
+    let ni = tile_idx(nx, ny)
+    if s.vis[ni] == VIS_UNEXPLORED { return false }
+    let nt = s.tiles[ni]
+    if !is_walkable_tile(nt) { return false }
+    if s.vis[ni] == VIS_VISIBLE && s.monster_at(nx, ny) >= 0 { return false }
+    let dx = nx - cx
+    let dy = ny - cy
+    if dx != 0 && dy != 0 {
+        let ct = s.tiles[tile_idx(cx, cy)]
+        if ct == TILE_DOOR || nt == TILE_DOOR { return false }
+        let ai = tile_idx(cx + dx, cy)
+        let bi = tile_idx(cx, cy + dy)
+        if s.vis[ai] == VIS_UNEXPLORED || s.vis[bi] == VIS_UNEXPLORED { return false }
+        if !is_walkable_tile(s.tiles[ai]) || !is_walkable_tile(s.tiles[bi]) { return false }
+    }
+    true
+}
+
+priv fn State.can_reach_adjacent_target(s: State, ax: i32, ay: i32, gx: i32, gy: i32) -> bool {
+    let dx = gx - ax
+    let dy = gy - ay
+    if dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx == 0 && dy == 0) { return false }
+    if dx != 0 && dy != 0 {
+        let at = s.tiles[tile_idx(ax, ay)]
+        let gt = s.tiles[tile_idx(gx, gy)]
+        if at == TILE_DOOR || gt == TILE_DOOR { return false }
+        let i1 = tile_idx(ax + dx, ay)
+        let i2 = tile_idx(ax, ay + dy)
+        if s.vis[i1] == VIS_UNEXPLORED || s.vis[i2] == VIS_UNEXPLORED { return false }
+        if !is_walkable_tile(s.tiles[i1]) || !is_walkable_tile(s.tiles[i2]) { return false }
+    }
+    true
+}
+
+pub fn State.start_auto_walk(mut s: State, gx: i32, gy: i32) -> bool {
+    s.cancel_auto_walk()
+    s.running = 0
+    s.queue_len = 0
+    if !in_bounds(gx, gy) {
+        s.push_log_xy("No explored path to ", gx, gy, ".")
+        s.emit_audio(AUDIO_BUMP, 0.55, 0.9, 0.0)
+        return false
+    }
+    if gx == s.px && gy == s.py {
+        s.push_log("Already standing on that tile.")
+        s.emit_audio(AUDIO_CLICK, 0.35, 1.0, 0.0)
+        return false
+    }
+    let gi = tile_idx(gx, gy)
+    if s.vis[gi] == VIS_UNEXPLORED {
+        s.push_log_xy("No explored path to ", gx, gy, ".")
+        s.emit_audio(AUDIO_BUMP, 0.55, 0.9, 0.0)
+        return false
+    }
+    let gt = s.tiles[gi]
+    if gt == TILE_WALL {
+        s.push_log("Blocked: solid stone wall.")
+        s.emit_audio(AUDIO_BUMP, 0.65, 0.95, 0.0)
+        return false
+    }
+    if !is_walkable_tile(gt) {
+        s.push_log_xy("No explored path to ", gx, gy, ".")
+        s.emit_audio(AUDIO_BUMP, 0.55, 0.9, 0.0)
+        return false
+    }
+    let stop_before_mon = s.vis[gi] == VIS_VISIBLE && s.monster_at(gx, gy) >= 0
+    if stop_before_mon && s.can_reach_adjacent_target(s.px, s.py, gx, gy) {
+        s.push_log("Already next to monster.")
+        s.emit_audio(AUDIO_BUMP, 0.5, 0.95, 0.0)
+        return false
+    }
+
+    let bfs_q = [0i16; 1760]
+    let parent = [-1i16; 1760]
+    let dist = [-1i16; 1760]
+    let start_i = tile_idx(s.px, s.py)
+    parent[start_i] = -2
+    dist[start_i] = 0
+    bfs_q[0] = start_i.to_i16()
+    let q_head: u64 = 0
+    let q_tail: u64 = 1
+
+    let dxs: [i32; 8] = [0, 0, -1, 1, -1, 1, -1, 1]
+    let dys: [i32; 8] = [-1, 1, 0, 0, -1, -1, 1, 1]
+
+    while q_head < q_tail {
+        let cur = bfs_q[q_head].to_i32()
+        q_head += 1
+        if !stop_before_mon && cur == gi.to_i32() { break }
+        let cx = cur % MAP_W
+        let cy = cur / MAP_W
+        let next_d = dist[cur.to_u64()] + 1
+        for k in 0u64..8u64 {
+            let nx = cx + dxs[k]
+            let ny = cy + dys[k]
+            if !s.can_bfs_step(cx, cy, nx, ny) { continue }
+            let ni = tile_idx(nx, ny)
+            if parent[ni] != -1 { continue }
+            parent[ni] = cur.to_i16()
+            dist[ni] = next_d
+            if q_tail < MAP_SIZE {
+                bfs_q[q_tail] = ni.to_i16()
+                q_tail += 1
+            }
+        }
+    }
+
+    let dest_i: i32 = -1
+    if stop_before_mon {
+        let best_d: i16 = 30000
+        for k in 0u64..8u64 {
+            let ax = gx + dxs[k]
+            let ay = gy + dys[k]
+            if !in_bounds(ax, ay) { continue }
+            let ai = tile_idx(ax, ay)
+            if dist[ai] >= 0 && dist[ai] < best_d && s.can_reach_adjacent_target(ax, ay, gx, gy) {
+                best_d = dist[ai]
+                dest_i = ai.to_i32()
+            }
+        }
+    } else if parent[gi] != -1 {
+        dest_i = gi.to_i32()
+    }
+
+    if dest_i < 0 {
+        s.push_log_xy("No explored path to ", gx, gy, ".")
+        s.emit_audio(AUDIO_BUMP, 0.55, 0.9, 0.0)
+        return false
+    }
+
+    let rev_x = [0i16; 256]
+    let rev_y = [0i16; 256]
+    let rlen: u64 = 0
+    let walk = dest_i
+    while walk != start_i.to_i32() && walk >= 0 && rlen < MAX_PATH_LEN {
+        rev_x[rlen] = (walk % MAP_W).to_i16()
+        rev_y[rlen] = (walk / MAP_W).to_i16()
+        rlen += 1
+        walk = parent[walk.to_u64()].to_i32()
+    }
+    if walk != start_i.to_i32() || rlen == 0 {
+        s.push_log_xy("No explored path to ", gx, gy, ".")
+        s.emit_audio(AUDIO_BUMP, 0.55, 0.9, 0.0)
+        return false
+    }
+
+    for i in 0u64..rlen {
+        let src = rlen - 1 - i
+        s.path_x[i] = rev_x[src]
+        s.path_y[i] = rev_y[src]
+    }
+    s.path_len = rlen.to_u32()
+    s.path_step = 0
+    s.path_goal_x = dest_i % MAP_W
+    s.path_goal_y = dest_i / MAP_W
+    s.path_active = 1
+    s.push_log_xy("Auto-walking to ", s.path_goal_x, s.path_goal_y, ".")
+    s.emit_audio(AUDIO_CLICK, 0.55, 1.15, 0.0)
+    true
+}
+
+priv fn State.step_auto_walk(mut s: State) {
+    if s.path_active == 0 { return }
+    if s.path_step >= s.path_len {
+        let gx = s.path_goal_x
+        let gy = s.path_goal_y
+        s.cancel_auto_walk()
+        s.push_log_xy("Arrived at ", gx, gy, ".")
+        return
+    }
+    let idx = s.path_step.to_u64()
+    let nx = s.path_x[idx].to_i32()
+    let ny = s.path_y[idx].to_i32()
+    if !s.can_bfs_step(s.px, s.py, nx, ny) {
+        let has_mon = in_bounds(nx, ny) && s.monster_at(nx, ny) >= 0
+        s.cancel_auto_walk()
+        if has_mon {
+            s.push_log("Auto-walk stopped: monster ahead!")
+        } else {
+            s.push_log("Auto-walk stopped: path blocked.")
+        }
+        s.emit_audio(AUDIO_BUMP, 0.6, 0.9, 0.0)
+        return
+    }
+    let dx = nx - s.px
+    let dy = ny - s.py
+    let ok = s.try_step(dx, dy, STEP_AUTOWALK)
+    if !ok {
+        s.cancel_auto_walk()
+        return
+    }
+    s.path_step += 1
+    if s.path_step >= s.path_len {
+        let gx = s.path_goal_x
+        let gy = s.path_goal_y
+        s.cancel_auto_walk()
+        s.push_log_xy("Arrived at ", gx, gy, ".")
+    }
+}
+
+priv fn State.try_step(mut s: State, dx: i32, dy: i32, mode: u8) -> bool {
+    let is_run = mode == STEP_RUN
+    let is_fast = mode != STEP_NORMAL
     let nx = s.px + dx
     let ny = s.py + dy
     if dx != 0 || dy != 0 {
@@ -736,7 +983,7 @@ priv fn State.try_step(mut s: State, dx: i32, dy: i32, is_run: bool) -> bool {
     s.anim_to_z = ny.to_f32()
     s.anim_kind = ANIM_STEP
     s.anim_t = 0.0
-    s.anim_dur = if is_run { 0.055 } else { step_dur_for_preset(s.speed_preset) }
+    s.anim_dur = if is_fast { 0.055 } else { step_dur_for_preset(s.speed_preset) }
     s.turn_count += 1
     s.update_fov()
 
@@ -853,9 +1100,15 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repea
     if down == 0 { return }
     let shift = (mods & 1) != 0
     if repeat != 0 && s.queue_len >= 2 { return }
+    let was_walking = s.path_active != 0
+    if was_walking {
+        s.cancel_auto_walk()
+    }
 
     if key_code == KEY_ESCAPE {
-        if s.running != 0 {
+        if was_walking {
+            s.push_log("Cancelled auto-walk.")
+        } else if s.running != 0 {
             s.running = 0
             s.push_log("Stopped running.")
         } else {
@@ -1030,11 +1283,19 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
     }
     s.update_hover()
     if kind == PTR_DOWN && button == 0 {
+        let was_walking = s.path_active != 0
+        if was_walking {
+            s.cancel_auto_walk()
+        }
         if s.hover_btn >= 0 {
+            s.last_click_tx = -1
+            s.last_click_ty = -1
             s.trigger_console_btn(s.hover_btn)
             return
         }
         if s.hover_socket >= 0 {
+            s.last_click_tx = -1
+            s.last_click_ty = -1
             s.emit_audio(AUDIO_CLICK, 0.5, 1.0, 0.0)
             if s.hover_socket == 0 {
                 s.push_log("Socket: +1 Mace (2d4 melee weapon).")
@@ -1054,8 +1315,32 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
             return
         }
         if s.hover_tile_x >= 0 && s.hover_tile_y >= 0 {
-            let ddx = s.hover_tile_x - s.px
-            let ddy = s.hover_tile_y - s.py
+            let tx = s.hover_tile_x
+            let ty = s.hover_tile_y
+            let click_dt = s.elapsed - s.last_click_time
+            let is_double = tx == s.last_click_tx && ty == s.last_click_ty && click_dt >= 0.0 && click_dt <= DOUBLE_CLICK_SEC
+            if is_double {
+                s.last_click_tx = -1
+                s.last_click_ty = -1
+                s.last_click_time = -10.0
+                if tx != s.px || ty != s.py {
+                    let _ = s.start_auto_walk(tx, ty)
+                } else {
+                    s.push_log("Already standing on that tile.")
+                    s.emit_audio(AUDIO_CLICK, 0.35, 1.0, 0.0)
+                }
+                return
+            }
+            s.last_click_tx = tx
+            s.last_click_ty = ty
+            s.last_click_time = s.elapsed
+            if was_walking {
+                s.push_log("Cancelled auto-walk.")
+                s.emit_audio(AUDIO_CLICK, 0.4, 0.9, 0.0)
+                return
+            }
+            let ddx = tx - s.px
+            let ddy = ty - s.py
             if ddx == 0 && ddy == 0 {
                 s.enqueue_action(ACT_WAIT, 0, 0)
             } else {
@@ -1066,7 +1351,13 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
             }
             return
         }
-        s.push_log("Clicked unexplored void.")
+        s.last_click_tx = -1
+        s.last_click_ty = -1
+        if was_walking {
+            s.push_log("Cancelled auto-walk.")
+        } else {
+            s.push_log("Clicked unexplored void.")
+        }
         s.emit_audio(AUDIO_CLICK, 0.2, 0.7, 0.0)
     }
 }
@@ -1110,6 +1401,21 @@ pub fn State.init(mut s: State) {
     s.hover_tile_y = -1
     s.hover_btn = -1
     s.hover_socket = -1
+    s.last_click_tx = -1
+    s.last_click_ty = -1
+    s.last_click_time = -10.0
+    s.path_active = 0
+    s.path_pad0 = 0
+    s.path_pad1 = 0
+    s.path_pad2 = 0
+    s.path_goal_x = -1
+    s.path_goal_y = -1
+    s.path_len = 0
+    s.path_step = 0
+    for i in 0u64..MAX_PATH_LEN {
+        s.path_x[i] = 0
+        s.path_y[i] = 0
+    }
     for i in 0u64..BTN_COUNT { s.btn_press[i] = 0.0 }
     s.queue_head = 0
     s.queue_len = 0
@@ -1213,15 +1519,17 @@ priv fn State.update_sim(mut s: State, dt: f32) {
             if kind == ACT_WAIT {
                 s.execute_wait()
             } else if kind == ACT_STEP {
-                s.try_step(dx.to_i32(), dy.to_i32(), false)
+                let _ = s.try_step(dx.to_i32(), dy.to_i32(), STEP_NORMAL)
             } else if kind == ACT_RUN {
                 s.running = 1
                 s.run_dx = dx
                 s.run_dy = dy
-                s.try_step(dx.to_i32(), dy.to_i32(), true)
+                let _ = s.try_step(dx.to_i32(), dy.to_i32(), STEP_RUN)
             }
+        } else if s.path_active != 0 {
+            s.step_auto_walk()
         } else if s.running != 0 {
-            s.try_step(s.run_dx.to_i32(), s.run_dy.to_i32(), true)
+            let _ = s.try_step(s.run_dx.to_i32(), s.run_dy.to_i32(), STEP_RUN)
         }
     }
 
@@ -1827,10 +2135,19 @@ pub fn State.step(
         w.emit_draw_instanced(mut cmd, mesh_id, icnt, 0, ioff)
     }
 
+    if s.path_active != 0 && s.path_goal_x >= 0 && s.path_goal_y >= 0 {
+        let g_pulse = 0.88 + sinf(s.elapsed * 8.0) * 0.14
+        let gm = mat4_trs(vec3(s.path_goal_x.to_f32(), 0.02, s.path_goal_y.to_f32()), 0.0, vec3(g_pulse, 1.0, g_pulse))
+        w.emit_draw_mesh(mut cmd, mut data, MESH_RETICLE, FLAG_ALPHA_BLEND | FLAG_DOUBLE_SIDED, gm, 1.0, 0.78, 0.24, 0.96, 0.55, 0.34, 0.06, MAT_EMISSIVE)
+    }
+
     if s.hover_tile_x >= 0 && s.hover_tile_y >= 0 {
-        let pulse = 0.85 + sinf(s.elapsed * 6.0) * 0.15
-        let rm = mat4_trs(vec3(s.hover_tile_x.to_f32(), 0.01, s.hover_tile_y.to_f32()), 0.0, vec3(pulse, 1.0, pulse))
-        w.emit_draw_mesh(mut cmd, mut data, MESH_RETICLE, FLAG_ALPHA_BLEND | FLAG_DOUBLE_SIDED, rm, 1.0, 0.82, 0.36, 0.92, 0.45, 0.30, 0.06, MAT_EMISSIVE)
+        let same_as_goal = s.path_active != 0 && s.hover_tile_x == s.path_goal_x && s.hover_tile_y == s.path_goal_y
+        if !same_as_goal {
+            let pulse = 0.85 + sinf(s.elapsed * 6.0) * 0.15
+            let rm = mat4_trs(vec3(s.hover_tile_x.to_f32(), 0.01, s.hover_tile_y.to_f32()), 0.0, vec3(pulse, 1.0, pulse))
+            w.emit_draw_mesh(mut cmd, mut data, MESH_RETICLE, FLAG_ALPHA_BLEND | FLAG_DOUBLE_SIDED, rm, 1.0, 0.82, 0.36, 0.92, 0.45, 0.30, 0.06, MAT_EMISSIVE)
+        }
     }
 
     s.emit_hud(mut w, mut cmd, mut data)
