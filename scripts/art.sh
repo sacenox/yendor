@@ -6,8 +6,8 @@ asset=""
 brief=""
 brief_file=""
 contract=""
-model=""
-effort=""
+model="claude-opus-5-5-high"
+effort="high"
 timeout=""
 keep_stage=0
 

@@ -32,6 +32,7 @@ Invoke the dedicated headless `agy` art agent for every asset group:
 ```
 
 - Runs inside `/tmp/yendor-art-<asset>.XXXXXX` with read-only `docs/concepts/`, `scripts/baku.sh`, `tools/`, and sibling `art/*/`, and writable `art/<asset>/`, `web/models/<asset>*.glb`, and `build/`.
+- Defaults to `--model claude-opus-5-5-high --effort high` (both overridable via CLI flags).
 - Verifies clean `git status` boundaries before syncing back to the repo.
 - Every `art/<asset>/build.sh` must produce baked cavity AO / ink-crevice PBR maps (≥ 512×512 or crisp baked shading—never 64×64 box-UV noise), run programmatic bounds/triangle checks, render both Cycles high-detail and exported game-GLB preview PNGs into `build/`, and visually verify them via `read_file`.
 
