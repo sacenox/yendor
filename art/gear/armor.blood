@@ -1,0 +1,176 @@
+use baku;
+
+fn torso_sec() -> Vec<f32> {
+    [
+        0.0, -1.12,
+        0.35, -1.00,
+        0.70, -0.82,
+        0.92, -0.50,
+        1.00, -0.10,
+        0.96, 0.35,
+        0.75, 0.75,
+        0.38, 0.95,
+        0.0, 1.00,
+        -0.38, 0.95,
+        -0.75, 0.75,
+        -0.96, 0.35,
+        -1.00, -0.10,
+        -0.92, -0.50,
+        -0.70, -0.82,
+        -0.35, -1.00,
+    ]
+}
+
+fn pauldron(s: baku.Scene, name: str, side: f32, z0: f32, iron: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let dome = s.lathe("${name}Dome", [
+        0.0, 0.060,
+        0.040, 0.054,
+        0.068, 0.034,
+        0.084, 0.012,
+        0.087, -0.002,
+        0.0, -0.002,
+    ], 8, false)?.flat()?.recalc_normals(false)?.mat(iron)?
+    let lame1 = s.lathe("${name}Lame1", [
+        0.078, -0.004,
+        0.097, -0.002,
+        0.100, -0.026,
+        0.082, -0.028,
+    ], 8, true)?.flat()?.recalc_normals(false)?.mat(iron)?
+    let lame2 = s.lathe("${name}Lame2", [
+        0.086, -0.030,
+        0.108, -0.028,
+        0.111, -0.052,
+        0.090, -0.054,
+    ], 8, true)?.flat()?.recalc_normals(false)?.mat(iron)?
+    let _ = dome.join([lame1, lame2])?
+    let _ = dome.rot(0.0, side * 1.12, 0.0)?.at(side * 0.150, 0.004, z0 + 0.322)?
+    dome
+}
+
+pub fn build_armor(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "ArmorBasaltMat")?
+    let iron = make_mat(s, MatSpec {
+        name: "ArmorIronMat",
+        base_col: col_iron_dark(),
+        var_col: col_iron_light(),
+        edge_col: baku.srgb(0.66, 0.60, 0.55),
+        ink_col: col_ink_deep(),
+        metallic: 0.82,
+        rough_min: 0.38,
+        rough_max: 0.52,
+        ao_dist: 0.05,
+        edge_radius: 0.007,
+        edge_strength: 0.62,
+        noise_scale: 16.0,
+        bump_strength: 0.10,
+        bump_dist: 0.003,
+    })?
+    let steel = steel_mat(s, "ArmorSteelMat")?
+
+    let z0 = 0.110f32
+    let body = loft(s, "Cuirass", torso_sec(), [
+        z0 + 0.000, 0.128, 0.088, 0.0, 0.0,
+        z0 + 0.034, 0.134, 0.093, 0.0, 0.0,
+        z0 + 0.039, 0.122, 0.084, 0.0, 0.0,
+        z0 + 0.074, 0.128, 0.089, 0.0, 0.0,
+        z0 + 0.079, 0.117, 0.082, 0.0, 0.0,
+        z0 + 0.200, 0.152, 0.104, 0.0, 0.0,
+        z0 + 0.270, 0.172, 0.116, 0.0, 0.0,
+        z0 + 0.322, 0.172, 0.114, 0.0, 0.0,
+        z0 + 0.352, 0.152, 0.100, 0.0, 0.0,
+        z0 + 0.374, 0.112, 0.076, 0.0, 0.0,
+        z0 + 0.384, 0.060, 0.045, 0.0, 0.0,
+    ])?.mat(iron.mat)?
+
+    let gorget = s.lathe("Gorget", [
+        0.050, 0.0,
+        0.074, 0.0,
+        0.080, 0.018,
+        0.064, 0.032,
+        0.050, 0.028,
+    ], 8, true)?
+        .scale(1.0, 0.78, 1.0)?
+        .at(0.0, 0.004, z0 + 0.360)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(steel.mat)?
+
+    let pr = pauldron(s, "PauldronR", 1.0, z0, iron.mat)?
+    let pl = pauldron(s, "PauldronL", -1.0, z0, iron.mat)?
+
+    let chev_r = s.box("ChevronR", 0.150, 0.020, 0.018)?
+        .rot(0.0, -0.30, 0.34)?
+        .at(0.066, -0.118, z0 + 0.268)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(iron.mat)?
+    let chev_l = s.box("ChevronL", 0.150, 0.020, 0.018)?
+        .rot(0.0, 0.30, -0.34)?
+        .at(-0.066, -0.118, z0 + 0.268)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(iron.mat)?
+    let keel = s.box("Keel", 0.018, 0.016, 0.13)?
+        .at(0.0, -0.121, z0 + 0.180)?
+        .rot(-0.20, 0.0, 0.0)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(iron.mat)?
+
+    let tas_r = s.box("TassetR", 0.072, 0.014, 0.064)?
+        .rot(0.12, 0.0, 0.30)?
+        .at(0.058, -0.084, z0 - 0.018)?
+        .bevel(0.004, 1)?
+        .flat()?
+        .mat(iron.mat)?
+    let tas_l = s.box("TassetL", 0.072, 0.014, 0.064)?
+        .rot(0.12, 0.0, -0.30)?
+        .at(-0.058, -0.084, z0 - 0.018)?
+        .bevel(0.004, 1)?
+        .flat()?
+        .mat(iron.mat)?
+
+    let parts: Vec<baku.Obj> = [gorget, pr, pl, chev_r, chev_l, keel, tas_r, tas_l]
+    let sec = torso_sec()
+    let rz: [f32] = [z0 + 0.0565, z0 + 0.0170]
+    let rs: [f32] = [0.125, 0.0865, 0.131, 0.0905]
+    let ri: [u64] = [0u64, 1u64, 2u64, 15u64, 14u64]
+    for k in 0u64..2u64 {
+        for q in 0u64..5u64 {
+            let p = ri[q]
+            let px = sec[p * 2u64] * rs[k * 2u64]
+            let py = sec[p * 2u64 + 1u64] * rs[k * 2u64 + 1u64]
+            let th = std.f32.atan2(px, -py)
+            let rv = s.lathe("Rivet_${k}_${q}", [
+                0.0, -0.002,
+                0.0085, -0.002,
+                0.0065, 0.004,
+                0.0, 0.0065,
+            ], 5, false)?
+                .rot(1.5707963, 0.0, th)?
+                .at(px, py, rz[k])?
+                .flat()?
+                .mat(steel.mat)?
+            parts.push(rv)
+        }
+    }
+
+    let _ = body.join(parts)?
+
+    let disc = base_disc(s, "ArmorDisc", 0.19, basalt.mat)?
+    let stand = s.lathe("ArmorStand", [
+        0.0, 0.040,
+        0.082, 0.040,
+        0.076, 0.056,
+        0.056, 0.068,
+        0.062, z0 + 0.004,
+        0.0, z0 + 0.004,
+    ], 8, false)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(basalt.mat)?
+
+    let _ = disc.join([stand, body])?
+    finish_and_bake(s, disc, [basalt, iron, steel], "armor", 0.0)?
+}

@@ -1,0 +1,118 @@
+use baku;
+
+fn band(s: baku.Scene, name: str, z: f32, r: f32, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    s.lathe(name, [
+        r - 0.006, -0.007,
+        r + 0.002, -0.006,
+        r + 0.003, 0.006,
+        r - 0.006, 0.007,
+    ], 8, true)?
+        .at(0.0, 0.0, z)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(mat)?
+}
+
+pub fn build_wand(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "WandBasaltMat")?
+    let bone = bone_mat(s, "WandBoneMat")?
+    let iron = iron_mat(s, "WandIronMat")?
+    let shard_m = crystal_mat(s, "WandShardMat", 1.8)?
+
+    let butt = s.lathe("WandButt", [
+        0.0, 0.0,
+        0.015, 0.010,
+        0.018, 0.032,
+        0.0, 0.032,
+    ], 6, false)?.flat()?.recalc_normals(false)?.mat(iron.mat)?
+
+    let shaft = s.lathe("WandShaft", [
+        0.0, 0.028,
+        0.0125, 0.028,
+        0.0145, 0.060,
+        0.0190, 0.086,
+        0.0140, 0.112,
+        0.0125, 0.150,
+        0.0170, 0.176,
+        0.0125, 0.202,
+        0.0115, 0.250,
+        0.0160, 0.276,
+        0.0115, 0.302,
+        0.0115, 0.340,
+        0.0150, 0.368,
+        0.0, 0.368,
+    ], 6, false)?.flat()?.recalc_normals(false)?.mat(bone.mat)?
+
+    let b1 = band(s, "WandBand1", 0.034, 0.015, iron.mat)?
+    let b2 = band(s, "WandBand2", 0.176, 0.0175, iron.mat)?
+    let b3 = band(s, "WandBand3", 0.276, 0.0165, iron.mat)?
+
+    let cup = s.lathe("WandCup", [
+        0.0, 0.358,
+        0.016, 0.358,
+        0.027, 0.384,
+        0.023, 0.402,
+        0.0, 0.402,
+    ], 8, false)?.flat()?.recalc_normals(false)?.mat(iron.mat)?
+
+    let parts: Vec<baku.Obj> = [shaft, b1, b2, b3, cup]
+    for k in 0u32..3u32 {
+        let a = 0.5236f32 + 2.0943951f32 * k.to_f32()
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let path: [f32] = [
+            0.018 * ca, 0.018 * sa, 0.386,
+            0.032 * ca, 0.032 * sa, 0.412,
+            0.030 * ca, 0.030 * sa, 0.440,
+            0.016 * ca, 0.016 * sa, 0.468,
+        ]
+        let claw = s.sweep("WandClaw_${k}", [-0.0042, -0.0042, 0.0042, -0.0042, 0.0042, 0.0042, -0.0042, 0.0042], path)?
+            .flat()?
+            .recalc_normals(false)?
+            .mat(iron.mat)?
+        parts.push(claw)
+    }
+
+    let shard = s.lathe("WandShard", [
+        0.0, 0.390,
+        0.021, 0.414,
+        0.025, 0.446,
+        0.011, 0.500,
+        0.0, 0.530,
+    ], 6, false)?
+        .rot(0.0, 0.0, 0.30)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(shard_m.mat)?
+    let side = s.lathe("WandShardSide", [
+        0.0, 0.0,
+        0.0085, 0.012,
+        0.0, 0.050,
+    ], 5, false)?
+        .rot(0.55, 0.0, 0.0)?
+        .at(0.0, 0.010, 0.418)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(shard_m.mat)?
+    parts.push(shard)
+    parts.push(side)
+
+    let _ = butt.join(parts)?
+    let _ = butt.scale(1.4, 1.4, 1.0)?.rot(0.0, 0.46, 0.0)?.at(-0.092, 0.0, 0.046)?
+
+    let disc = base_disc(s, "WandDisc", 0.175, basalt.mat)?
+    let boss = s.lathe("WandBoss", [
+        0.0, 0.040,
+        0.052, 0.040,
+        0.052, 0.066,
+        0.036, 0.084,
+        0.0, 0.084,
+    ], 6, false)?
+        .at(-0.086, 0.0, 0.0)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(basalt.mat)?
+
+    let _ = disc.join([boss, butt])?
+    finish_and_bake(s, disc, [basalt, bone, iron, shard_m], "wand", 1.8)?
+}

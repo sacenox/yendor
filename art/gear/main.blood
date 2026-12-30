@@ -1,0 +1,57 @@
+use baku;
+
+fn build_piece(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    if piece == "amulet" {
+        build_amulet(s)?
+    } else if piece == "weapon" {
+        build_weapon(s)?
+    } else if piece == "armor" {
+        build_armor(s)?
+    } else if piece == "wand" {
+        build_wand(s)?
+    } else if piece == "food" {
+        build_food(s)?
+    } else {
+        let _ = s.object("UNKNOWN_PIECE_${piece}")?
+    }
+}
+
+fn emit_scale(piece: str) -> f32 {
+    if piece == "amulet" { 1.7f32 }
+    else if piece == "weapon" { 1.5f32 }
+    else if piece == "wand" { 1.8f32 }
+    else if piece == "food" { 0.7f32 }
+    else { 0.0f32 }
+}
+
+fn coat(piece: str) -> f32 {
+    if piece == "amulet" { 0.35f32 }
+    else if piece == "food" { 0.8f32 }
+    else { 0.0f32 }
+}
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "amulet")
+    if task == "bake" || task == "model" {
+        build_piece(s, piece)?
+    } else if task == "look" {
+        build_piece(s, piece)?
+        render_look(s, piece)?
+    } else if task == "glblook" {
+        let _ = s.import_glb("web/models/gear-${piece}.glb")?
+        render_look(s, "glb_${piece}")?
+    } else if task == "export" {
+        pack_and_export(s, piece, emit_scale(piece), coat(piece))?
+    } else if task == "qa" {
+        check_gear_glb(s, piece)?
+    } else if task == "hero" {
+        render_cycles_hero(s)?
+    } else if task == "game" {
+        render_game_glb(s)?
+    } else if task == "warm" {
+        let _ = piece.len()
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}

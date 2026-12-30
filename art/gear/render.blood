@@ -1,0 +1,137 @@
+use baku;
+
+fn blood_channel_mat(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("GearBloodChannel")?
+    let bsdf = g.bsdf()
+        .vec("Base Color", col_crimson_deep())?
+        .float("Roughness", 0.15)?
+        .vec("Emission Color", col_crimson_mid())?
+        .float("Emission Strength", 1.1)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+    g.mat
+}
+
+fn floor_row(s: baku.Scene, xs: [f32], ny: u64, pitch: f32, mat: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    for ix in 0u64..xs.len() {
+        for iy in 0u64..ny {
+            let ty = (iy.to_f32() - 0.5f32 * (ny.to_f32() - 1.0f32)) * pitch
+            let _ = s.box("Tile_${ix}_${iy}", pitch - 0.06, pitch - 0.06, 0.14)?
+                .at(xs[ix], ty, -0.07)?
+                .bevel(0.022, 2)?
+                .flat()?
+                .mat(mat)?
+        }
+    }
+    let w = xs.len().to_f32() * pitch + 0.1f32
+    let d = ny.to_f32() * pitch + 0.1f32
+    let _ = s.box("SubSlab", w, d, 0.45)?
+        .at(0.0, 0.0, -0.36)?
+        .bevel(0.04, 1)?
+        .flat()?
+        .mat(mat)?
+}
+
+fn lights(s: baku.Scene, k: f32) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.003, 0.004, 0.007)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.2, gamma: 1.0 })?
+    let _ = s.light(baku.area(95.0 * k, 1.6).at(-2.0, -2.4, 2.8).look_at(0.0, 0.0, 0.22).color(0.92, 0.94, 1.00))?.hide_from_camera()?
+    let _ = s.light(baku.area(120.0 * k, 1.5).at(2.4, 2.0, 1.9).look_at(0.0, 0.0, 0.20).color(1.00, 0.16, 0.18))?.hide_from_camera()?
+    let _ = s.light(baku.area(18.0 * k, 2.4).at(0.6, -2.6, 0.8).look_at(0.0, 0.0, 0.22).color(0.42, 0.52, 0.68))?.hide_from_camera()?
+    let _ = s.light(baku.area(48.0 * k, 1.8).at(-0.2, 0.4, 3.0).look_at(0.0, 0.0, 0.18).color(0.88, 0.90, 0.96))?.hide_from_camera()?
+}
+
+fn pieces() -> Vec<str> {
+    let out: Vec<str> = ["amulet", "weapon", "armor", "wand", "food"]
+    out
+}
+
+pub fn render_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "HeroFloorBasalt")?
+    let xs: [f32] = [-1.36, -0.68, 0.0, 0.68, 1.36]
+    floor_row(s, xs, 1u64, 0.68, basalt.mat)?
+    let ps = pieces()
+    for i in 0u64..5u64 {
+        let before = s.scene_objects()?.len()
+        let _ = s.import_blend("build/gear-${ps[i]}.blend")?
+        let after = s.scene_objects()?
+        for j in before..after.len() {
+            let o = after[j]
+            if o.kind()? == .Mesh {
+                let _ = o.move_by(xs[i], 0.0, 0.0)?
+            }
+        }
+    }
+    lights(s, 1.0)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GearHero",
+        camera: baku.camera(35.0).at(0.0, -3.30, 1.50).look_at(0.0, 0.0, 0.20),
+    })?
+    let film = baku.Film {
+        width: 1600,
+        height: 720,
+        samples: 64,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.render(film, "build/gear-cycles-hero.png", 0u32)?
+}
+
+pub fn render_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "GameFloorBasalt")?
+    let blood = blood_channel_mat(s)?
+    let xs: [f32] = [-2.0, -1.0, 0.0, 1.0, 2.0]
+    floor_row(s, xs, 3u64, 1.0, basalt.mat)?
+    let _ = s.box("ChanX1", 5.0, 0.03, 0.012)?.at(0.0, -0.5, -0.004)?.mat(blood)?
+    let _ = s.box("ChanX2", 5.0, 0.03, 0.012)?.at(0.0, 0.5, -0.004)?.mat(blood)?
+    let ps = pieces()
+    for i in 0u64..5u64 {
+        let before = s.scene_objects()?.len()
+        let _ = s.import_glb("web/models/gear-${ps[i]}.glb")?
+        let after = s.scene_objects()?
+        for j in before..after.len() {
+            let o = after[j]
+            if o.kind()? == .Mesh {
+                let _ = o.move_by(xs[i], 0.0, 0.0)?
+            }
+        }
+    }
+    lights(s, 1.35)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GlbClose",
+        camera: baku.camera(32.0).at(0.0, -4.4, 2.3).look_at(0.0, 0.0, 0.20),
+    })?
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "GlbGameplay",
+        camera: baku.camera(40.0).at(0.0, -5.6, 3.6).look_at(0.0, 0.0, 0.05),
+    })?
+    let film = baku.Film {
+        width: 1600,
+        height: 600,
+        samples: 40,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/gear-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32],
+        columns: 1,
+    })?
+}
+
+pub fn render_look(s: baku.Scene, piece: str) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "LookFloorBasalt")?
+    let _ = s.box("LookTile", 0.94, 0.94, 0.14)?.at(0.0, 0.0, -0.07)?.bevel(0.022, 2)?.flat()?.mat(basalt.mat)?
+    lights(s, 0.5)?
+    let _ = s.shot(baku.Shot { frame: 0u32, name: "LookFront", camera: baku.camera(50.0).at(0.0, -1.9, 0.45).look_at(0.0, 0.0, 0.26) })?
+    let _ = s.shot(baku.Shot { frame: 1u32, name: "LookIso", camera: baku.camera(50.0).at(1.1, -1.5, 1.2).look_at(0.0, 0.0, 0.22) })?
+    let _ = s.shot(baku.Shot { frame: 2u32, name: "LookSide", camera: baku.camera(50.0).at(1.9, 0.0, 0.45).look_at(0.0, 0.0, 0.26) })?
+    let _ = s.shot(baku.Shot { frame: 3u32, name: "LookGame", camera: baku.camera(50.0).at(0.0, -1.6, 1.05).look_at(0.0, 0.0, 0.18) })?
+    let film = baku.Film { width: 1200, height: 1200, samples: 16, engine: "CYCLES", device: "AUTO", shutter: 0.0, denoise: true }
+    let _ = s.contact_sheet(film, "build/look_${piece}.png", baku.ContactSheet { frames: [0u32, 1u32, 2u32, 3u32], columns: 2 })?
+}

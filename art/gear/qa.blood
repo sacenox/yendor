@@ -1,0 +1,69 @@
+use baku;
+
+fn target_height(piece: str) -> f32 {
+    if piece == "amulet" { 0.58f32 }
+    else if piece == "weapon" { 0.48f32 }
+    else if piece == "armor" { 0.52f32 }
+    else if piece == "wand" { 0.52f32 }
+    else { 0.34f32 }
+}
+
+pub fn check_gear_glb(s: baku.Scene, piece: str) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.import_glb("web/models/gear-${piece}.glb")?
+    let objs = s.scene_objects()?
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+    let tris = 0u64
+    let verts = 0u64
+    let meshes = 0u64
+    let slots = 0u64
+    for o in objs {
+        if o.kind()? == .Mesh {
+            meshes = meshes + 1u64
+            let b = o.bounds()?
+            if b.min[0] < min_x { min_x = b.min[0] }
+            if b.max[0] > max_x { max_x = b.max[0] }
+            if b.min[1] < min_y { min_y = b.min[1] }
+            if b.max[1] > max_y { max_y = b.max[1] }
+            if b.min[2] < min_z { min_z = b.min[2] }
+            if b.max[2] > max_z { max_z = b.max[2] }
+            let mc = o.mesh_counts()?
+            tris = tris + mc.tris
+            verts = verts + mc.verts
+            slots = slots + o.material_slots()?.len()
+        }
+    }
+    let sx = max_x - min_x
+    let sy = max_y - min_y
+    let sz = max_z - min_z
+    let cx = 0.5f32 * (min_x + max_x)
+    let cy = 0.5f32 * (min_y + max_y)
+    let mats = s.materials()?
+    let th = target_height(piece)
+    let fails: Vec<str> = []
+    if meshes != 1u64 || mats.len() == 0u64 || slots == 0u64 {
+        fails.push("mesh_or_material")
+    }
+    if tris == 0u64 || tris > 3000u64 {
+        fails.push("tris_${tris}")
+    }
+    if std.f32.abs(min_z) > 0.002f32 {
+        fails.push("base_${min_z}")
+    }
+    if std.f32.abs(cx) > 0.005f32 || std.f32.abs(cy) > 0.005f32 {
+        fails.push("center")
+    }
+    if std.f32.abs(sz - th) > 0.025f32 {
+        fails.push("height_${sz}_vs_${th}")
+    }
+    if sx > 0.56f32 || sy > 0.56f32 || sx < 0.25f32 || sy < 0.25f32 {
+        fails.push("footprint")
+    }
+    let status = if fails.len() == 0u64 { "PASS" } else { "FAIL(${std.text.join(fails, ",")})" }
+    let report = "gear-${piece}: status=${status} tris=${tris} verts=${verts} meshes=${meshes} mats=${mats.len()} width_x=${sx} depth_z=${sy} height_y=${sz} base_y=${min_z} center=(${cx},${cy})\n"
+    let _ = try { std.sys.write_text("build/qa_gear-${piece}.txt", report)? } catch { _ => () }
+}

@@ -1,0 +1,121 @@
+use baku;
+
+pub fn build_weapon(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "WeaponBasaltMat")?
+    let steel = steel_mat(s, "WeaponSteelMat")?
+    let iron = iron_mat(s, "WeaponIronMat")?
+    let gem_m = crystal_mat(s, "WeaponGemMat", 1.5)?
+
+    let pommel = s.lathe("SwordPommel", [
+        0.0, 0.0,
+        0.018, 0.004,
+        0.027, 0.018,
+        0.021, 0.032,
+        0.012, 0.040,
+        0.0, 0.042,
+    ], 8, false)?.flat()?.recalc_normals(false)?.mat(iron.mat)?
+
+    let grip_pts: Vec<f32> = [0.0, 0.038, 0.012, 0.038]
+    for k in 0u32..8u32 {
+        let z0 = 0.042f32 + 0.0115f32 * k.to_f32()
+        grip_pts.push(0.0165)
+        grip_pts.push(z0 + 0.002)
+        grip_pts.push(0.0165)
+        grip_pts.push(z0 + 0.008)
+        grip_pts.push(0.0128)
+        grip_pts.push(z0 + 0.0115)
+    }
+    grip_pts.push(0.0)
+    grip_pts.push(0.137)
+    let grip = s.lathe("SwordGrip", grip_pts, 8, false)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(iron.mat)?
+
+    let guard = loft(s, "SwordGuard", circle_sec(8u32, 0.3927), [
+        -0.122, 0.004, 0.006, 0.0, 0.0,
+        -0.110, 0.015, 0.014, 0.0, 0.0,
+        -0.094, 0.011, 0.011, 0.0, 0.0,
+        -0.034, 0.012, 0.012, 0.0, 0.0,
+        -0.020, 0.019, 0.017, 0.0, 0.0,
+        0.020, 0.019, 0.017, 0.0, 0.0,
+        0.034, 0.012, 0.012, 0.0, 0.0,
+        0.094, 0.011, 0.011, 0.0, 0.0,
+        0.110, 0.015, 0.014, 0.0, 0.0,
+        0.122, 0.004, 0.006, 0.0, 0.0,
+    ])?
+        .rot(0.0, 1.5707963, 0.0)?
+        .at(0.0, 0.0, 0.147)?
+        .mat(iron.mat)?
+
+    let block = s.box("SwordGuardBlock", 0.036, 0.030, 0.044)?
+        .at(0.0, 0.0, 0.150)?
+        .bevel(0.005, 1)?
+        .flat()?
+        .mat(iron.mat)?
+
+    let gem = s.lathe("SwordGem", [
+        0.0, 0.0,
+        0.010, 0.004,
+        0.0, 0.012,
+    ], 6, false)?
+        .rot(1.5707963, 0.0, 0.0)?
+        .at(0.0, -0.013, 0.150)?
+        .flat()?
+        .mat(gem_m.mat)?
+    let gem_b = s.lathe("SwordGemB", [
+        0.0, 0.0,
+        0.010, 0.004,
+        0.0, 0.012,
+    ], 6, false)?
+        .rot(-1.5707963, 0.0, 0.0)?
+        .at(0.0, 0.013, 0.150)?
+        .flat()?
+        .mat(gem_m.mat)?
+
+    let blade = loft(s, "SwordBlade", [
+        -1.0, 0.0,
+        -0.42, 1.0,
+        0.42, 1.0,
+        1.0, 0.0,
+        0.42, -1.0,
+        -0.42, -1.0,
+    ], [
+        0.160, 0.036, 0.0084, 0.0, 0.0,
+        0.172, 0.043, 0.0110, 0.0, 0.0,
+        0.200, 0.042, 0.0110, 0.0, 0.0,
+        0.450, 0.035, 0.0098, 0.0, 0.0,
+        0.545, 0.024, 0.0080, 0.0, 0.0,
+        0.610, 0.001, 0.0020, 0.0, 0.0,
+    ])?.mat(steel.mat)?
+
+    let fuller_f = s.box("SwordFullerF", 0.013, 0.004, 0.27)?
+        .at(0.0, -0.0101, 0.325)?
+        .bevel(0.0015, 1)?
+        .flat()?
+        .mat(iron.mat)?
+    let fuller_b = s.box("SwordFullerB", 0.013, 0.004, 0.27)?
+        .at(0.0, 0.0101, 0.325)?
+        .bevel(0.0015, 1)?
+        .flat()?
+        .mat(iron.mat)?
+
+    let _ = pommel.join([grip, guard, block, gem, gem_b, blade, fuller_f, fuller_b])?
+    let tilt = 0.77f32
+    let _ = pommel.rot(0.0, tilt, 0.0)?.at(-0.165, 0.0, 0.041)?
+
+    let disc = base_disc(s, "WeaponDisc", 0.20, basalt.mat)?
+    let gx = -0.165f32 + 0.122f32 * std.f32.cos(tilt) + 0.147f32 * std.f32.sin(tilt)
+    let gz = 0.041f32 - 0.122f32 * std.f32.sin(tilt) + 0.147f32 * std.f32.cos(tilt)
+    let rest_h = gz - 0.040f32 - 0.004f32
+    let rest = s.box("WeaponRest", 0.095, 0.125, rest_h)?
+        .at(gx - 0.008, 0.0, 0.040 + 0.5 * rest_h)?
+        .rot(0.0, 0.0, 0.10)?
+        .bevel(0.008, 1)?
+        .flat()?
+        .mat(basalt.mat)?
+
+    let _ = disc.join([rest, pommel])?
+    finish_and_bake(s, disc, [basalt, steel, iron, gem_m], "weapon", 1.5)?
+}

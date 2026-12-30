@@ -1,0 +1,152 @@
+use baku;
+
+fn star_sec() -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u32..16u32 {
+        let a = 1.5707963f32 + 0.39269908f32 * i.to_f32()
+        let r = if i % 4u32 == 0u32 { 1.0f32 } else if i % 2u32 == 0u32 { 0.84f32 } else { 0.58f32 }
+        out.push(r * std.f32.cos(a))
+        out.push(r * std.f32.sin(a))
+    }
+    out
+}
+
+fn heart_sec() -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0u32..22u32 {
+        let t = 6.2831853f32 * i.to_f32() / 22.0f32
+        let st = std.f32.sin(t)
+        let x = 16.0f32 * st * st * st
+        let y = 13.0f32 * std.f32.cos(t) - 5.0f32 * std.f32.cos(2.0f32 * t) - 2.0f32 * std.f32.cos(3.0f32 * t) - std.f32.cos(4.0f32 * t)
+        out.push(x / 16.0f32)
+        out.push((y + 2.5f32) / 16.0f32)
+    }
+    out
+}
+
+pub fn build_amulet(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = basalt_mat(s, "AmuletBasaltMat")?
+    let gold = gold_mat(s, "AmuletGoldMat")?
+    let obsidian = obsidian_mat(s, "AmuletObsidianMat")?
+    let heart_m = crystal_mat(s, "AmuletHeartMat", 1.7)?
+    let stud_m = crystal_mat(s, "AmuletStudMat", 0.9)?
+
+    let star = loft(s, "AmuletStar", star_sec(), [
+        -0.013, 0.172, 0.172, 0.0, 0.0,
+        -0.004, 0.186, 0.186, 0.0, 0.0,
+        0.007, 0.186, 0.186, 0.0, 0.0,
+        0.022, 0.134, 0.134, 0.0, 0.0,
+    ])?.mat(gold.mat)?
+
+    let ring = s.lathe("AmuletRing", [
+        0.092, -0.010,
+        0.114, -0.010,
+        0.120, 0.008,
+        0.113, 0.030,
+        0.099, 0.032,
+        0.090, 0.016,
+    ], 16, true)?.flat()?.recalc_normals(false)?.mat(obsidian.mat)?
+
+    let bezel = s.lathe("AmuletBezel", [
+        0.074, -0.004,
+        0.093, -0.004,
+        0.095, 0.034,
+        0.085, 0.042,
+        0.076, 0.034,
+    ], 16, true)?.flat()?.recalc_normals(false)?.mat(gold.mat)?
+
+    let backing = s.lathe("AmuletBacking", [
+        0.0, -0.008,
+        0.080, -0.008,
+        0.080, 0.014,
+        0.0, 0.014,
+    ], 16, false)?.flat()?.recalc_normals(false)?.mat(obsidian.mat)?
+
+    let heart = loft(s, "AmuletHeart", heart_sec(), [
+        0.006, 0.050, 0.050, 0.0, -0.004,
+        0.026, 0.060, 0.060, 0.0, -0.004,
+        0.050, 0.040, 0.040, 0.0, -0.003,
+        0.064, 0.014, 0.014, 0.0, -0.001,
+    ])?.mat(heart_m.mat)?
+
+    let parts: Vec<baku.Obj> = [ring, bezel, backing, heart]
+    let sa: [f32] = [0.7854, 2.3562, 3.9270, 5.4978]
+    for i in 0u64..4u64 {
+        let a = sa[i]
+        let stud = s.lathe("AmuletStud_${i}", [
+            0.0, -0.004,
+            0.013, 0.010,
+            0.0, 0.026,
+        ], 4, false)?
+            .at(0.1045 * std.f32.cos(a), 0.1045 * std.f32.sin(a), 0.024)?
+            .rot(0.0, 0.0, a)?
+            .flat()?
+            .mat(stud_m.mat)?
+        parts.push(stud)
+    }
+
+    let bail = s.lathe("AmuletBail", [
+        0.011, -0.005,
+        0.021, -0.005,
+        0.021, 0.005,
+        0.011, 0.005,
+    ], 10, true)?
+        .rot(0.0, 1.5707963, 0.0)?
+        .at(0.0, 0.203, 0.0)?
+        .flat()?
+        .mat(gold.mat)?
+    parts.push(bail)
+
+    let yoke_path: Vec<f32> = []
+    let ya: [f32] = [3.32, 3.66, 4.00, 4.36, 4.7124, 5.06, 5.42, 5.76, 6.10]
+    for i in 0u64..9u64 {
+        yoke_path.push(0.138 * std.f32.cos(ya[i]))
+        yoke_path.push(0.138 * std.f32.sin(ya[i]))
+        yoke_path.push(-0.024)
+    }
+    let yoke = s.sweep("AmuletYoke", [-0.012, -0.010, 0.012, -0.010, 0.012, 0.010, -0.012, 0.010], yoke_path)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(obsidian.mat)?
+    parts.push(yoke)
+
+    let _ = star.join(parts)?
+    let tilt = 0.90f32
+    let cy = 0.04f32
+    let cz = 0.405f32
+    let _ = star.rot(tilt, 0.0, 0.0)?.at(0.0, cy, cz)?
+
+    let ys = cy + (-0.138f32) * std.f32.cos(tilt) + 0.024f32 * std.f32.sin(tilt)
+    let zs = cz + (-0.138f32) * std.f32.sin(tilt) - 0.024f32 * std.f32.cos(tilt)
+
+    let disc = base_disc(s, "AmuletDisc", 0.17, basalt.mat)?
+    let stem = s.lathe("AmuletStem", [
+        0.0, 0.040,
+        0.074, 0.040,
+        0.074, 0.058,
+        0.050, 0.074,
+        0.030, 0.090,
+        0.024, zs - 0.070,
+        0.030, zs - 0.050,
+        0.036, zs - 0.010,
+        0.0, zs + 0.004,
+    ], 8, false)?
+        .at(0.0, ys, 0.0)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .recalc_normals(false)?
+        .mat(basalt.mat)?
+    let collar = s.lathe("AmuletCollar", [
+        0.022, -0.009,
+        0.036, -0.007,
+        0.038, 0.007,
+        0.022, 0.009,
+    ], 8, true)?
+        .at(0.0, ys, zs - 0.060)?
+        .rot(0.0, 0.0, 0.3927)?
+        .flat()?
+        .mat(gold.mat)?
+
+    let _ = disc.join([stem, collar, star])?
+    finish_and_bake(s, disc, [basalt, gold, obsidian, heart_m, stud_m], "amulet", 1.7)?
+}
