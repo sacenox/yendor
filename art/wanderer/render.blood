@@ -1,0 +1,247 @@
+use baku;
+
+fn make_basalt_plinth_mat(s: baku.Scene, name: str) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let rm = make_look_mat(s, LookMatSpec {
+        name: name.clone(),
+        base_col: col_basalt_dark(),
+        var_col: col_basalt_light(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.05,
+        rough_min: 0.68,
+        rough_max: 0.90,
+        ao_dist: 0.16,
+        ao_strength: 0.92,
+        edge_radius: 0.016,
+        edge_strength: 0.36,
+        noise_scale: 14.0,
+        bump_strength: 0.28,
+        bump_dist: 0.006,
+        coat: 0.0,
+        fold_contrast: 0.0,
+    })?
+    rm.mat
+}
+
+fn make_crimson_channel_mat(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("CrimsonChannelMat")?
+    let bsdf = g.bsdf()
+        .vec("Base Color", col_crimson_deep())?
+        .float("Roughness", 0.12)?
+        .vec("Emission Color", col_crimson_mid())?
+        .float("Emission Strength", 1.8)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+    g.mat
+}
+
+fn build_hero_plinth(s: baku.Scene, tag: str, x: f32, y: f32, mat: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.box("${tag}_Top", 0.78, 0.78, 0.08)?
+        .at(x, y, -0.04)?
+        .bevel(0.020, 2)?
+        .flat()?
+        .mat(mat)?
+    let _ = s.box("${tag}_Mid", 0.88, 0.88, 0.12)?
+        .at(x, y, -0.14)?
+        .bevel(0.022, 2)?
+        .flat()?
+        .mat(mat)?
+    let _ = s.box("${tag}_Sub", 0.66, 0.66, 0.26)?
+        .at(x, y, -0.33)?
+        .bevel(0.026, 1)?
+        .flat()?
+        .mat(mat)?
+}
+
+fn build_dungeon_tile(s: baku.Scene, tag: str, cx: f32, cy: f32, basalt: baku.Mat, blood: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.box("${tag}_Slab", 0.96, 0.96, 0.14)?
+        .at(cx, cy, -0.07)?
+        .bevel(0.022, 2)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_Under1", 0.76, 0.76, 0.24)?
+        .at(cx, cy, -0.25)?
+        .bevel(0.026, 1)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_Under2", 0.48, 0.48, 0.24)?
+        .at(cx, cy, -0.45)?
+        .bevel(0.024, 1)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_ChX", 0.94, 0.032, 0.010)?
+        .at(cx, cy, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChY", 0.032, 0.94, 0.010)?
+        .at(cx, cy, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChSq1", 0.28, 0.024, 0.010)?
+        .at(cx, cy - 0.14, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChSq2", 0.28, 0.024, 0.010)?
+        .at(cx, cy + 0.14, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChSq3", 0.024, 0.28, 0.010)?
+        .at(cx - 0.14, cy, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChSq4", 0.024, 0.28, 0.010)?
+        .at(cx + 0.14, cy, -0.002)?
+        .mat(blood)?
+}
+
+fn setup_wanderer_lights(s: baku.Scene, wide: bool) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.0025, 0.0032, 0.0055)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.22, gamma: 1.0 })?
+
+    let key_e = if wide { 280.0f32 } else { 220.0f32 }
+    let rim_e = if wide { 280.0f32 } else { 240.0f32 }
+    let fill_e = if wide { 52.0f32 } else { 42.0f32 }
+    let top_e = if wide { 110.0f32 } else { 85.0f32 }
+
+    let _ = s.light(
+        baku.area(key_e, 2.2)
+            .at(-2.8, -3.4, 3.4)
+            .look_at(0.0, 0.0, 0.45)
+            .color(0.90, 0.94, 1.00)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(rim_e, 1.8)
+            .at(3.1, 2.8, 2.8)
+            .look_at(0.0, 0.0, 0.45)
+            .color(1.00, 0.12, 0.14)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(fill_e, 3.0)
+            .at(1.4, -3.5, 1.2)
+            .look_at(0.0, 0.0, 0.42)
+            .color(0.46, 0.56, 0.72)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(top_e, 2.4)
+            .at(-0.4, 0.4, 4.2)
+            .look_at(0.0, 0.0, 0.45)
+            .color(0.88, 0.92, 0.98)
+    )?.hide_from_camera()?
+
+    if wide {
+        let _ = s.light(
+            baku.area(340.0, 2.4)
+                .at(9.5, -3.0, 3.6)
+                .look_at(12.0, 0.0, 0.30)
+                .color(0.90, 0.94, 1.00)
+        )?.hide_from_camera()?
+        let _ = s.light(
+            baku.area(320.0, 2.0)
+                .at(14.8, 2.6, 2.8)
+                .look_at(12.0, 0.0, 0.30)
+                .color(1.00, 0.12, 0.14)
+        )?.hide_from_camera()?
+    }
+}
+
+fn import_blend_placed(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = s.import_blend(path)?
+    let after = s.scene_objects()?
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            let _ = o.rot(0.0, 0.0, rz)?.move_by(px, py, pz)?
+        }
+    }
+}
+
+fn import_glb_placed(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = s.import_glb(path)?
+    let after = s.scene_objects()?
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            let _ = o.rot(0.0, 0.0, rz)?.move_by(px, py, pz)?
+        }
+    }
+}
+
+pub fn render_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_plinth_mat(s, "HeroPlinthBasalt")?
+    let xs: [f32; 3] = [-1.14, 0.00, 1.14]
+    build_hero_plinth(s, "PlinthFront", xs[0], 0.0, basalt)?
+    build_hero_plinth(s, "PlinthBack", xs[1], 0.0, basalt)?
+    build_hero_plinth(s, "PlinthAttack", xs[2], 0.0, basalt)?
+
+    import_blend_placed(s, "build/wanderer-lookdev.blend", xs[0], 0.0, 0.0, 0.42)?
+    import_blend_placed(s, "build/wanderer-lookdev.blend", xs[1], 0.0, 0.0, 2.55)?
+    import_glb_placed(s, "build/wanderer_pose_attack.glb", xs[2], 0.0, 0.0, -0.32)?
+
+    setup_wanderer_lights(s, false)?
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "WandererCyclesHero",
+        camera: baku.camera(44.0).at(0.0, -4.15, 1.26).look_at(0.0, 0.0, 0.44),
+    })?
+
+    let film = baku.Film {
+        width: 1440,
+        height: 760,
+        samples: 48,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.render(film, "build/wanderer-cycles-hero.png", 0u32)?
+}
+
+pub fn render_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_plinth_mat(s, "GameTileBasalt")?
+    let blood = make_crimson_channel_mat(s)?
+
+    let xs: [f32; 3] = [-1.22, 0.00, 1.22]
+    build_dungeon_tile(s, "TileIdle", xs[0], 0.0, basalt, blood)?
+    build_dungeon_tile(s, "TileWalk", xs[1], 0.0, basalt, blood)?
+    build_dungeon_tile(s, "TileAtk", xs[2], 0.0, basalt, blood)?
+
+    import_glb_placed(s, "build/wanderer_pose_idle.glb", xs[0], 0.0, 0.0, 0.38)?
+    import_glb_placed(s, "build/wanderer_pose_walk.glb", xs[1], 0.0, 0.0, 0.42)?
+    import_glb_placed(s, "build/wanderer_pose_attack.glb", xs[2], 0.0, 0.0, -0.32)?
+
+    for gx in 0u64..3u64 {
+        for gy in 0u64..3u64 {
+            let tx = 11.0 + gx.to_f32()
+            let ty = -1.0 + gy.to_f32()
+            build_dungeon_tile(s, "Room_${gx}_${gy}", tx, ty, basalt, blood)?
+        }
+    }
+    import_glb_placed(s, "build/wanderer_pose_idle.glb", 12.0, 0.0, 0.0, 0.52)?
+
+    setup_wanderer_lights(s, true)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GlbPoses",
+        camera: baku.camera(44.0).at(0.0, -4.35, 1.26).look_at(0.0, 0.0, 0.42),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "GlbGameplayIso",
+        camera: baku.camera(38.0).at(9.15, -3.35, 4.35).look_at(12.0, 0.0, 0.25),
+    })?
+
+    let film = baku.Film {
+        width: 1440,
+        height: 580,
+        samples: 44,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/wanderer-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32],
+        columns: 1,
+    })?
+}

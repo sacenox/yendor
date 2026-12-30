@@ -1,0 +1,856 @@
+use baku;
+
+pub struct WandererMats {
+    pub cloak: LookMat
+    pub mask: LookMat
+    pub ink: LookMat
+    pub tunic: LookMat
+    pub iron: LookMat
+    pub steel: LookMat
+    pub bone: LookMat
+    pub gold: LookMat
+}
+
+pub fn create_wanderer_mats(s: baku.Scene) -> WandererMats needs { baku.Baku } fails { baku.BaError } {
+    let cloak = make_look_mat(s, LookMatSpec {
+        name: "WandererCloak",
+        base_col: baku.srgb(0.540, 0.040, 0.056),
+        var_col: baku.srgb(0.780, 0.075, 0.092),
+        edge_col: baku.srgb(0.940, 0.140, 0.148),
+        ink_col: col_ink_deep(),
+        metallic: 0.02,
+        rough_min: 0.50,
+        rough_max: 0.72,
+        ao_dist: 0.14,
+        ao_strength: 0.88,
+        edge_radius: 0.011,
+        edge_strength: 0.30,
+        noise_scale: 16.0,
+        bump_strength: 0.18,
+        bump_dist: 0.004,
+        coat: 0.10,
+        fold_contrast: 0.44,
+    })?
+
+    let mask = make_look_mat(s, LookMatSpec {
+        name: "WandererMask",
+        base_col: col_bone_base(),
+        var_col: col_bone_hi(),
+        edge_col: baku.srgb(0.985, 0.970, 0.935),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.36,
+        rough_max: 0.54,
+        ao_dist: 0.06,
+        ao_strength: 0.88,
+        edge_radius: 0.008,
+        edge_strength: 0.30,
+        noise_scale: 22.0,
+        bump_strength: 0.07,
+        bump_dist: 0.002,
+        coat: 0.16,
+        fold_contrast: 0.0,
+    })?
+
+    let ink = make_look_mat(s, LookMatSpec {
+        name: "WandererInk",
+        base_col: col_ink_deep(),
+        var_col: col_ink(),
+        edge_col: col_ink(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.92,
+        rough_max: 0.99,
+        ao_dist: 0.05,
+        ao_strength: 0.96,
+        edge_radius: 0.004,
+        edge_strength: 0.0,
+        noise_scale: 12.0,
+        bump_strength: 0.02,
+        bump_dist: 0.001,
+        coat: 0.0,
+        fold_contrast: 0.0,
+    })?
+
+    let tunic = make_look_mat(s, LookMatSpec {
+        name: "WandererTunic",
+        base_col: baku.srgb(0.145, 0.160, 0.195),
+        var_col: baku.srgb(0.225, 0.248, 0.295),
+        edge_col: baku.srgb(0.360, 0.420, 0.500),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.64,
+        rough_max: 0.84,
+        ao_dist: 0.12,
+        ao_strength: 0.90,
+        edge_radius: 0.010,
+        edge_strength: 0.40,
+        noise_scale: 18.0,
+        bump_strength: 0.22,
+        bump_dist: 0.004,
+        coat: 0.0,
+        fold_contrast: 0.30,
+    })?
+
+    let iron = make_look_mat(s, LookMatSpec {
+        name: "WandererIron",
+        base_col: baku.srgb(0.265, 0.235, 0.220),
+        var_col: baku.srgb(0.390, 0.348, 0.320),
+        edge_col: baku.srgb(0.580, 0.555, 0.535),
+        ink_col: col_ink_deep(),
+        metallic: 0.42,
+        rough_min: 0.42,
+        rough_max: 0.66,
+        ao_dist: 0.09,
+        ao_strength: 0.90,
+        edge_radius: 0.009,
+        edge_strength: 0.42,
+        noise_scale: 20.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        coat: 0.0,
+        fold_contrast: 0.0,
+    })?
+
+    let steel = make_look_mat(s, LookMatSpec {
+        name: "WandererSteel",
+        base_col: baku.srgb(0.680, 0.710, 0.755),
+        var_col: baku.srgb(0.520, 0.540, 0.575),
+        edge_col: baku.srgb(0.920, 0.935, 0.960),
+        ink_col: col_ink(),
+        metallic: 0.72,
+        rough_min: 0.22,
+        rough_max: 0.38,
+        ao_dist: 0.08,
+        ao_strength: 0.85,
+        edge_radius: 0.008,
+        edge_strength: 0.58,
+        noise_scale: 24.0,
+        bump_strength: 0.16,
+        bump_dist: 0.003,
+        coat: 0.0,
+        fold_contrast: 0.0,
+    })?
+
+    let bone = make_look_mat(s, LookMatSpec {
+        name: "WandererBone",
+        base_col: col_bone_shadow(),
+        var_col: col_bone_hi(),
+        edge_col: baku.srgb(0.980, 0.960, 0.920),
+        ink_col: col_ink(),
+        metallic: 0.0,
+        rough_min: 0.42,
+        rough_max: 0.62,
+        ao_dist: 0.07,
+        ao_strength: 0.86,
+        edge_radius: 0.008,
+        edge_strength: 0.32,
+        noise_scale: 20.0,
+        bump_strength: 0.14,
+        bump_dist: 0.003,
+        coat: 0.08,
+        fold_contrast: 0.0,
+    })?
+
+    let gold = make_look_mat(s, LookMatSpec {
+        name: "WandererGold",
+        base_col: col_gold_deep(),
+        var_col: col_gold_hi(),
+        edge_col: baku.srgb(0.980, 0.860, 0.520),
+        ink_col: col_ink(),
+        metallic: 0.90,
+        rough_min: 0.24,
+        rough_max: 0.42,
+        ao_dist: 0.05,
+        ao_strength: 0.84,
+        edge_radius: 0.006,
+        edge_strength: 0.40,
+        noise_scale: 26.0,
+        bump_strength: 0.12,
+        bump_dist: 0.002,
+        coat: 0.0,
+        fold_contrast: 0.0,
+    })?
+
+    WandererMats { cloak, mask, ink, tunic, iron, steel, bone, gold }
+}
+
+fn build_boot_and_leg(
+    s: baku.Scene,
+    side: f32,
+    tag: str,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let reg_shin = if side < 0.0f32 { REG_SHIN_R } else { REG_SHIN_L }
+    let reg_thigh = if side < 0.0f32 { REG_THIGH_R } else { REG_THIGH_L }
+    let cx = side * 0.098f32
+    let yaw = -side * 0.22f32
+
+    let sole_rings: Vec<Vec<[f32; 3]>> = []
+    sole_rings.push(make_ellipse_ring(cx, -0.022, 0.000, 0.044, 0.082, 8u64, yaw, 0.0, 0.0))
+    sole_rings.push(make_ellipse_ring(cx, -0.024, 0.024, 0.048, 0.088, 8u64, yaw, 0.0, 0.0))
+    sole_rings.push(make_ellipse_ring(cx, -0.018, 0.058, 0.041, 0.072, 8u64, yaw, 0.0, 0.0))
+    sole_rings.push(make_ellipse_ring(cx * 0.96f32, 0.002, 0.105, 0.039, 0.046, 8u64, yaw, 0.0, 0.0))
+    sole_rings.push(make_ellipse_ring(cx * 0.93f32, 0.002, 0.188, 0.045, 0.050, 8u64, yaw, 0.0, 0.0))
+    sole_rings.push(make_ellipse_ring(cx * 0.93f32, 0.001, 0.220, 0.056, 0.060, 8u64, yaw, -side * 0.09, -0.15))
+    sole_rings.push(make_ellipse_ring(cx * 0.93f32, 0.001, 0.228, 0.046, 0.050, 8u64, yaw, -side * 0.09, -0.15))
+    parts.push(build_loft(s, "Boot_${tag}", m.iron.mat, sole_rings, true, true, reg_shin, 0.0)?)
+
+    let thigh_rings: Vec<Vec<[f32; 3]>> = []
+    thigh_rings.push(make_ellipse_ring(cx * 0.92f32, 0.002, 0.206, 0.042, 0.046, 8u64, yaw * 0.6, 0.0, 0.0))
+    thigh_rings.push(make_ellipse_ring(side * 0.086, -0.004, 0.275, 0.049, 0.054, 8u64, yaw * 0.4, 0.0, 0.0))
+    thigh_rings.push(make_ellipse_ring(side * 0.076, 0.000, 0.350, 0.056, 0.060, 8u64, 0.0, 0.0, 0.0))
+    thigh_rings.push(make_ellipse_ring(side * 0.068, 0.004, 0.422, 0.060, 0.064, 8u64, 0.0, 0.0, 0.0))
+    parts.push(build_loft(s, "Thigh_${tag}", m.tunic.mat, thigh_rings, true, true, reg_thigh, 25.0)?)
+}
+
+fn build_torso_and_tunic(
+    s: baku.Scene,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let pelvis_rings: Vec<Vec<[f32; 3]>> = []
+    pelvis_rings.push(make_ellipse_ring(0.0, 0.004, 0.375, 0.112, 0.078, 8u64, 0.0, 0.0, 0.0))
+    pelvis_rings.push(make_ellipse_ring(0.0, 0.000, 0.435, 0.118, 0.085, 8u64, 0.0, 0.0, 0.0))
+    pelvis_rings.push(make_ellipse_ring(0.0, 0.000, 0.478, 0.114, 0.082, 8u64, 0.0, 0.0, 0.0))
+    parts.push(build_loft(s, "Pelvis", m.tunic.mat, pelvis_rings, true, true, REG_HIPS, 25.0)?)
+
+    let belt_rings: Vec<Vec<[f32; 3]>> = []
+    belt_rings.push(make_ellipse_ring(0.0, -0.002, 0.440, 0.126, 0.095, 10u64, 0.0, 0.0, 0.0))
+    belt_rings.push(make_ellipse_ring(0.0, -0.002, 0.465, 0.130, 0.099, 10u64, 0.0, 0.0, 0.0))
+    belt_rings.push(make_ellipse_ring(0.0, -0.002, 0.490, 0.124, 0.093, 10u64, 0.0, 0.0, 0.0))
+    parts.push(build_loft(s, "Belt", m.iron.mat, belt_rings, true, true, REG_HIPS, 0.0)?)
+
+    parts.push(build_chamfered_box(s, "BeltBuckle", m.steel.mat, 0.056, 0.024, 0.054, 0.0, -0.099, 0.465, 0.0, 0.0, 0.0, 0.007, REG_HIPS, 0.5)?)
+    parts.push(build_chamfered_box(s, "BeltBucklePin", m.gold.mat, 0.024, 0.028, 0.024, 0.0, -0.101, 0.465, 0.0, 0.0, 0.0, 0.005, REG_HIPS, 0.5)?)
+    parts.push(build_chamfered_box(s, "BeltPouchR", m.iron.mat, 0.040, 0.048, 0.060, -0.128, -0.018, 0.422, 0.0, 0.12, 0.18, 0.007, REG_HIPS, 0.3)?)
+    parts.push(build_chamfered_box(s, "BeltPouchL", m.iron.mat, 0.040, 0.048, 0.060, 0.128, -0.018, 0.422, 0.0, -0.12, -0.18, 0.007, REG_HIPS, 0.3)?)
+
+    for s_idx in 0u64..2u64 {
+        let sx = if s_idx == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if s_idx == 0u64 { "R" } else { "L" }
+        let outer: Vec<Vec<[f32; 3]>> = []
+        let inner: Vec<Vec<[f32; 3]>> = []
+        for r in 0u64..4u64 {
+            let t = r.to_f32() / 3.0f32
+            let z = lerp_f(0.452, 0.274, t)
+            let flare_y = lerp_f(-0.088, -0.126, t)
+            let x_in = sx * lerp_f(0.010, 0.042, t)
+            let x_out = sx * lerp_f(0.116, 0.158, t)
+            let orow: Vec<[f32; 3]> = []
+            let irow: Vec<[f32; 3]> = []
+            for c in 0u64..4u64 {
+                let u = c.to_f32() / 3.0f32
+                let px = lerp_f(x_in, x_out, u)
+                let curve_y = flare_y + u * u * 0.068f32
+                let fold = std.f32.sin(u * 4.7f32) * 0.008f32 * t
+                let ny = curve_y + fold
+                orow.push([px, ny, z])
+                irow.push([px * 0.92f32, ny + 0.014f32, z])
+            }
+            outer.push(orow)
+            inner.push(irow)
+        }
+        parts.push(build_thick_sheet(s, "TunicFlap_${tag}", m.tunic.mat, outer, inner, REG_HIPS, 0.0)?)
+    }
+
+    let back_o: Vec<Vec<[f32; 3]>> = []
+    let back_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let z = lerp_f(0.452, 0.295, t)
+        let half_w = lerp_f(0.116, 0.145, t)
+        let by = lerp_f(0.085, 0.112, t)
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let u = (c.to_f32() / 4.0f32) * 2.0f32 - 1.0f32
+            let px = u * half_w
+            let py = by - u * u * 0.048f32
+            orow.push([px, py, z])
+            irow.push([px * 0.92f32, py - 0.014f32, z])
+        }
+        back_o.push(orow)
+        back_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "TunicBack", m.tunic.mat, back_o, back_i, REG_HIPS, 0.0)?)
+
+    let chest_rings: Vec<Vec<[f32; 3]>> = []
+    chest_rings.push(make_ellipse_ring(0.0, 0.000, 0.468, 0.114, 0.085, 10u64, 0.0, 0.0, 0.0))
+    chest_rings.push(make_ellipse_ring(0.0, -0.004, 0.548, 0.138, 0.096, 10u64, 0.0, 0.0, 0.0))
+    chest_rings.push(make_ellipse_ring(0.0, -0.006, 0.628, 0.152, 0.102, 10u64, 0.0, 0.0, 0.0))
+    chest_rings.push(make_ellipse_ring(0.0, 0.000, 0.680, 0.130, 0.090, 10u64, 0.0, 0.0, 0.0))
+    chest_rings.push(make_ellipse_ring(0.0, 0.000, 0.715, 0.066, 0.062, 10u64, 0.0, 0.0, 0.0))
+    parts.push(build_loft(s, "Torso", m.tunic.mat, chest_rings, true, true, REG_SPINE, 25.0)?)
+
+    let strap_pts: Vec<[f32; 3]> = [
+        [0.068, -0.094, 0.608],
+        [0.018, -0.104, 0.562],
+        [-0.042, -0.102, 0.518],
+        [-0.098, -0.082, 0.470],
+    ]
+    let strap_rx: Vec<f32> = [0.016, 0.018, 0.018, 0.017]
+    let strap_ry: Vec<f32> = [0.007, 0.007, 0.007, 0.007]
+    parts.push(build_oriented_tube(s, "ChestStrap", m.iron.mat, strap_pts, strap_rx, strap_ry, 6u64, true, true, REG_SPINE, 0.0)?)
+
+    parts.push(build_chamfered_box(s, "PauldronR", m.iron.mat, 0.064, 0.074, 0.044, -0.166, 0.000, 0.568, 0.0, -0.45, 0.0, 0.009, REG_ARM_R, 0.1)?)
+    parts.push(build_chamfered_box(s, "PauldronL", m.iron.mat, 0.064, 0.074, 0.044, 0.166, 0.000, 0.568, 0.0, 0.45, 0.0, 0.009, REG_ARM_L, 0.1)?)
+}
+
+fn build_head_mask_and_hood(
+    s: baku.Scene,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let head_rings: Vec<Vec<[f32; 3]>> = []
+    head_rings.push(make_ellipse_ring(0.0, -0.006, 0.695, 0.052, 0.054, 8u64, 0.0, 0.0, 0.0))
+    head_rings.push(make_ellipse_ring(0.0, -0.012, 0.745, 0.066, 0.068, 8u64, 0.0, 0.0, 0.0))
+    head_rings.push(make_ellipse_ring(0.0, -0.010, 0.800, 0.070, 0.072, 8u64, 0.0, 0.0, 0.0))
+    head_rings.push(make_ellipse_ring(0.0, -0.002, 0.850, 0.056, 0.060, 8u64, 0.0, 0.0, 0.0))
+    parts.push(build_loft(s, "HeadShadowCore", m.ink.mat, head_rings, true, true, REG_HEAD, 20.0)?)
+
+    let mask_o: Vec<Vec<[f32; 3]>> = []
+    let mask_i: Vec<Vec<[f32; 3]>> = []
+    let m_zs: [f32; 6] = [0.708, 0.734, 0.768, 0.800, 0.830, 0.850]
+    let m_ws: [f32; 6] = [0.014, 0.042, 0.056, 0.058, 0.046, 0.020]
+    let m_ys: [f32; 6] = [-0.088, -0.096, -0.102, -0.104, -0.096, -0.084]
+    for r in 0u64..6u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        let z = m_zs[r]
+        let hw = m_ws[r]
+        let y0 = m_ys[r]
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let au = abs_f(u)
+            let px = u * hw
+            let ridge = (1.0f32 - au) * 0.012f32
+            let cheek = au * au * 0.034f32
+            let py = y0 - ridge + cheek
+            orow.push([px, py, z])
+            irow.push([px * 0.86f32, py + 0.015f32, z])
+        }
+        mask_o.push(orow)
+        mask_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "BoneMask", m.mask.mat, mask_o, mask_i, REG_HEAD, 0.0)?)
+
+    for s_idx in 0u64..2u64 {
+        let sx = if s_idx == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if s_idx == 0u64 { "R" } else { "L" }
+        parts.push(build_chamfered_box(
+            s,
+            "MaskEye_${tag}",
+            m.ink.mat,
+            0.028,
+            0.016,
+            0.018,
+            sx * 0.024f32,
+            -0.102,
+            0.786,
+            0.0,
+            sx * 0.28f32,
+            -sx * 0.36f32,
+            0.004,
+            REG_HEAD,
+            0.5,
+        )?)
+    }
+
+    let hood_rings: Vec<Vec<[f32; 3]>> = []
+    let ns_h = 10u64
+    let tau = 6.2831853f32
+    for r in 0u64..6u64 {
+        let t = r.to_f32() / 5.0f32
+        let ring: Vec<[f32; 3]> = []
+        let cy = lerp_f(-0.114, 0.148, t)
+        let cz = lerp_f(0.778, 0.858, t)
+        let rx = lerp_f(0.106, 0.016, t * t)
+        let rz = lerp_f(0.098, 0.018, t * t)
+        let open_drop = lerp_f(0.032, 0.000, t)
+        for k in 0u64..ns_h {
+            let a = tau * k.to_f32() / ns_h.to_f32()
+            let sa = std.f32.sin(a)
+            let ca = std.f32.cos(a)
+            let px = sa * rx
+            let top_peak = if ca > 0.0f32 { ca * ca * lerp_f(0.034, 0.044, t) } else { 0.0f32 }
+            let pz_raw = cz + ca * rz + top_peak
+            let pz = if pz_raw > 0.920f32 {
+                0.920f32
+            } else if ca < -0.35f32 && t < 0.35f32 {
+                max_f(0.688f32, pz_raw - open_drop)
+            } else {
+                pz_raw
+            }
+            let py_flare = if ca < -0.2f32 && t < 0.45f32 {
+                0.045f32 * (1.0f32 - t / 0.45f32)
+            } else {
+                0.0f32
+            }
+            let py = cy + py_flare + (1.0f32 - ca) * lerp_f(0.016, 0.004, t)
+            ring.push([px, py, pz])
+        }
+        hood_rings.push(ring)
+    }
+    parts.push(build_loft(s, "CrimsonHoodOuter", m.cloak.mat, hood_rings, false, true, REG_HEAD, 22.0)?)
+
+    let cowl_rim_o: Vec<Vec<[f32; 3]>> = []
+    let cowl_rim_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..9u64 {
+            let u = (c.to_f32() / 8.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.30f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.106, 0.094, t)
+            let rz = lerp_f(0.100, 0.088, t)
+            let top_peak = if ca > 0.0f32 { ca * ca * 0.032f32 } else { 0.0f32 }
+            let px = sa * rx
+            let pz = min_f(0.916f32, 0.778f32 + ca * rz + top_peak)
+            let py = lerp_f(-0.118, -0.068, t) + (1.0f32 - ca) * 0.018f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.88f32, py + 0.014f32, pz - 0.008f32 * ca])
+        }
+        cowl_rim_o.push(orow)
+        cowl_rim_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "CrimsonHoodRim", m.cloak.mat, cowl_rim_o, cowl_rim_i, REG_HEAD, 22.0)?)
+}
+
+fn build_mantle_and_cloak(
+    s: baku.Scene,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let man_rings: Vec<Vec<[f32; 3]>> = []
+    let ns_m = 12u64
+    let tau = 6.2831853f32
+    for r in 0u64..4u64 {
+        let t = r.to_f32() / 3.0f32
+        let ring: Vec<[f32; 3]> = []
+        let rx = lerp_f(0.090, 0.232, t)
+        let ry = lerp_f(0.088, 0.160, t)
+        for k in 0u64..ns_m {
+            let a = tau * k.to_f32() / ns_m.to_f32()
+            let sa = std.f32.sin(a)
+            let ca = std.f32.cos(a)
+            let fold = std.f32.sin(a * 4.0f32 + t * 1.1f32) * 0.010f32 * t
+            let px = sa * (rx + fold)
+            let py = ca * (ry + fold)
+            let front_drape = if ca < 0.0f32 { (-ca) * 0.055f32 * t } else { 0.0f32 }
+            let back_drape = if ca > 0.0f32 { ca * 0.030f32 * t } else { 0.0f32 }
+            let diag_bias = -sa * 0.022f32 * t
+            let pz = lerp_f(0.718, 0.592, t) - front_drape - back_drape + diag_bias
+            ring.push([px, py, pz])
+        }
+        man_rings.push(ring)
+    }
+    parts.push(build_loft(s, "CrimsonMantle", m.cloak.mat, man_rings, true, true, REG_MANTLE, 24.0)?)
+
+    let clasp_back: Vec<[f32; 3]> = []
+    let clasp_front: Vec<[f32; 3]> = []
+    for k in 0u64..8u64 {
+        let a = tau * k.to_f32() / 8.0f32
+        let dx = 0.026f32 * std.f32.cos(a)
+        let dz = 0.026f32 * std.f32.sin(a)
+        clasp_back.push([0.058 + dx, -0.128, 0.642 + dz])
+        clasp_front.push([0.058 + dx * 0.76f32, -0.148, 0.642 + dz * 0.76f32])
+    }
+    let clasp_loft: Vec<Vec<[f32; 3]>> = [clasp_back, clasp_front]
+    parts.push(build_loft(s, "CloakClasp", m.iron.mat, clasp_loft, true, true, REG_MANTLE, 0.0)?)
+    parts.push(build_chamfered_box(s, "CloakClaspGem", m.gold.mat, 0.022, 0.012, 0.022, 0.058, -0.147, 0.642, 0.0, 0.0, 0.0, 0.004, REG_MANTLE, 0.5)?)
+
+    let clk_o: Vec<Vec<[f32; 3]>> = []
+    let clk_i: Vec<Vec<[f32; 3]>> = []
+    let ragged: [f32; 11] = [0.06, -0.01, 0.05, -0.03, 0.04, -0.04, 0.03, -0.02, 0.05, 0.00, 0.08]
+    for r in 0u64..7u64 {
+        let t = r.to_f32() / 6.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..11u64 {
+            let u = (c.to_f32() / 10.0f32) * 2.0f32 - 1.0f32
+            let wind_x = -0.115f32 * t * t
+            let flare_l = lerp_f(0.175, 0.255, t)
+            let flare_r = lerp_f(0.175, 0.345, t)
+            let base_x = if u < 0.0f32 { u * flare_r } else { u * flare_l }
+            let px = base_x + wind_x
+            let arch_y = lerp_f(0.102, 0.268, t) - u * u * lerp_f(0.052, 0.085, t)
+            let wave = std.f32.sin(u * 11.5f32 + t * 1.4f32) * (0.013f32 + 0.026f32 * t)
+            let py = arch_y + wave
+            let notch = ragged[c] * t * t
+            let pz = lerp_f(0.670, 0.145, t) + notch
+            orow.push([px, py, pz])
+            let thick = lerp_f(0.014, 0.011, t)
+            irow.push([px * 0.96f32, py - thick, pz + 0.004f32])
+        }
+        clk_o.push(orow)
+        clk_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "CrimsonCloak", m.cloak.mat, clk_o, clk_i, REG_CLOAK, 24.0)?)
+}
+
+fn build_arms_and_mace(
+    s: baku.Scene,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let r_upper_pts: Vec<[f32; 3]> = [
+        [-0.142, 0.004, 0.635],
+        [-0.170, -0.008, 0.580],
+        [-0.192, -0.026, 0.525],
+    ]
+    parts.push(build_oriented_tube(s, "UpperArm_R", m.tunic.mat, r_upper_pts, [0.043, 0.039, 0.036], [0.043, 0.039, 0.036], 8u64, true, true, REG_ARM_R, 20.0)?)
+
+    let r_fore_pts: Vec<[f32; 3]> = [
+        [-0.192, -0.026, 0.525],
+        [-0.204, -0.064, 0.490],
+        [-0.214, -0.106, 0.456],
+        [-0.220, -0.130, 0.442],
+    ]
+    parts.push(build_oriented_tube(s, "Gauntlet_R", m.iron.mat, r_fore_pts, [0.041, 0.038, 0.035, 0.031], [0.041, 0.038, 0.035, 0.031], 8u64, true, true, REG_FOREARM_R, 0.0)?)
+
+    parts.push(build_chamfered_box(s, "Hand_R", m.iron.mat, 0.056, 0.062, 0.056, -0.222, -0.140, 0.438, 0.35, 0.15, -0.25, 0.010, REG_HAND_R, 0.5)?)
+
+    let l_upper_pts: Vec<[f32; 3]> = [
+        [0.142, 0.004, 0.635],
+        [0.170, -0.004, 0.580],
+        [0.192, -0.018, 0.525],
+    ]
+    parts.push(build_oriented_tube(s, "UpperArm_L", m.tunic.mat, l_upper_pts, [0.043, 0.039, 0.036], [0.043, 0.039, 0.036], 8u64, true, true, REG_ARM_L, 20.0)?)
+
+    let l_fore_pts: Vec<[f32; 3]> = [
+        [0.192, -0.018, 0.525],
+        [0.200, -0.050, 0.486],
+        [0.204, -0.084, 0.452],
+        [0.206, -0.102, 0.438],
+    ]
+    parts.push(build_oriented_tube(s, "Gauntlet_L", m.iron.mat, l_fore_pts, [0.041, 0.038, 0.034, 0.030], [0.041, 0.038, 0.034, 0.030], 8u64, true, true, REG_FOREARM_L, 0.0)?)
+
+    parts.push(build_chamfered_box(s, "Hand_L", m.iron.mat, 0.054, 0.058, 0.054, 0.206, -0.110, 0.434, 0.25, -0.15, 0.20, 0.010, REG_FOREARM_L, 1.0)?)
+
+    let grip: [f32; 3] = [-0.222, -0.140, 0.438]
+    let mdir = v3_norm([-0.26, -0.86, 0.43])
+    let m_u = v3_norm(v3_cross([0.0, 0.0, 1.0], mdir))
+    let m_v = v3_norm(v3_cross(mdir, m_u))
+
+    let shaft_pts: Vec<[f32; 3]> = [
+        v3_add(grip, v3_scale(mdir, -0.098)),
+        v3_add(grip, v3_scale(mdir, -0.072)),
+        v3_add(grip, v3_scale(mdir, 0.068)),
+        v3_add(grip, v3_scale(mdir, 0.235)),
+        v3_add(grip, v3_scale(mdir, 0.258)),
+        v3_add(grip, v3_scale(mdir, 0.368)),
+        v3_add(grip, v3_scale(mdir, 0.428)),
+    ]
+    let shaft_r: Vec<f32> = [0.023, 0.014, 0.013, 0.015, 0.025, 0.023, 0.003]
+    parts.push(build_oriented_tube(s, "MaceShaft", m.steel.mat, shaft_pts, shaft_r, shaft_r, 6u64, true, true, REG_HAND_R, 0.0)?)
+
+    let wrap_pts: Vec<[f32; 3]> = [
+        v3_add(grip, v3_scale(mdir, -0.066)),
+        v3_add(grip, v3_scale(mdir, 0.056)),
+    ]
+    parts.push(build_oriented_tube(s, "MaceGripWrap", m.iron.mat, wrap_pts, [0.017, 0.017], [0.017, 0.017], 6u64, true, true, REG_HAND_R, 0.0)?)
+
+    let tau = 6.2831853f32
+    for f in 0u64..6u64 {
+        let ang = tau * f.to_f32() / 6.0f32
+        let rad_dir = v3_add(v3_scale(m_u, std.f32.cos(ang)), v3_scale(m_v, std.f32.sin(ang)))
+        let tan_dir = v3_add(v3_scale(m_u, -std.f32.sin(ang)), v3_scale(m_v, std.f32.cos(ang)))
+        let p_bot = v3_add(grip, v3_scale(mdir, 0.255))
+        let p_mid = v3_add(grip, v3_scale(mdir, 0.312))
+        let p_top = v3_add(grip, v3_scale(mdir, 0.368))
+        let r_in = 0.016f32
+        let r_out = 0.074f32
+        let ht = 0.0060f32
+        let pts_f: [[f32; 3]; 8] = [
+            v3_add(v3_add(p_bot, v3_scale(rad_dir, r_in)), v3_scale(tan_dir, -ht)),
+            v3_add(v3_add(p_bot, v3_scale(rad_dir, r_in)), v3_scale(tan_dir, ht)),
+            v3_add(v3_add(p_mid, v3_scale(rad_dir, r_out)), v3_scale(tan_dir, -ht * 0.42f32)),
+            v3_add(v3_add(p_mid, v3_scale(rad_dir, r_out)), v3_scale(tan_dir, ht * 0.42f32)),
+            v3_add(v3_add(p_top, v3_scale(rad_dir, r_in)), v3_scale(tan_dir, -ht)),
+            v3_add(v3_add(p_top, v3_scale(rad_dir, r_in)), v3_scale(tan_dir, ht)),
+            v3_add(v3_add(p_mid, v3_scale(rad_dir, r_in * 0.6f32)), v3_scale(tan_dir, -ht)),
+            v3_add(v3_add(p_mid, v3_scale(rad_dir, r_in * 0.6f32)), v3_scale(tan_dir, ht)),
+        ]
+        let xyz: Vec<f32> = []
+        for p in pts_f {
+            xyz.push(p[0])
+            xyz.push(p[1])
+            xyz.push(p[2])
+        }
+        let fidx: [u32] = [
+            0, 2, 4,  0, 4, 6,
+            1, 5, 3,  1, 7, 5,
+            0, 1, 3,  0, 3, 2,
+            2, 3, 5,  2, 5, 4,
+            4, 5, 7,  4, 7, 6,
+            6, 7, 1,  6, 1, 0,
+        ]
+        let fo = s.mesh("MaceFlange_${f}", xyz, fidx)?
+        let _ = fo.flat()?.recalc_normals(false)?.mat(m.steel.mat)?
+        tag_region(fo, fidx.len(), REG_HAND_R, 1.0)?
+        parts.push(fo)
+    }
+}
+
+fn build_bow_and_quiver(
+    s: baku.Scene,
+    m: WandererMats,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    let bow_origin: [f32; 3] = [0.055, 0.194, 0.595]
+    let bow_axis = v3_norm([0.40, -0.05, 0.91])
+    let bow_bend = v3_norm([-0.90, 0.14, 0.40])
+    let bow_out = v3_norm([0.05, 0.99, 0.08])
+    let bow_pts: Vec<[f32; 3]> = []
+    let bow_rx: Vec<f32> = []
+    let bow_ry: Vec<f32> = []
+    let n_bow = 13u64
+    for i in 0u64..n_bow {
+        let u = (i.to_f32() / (n_bow - 1u64).to_f32()) * 2.0f32 - 1.0f32
+        let au = abs_f(u)
+        let s_along = u * 0.285f32
+        let curve = -0.105f32 * (1.0f32 - au * au) + 0.028f32 * std.f32.sin(au * 3.14159f32)
+        let tip_recurve = if au > 0.70f32 { -(au - 0.70f32) * 0.22f32 } else { 0.0f32 }
+        let out_z = 0.022f32 * (1.0f32 - au * au) + 0.015f32 * (1.0f32 - u)
+        let p0 = v3_add(bow_origin, v3_scale(bow_axis, s_along))
+        let p1 = v3_add(p0, v3_scale(bow_bend, curve + tip_recurve))
+        let p2 = v3_add(p1, v3_scale(bow_out, out_z))
+        bow_pts.push(p2)
+        let thick = lerp_f(0.015, 0.006, au)
+        let depth = lerp_f(0.017, 0.007, au)
+        bow_rx.push(thick)
+        bow_ry.push(depth)
+    }
+    parts.push(build_oriented_tube(s, "BoneBow", m.bone.mat, bow_pts, bow_rx, bow_ry, 6u64, true, true, REG_SPINE, 18.0)?)
+
+    let grip_pts: Vec<[f32; 3]> = [bow_pts[5], bow_pts[6], bow_pts[7]]
+    parts.push(build_oriented_tube(s, "BowGrip", m.iron.mat, grip_pts, [0.018, 0.019, 0.018], [0.020, 0.021, 0.020], 6u64, true, true, REG_SPINE, 0.0)?)
+
+    let str_pts: Vec<[f32; 3]> = [bow_pts[0], bow_pts[n_bow - 1u64]]
+    parts.push(build_oriented_tube(s, "BowString", m.iron.mat, str_pts, [0.004, 0.004], [0.004, 0.004], 4u64, true, true, REG_SPINE, 0.0)?)
+
+    let q_bot: [f32; 3] = [0.028, 0.228, 0.465]
+    let q_top: [f32; 3] = [-0.142, 0.168, 0.778]
+    let q_dir = v3_norm(v3_sub(q_top, q_bot))
+    let q_pts: Vec<[f32; 3]> = [
+        q_bot,
+        v3_add(q_bot, v3_scale(q_dir, 0.05)),
+        v3_add(q_bot, v3_scale(q_dir, 0.30)),
+        q_top,
+    ]
+    parts.push(build_oriented_tube(s, "Quiver", m.iron.mat, q_pts, [0.022, 0.032, 0.040, 0.044], [0.020, 0.028, 0.035, 0.039], 6u64, true, true, REG_SPINE, 0.0)?)
+
+    let q_rim: Vec<[f32; 3]> = [
+        v3_add(q_top, v3_scale(q_dir, -0.026)),
+        v3_add(q_top, v3_scale(q_dir, 0.004)),
+    ]
+    parts.push(build_oriented_tube(s, "QuiverRim", m.steel.mat, q_rim, [0.047, 0.047], [0.042, 0.042], 6u64, true, true, REG_SPINE, 0.0)?)
+
+    let q_u = v3_norm(v3_cross([0.0, 1.0, 0.0], q_dir))
+    let q_v = v3_norm(v3_cross(q_dir, q_u))
+    let a_ox: [f32; 4] = [-0.015, 0.014, -0.006, 0.012]
+    let a_oy: [f32; 4] = [-0.010, -0.008, 0.013, 0.010]
+    let a_len: [f32; 4] = [0.115, 0.100, 0.125, 0.095]
+    for a in 0u64..4u64 {
+        let base = v3_add(v3_add(q_top, v3_scale(q_u, a_ox[a])), v3_scale(q_v, a_oy[a]))
+        let tip = v3_add(base, v3_scale(q_dir, a_len[a]))
+        let shaft_a: Vec<[f32; 3]> = [v3_add(base, v3_scale(q_dir, -0.03)), tip]
+        parts.push(build_oriented_tube(s, "ArrowShaft_${a}", m.iron.mat, shaft_a, [0.0045, 0.0045], [0.0045, 0.0045], 4u64, true, true, REG_SPINE, 0.0)?)
+
+        let f_mid = v3_add(tip, v3_scale(q_dir, -0.024))
+        let f_pts: Vec<[f32; 3]> = [
+            v3_add(f_mid, v3_scale(q_dir, -0.024)),
+            f_mid,
+            v3_add(f_mid, v3_scale(q_dir, 0.020)),
+        ]
+        parts.push(build_oriented_tube(s, "ArrowFletch_${a}", m.bone.mat, f_pts, [0.005, 0.020, 0.004], [0.017, 0.005, 0.004], 4u64, true, true, REG_SPINE, 0.0)?)
+    }
+}
+
+pub fn build_wanderer_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_wanderer_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_boot_and_leg(s, -1.0f32, "R", m, mut parts)?
+    build_boot_and_leg(s, 1.0f32, "L", m, mut parts)?
+    build_torso_and_tunic(s, m, mut parts)?
+    build_head_mask_and_hood(s, m, mut parts)?
+    build_mantle_and_cloak(s, m, mut parts)?
+    build_arms_and_mace(s, m, mut parts)?
+    build_bow_and_quiver(s, m, mut parts)?
+
+    let hero = parts[0]
+    let rest: Vec<baku.Obj> = []
+    for i in 1u64..parts.len() {
+        rest.push(parts[i])
+    }
+    let _ = hero.join(rest)?
+    let _ = hero.recalc_normals(false)?
+
+    let b = hero.bounds()?
+    let dz = -b.min[2]
+    if abs_f(dz) > 1e-5f32 {
+        let _ = hero.move_by(0.0, 0.0, dz)?
+    }
+
+    let mats: Vec<LookMat> = [m.cloak, m.mask, m.ink, m.tunic, m.iron, m.steel, m.bone, m.gold]
+    (hero, mats)
+}
+
+pub fn bake_wanderer(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_wanderer_mesh(s)?
+    let hero = pair.0
+    let mats = pair.1
+    let mc = hero.mesh_counts()?
+    let b = hero.bounds()?
+    let _ = try {
+        std.sys.Stdio.write_out("WANDERER_SCULPT tris=${mc.tris} verts=${mc.verts} min=(${b.min[0]},${b.min[1]},${b.min[2]}) max=(${b.max[0]},${b.max[1]},${b.max[2]})\n")?
+    } catch { _ => () }
+
+    let _ = s.save_blend_ex("build/wanderer-lookdev.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Standard", look: "", exposure: 0.0, gamma: 1.0 })?
+    let _ = hero.uv_add("UVMap")?
+    let _ = hero.uv_set_active("UVMap")?
+    let _ = hero.uv_smart_project(58.0, 0.02)?
+    let _ = hero.uv_set_active_render("UVMap")?
+
+    let p_nrm = "build/tex/wanderer_normal.png"
+    let p_rgh = "build/tex/wanderer_roughness.png"
+    let p_col = "build/tex/wanderer_basecolor.png"
+    let p_met = "build/tex/wanderer_metallic.png"
+    let slots = slot_indices(mats.len())
+
+    let _ = hero.bake(baku.BakeOptions {
+        kind: .Normal,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: 32,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_nrm.clone(),
+        image_name: "wanderer_nrm",
+        material_slots: slots.clone(),
+    })?
+
+    let _ = hero.bake(baku.BakeOptions {
+        kind: .Roughness,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: 24,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_rgh.clone(),
+        image_name: "wanderer_rgh",
+        material_slots: slots.clone(),
+    })?
+
+    for rm in mats {
+        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?
+            .input("Color", rm.albedo_node, rm.albedo_out)?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    let _ = hero.bake(baku.BakeOptions {
+        kind: .Emit,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: 48,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_col.clone(),
+        image_name: "wanderer_col",
+        material_slots: slots.clone(),
+    })?
+
+    for rm in mats {
+        let mv = rm.metallic
+        let em = rm.graph.emission([mv, mv, mv], 1.0)?
+        let _ = rm.graph.output("surface", em, "Emission")?
+    }
+    let _ = hero.bake(baku.BakeOptions {
+        kind: .Emit,
+        uv_layer: "UVMap",
+        width: 512,
+        height: 512,
+        samples: 8,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_met.clone(),
+        image_name: "wanderer_met",
+        material_slots: slots.clone(),
+    })?
+
+    let _ = s.save_blend_ex("build/wanderer-uv.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: false,
+    })?
+}
+
+pub fn export_static_baked_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/wanderer-uv.blend")?
+    let objs = s.scene_objects()?
+    let meshes: Vec<baku.Obj> = []
+    for o in objs {
+        if o.kind()? == .Mesh {
+            meshes.push(o)
+        }
+    }
+
+    let img_col = s.image_load("build/tex/wanderer_basecolor.jpg", baku.ColorSpace {})?
+    let img_orm = s.image_load("build/tex/wanderer_orm.png", baku.ColorSpace { space: "Non-Color" })?
+    let img_nrm = s.image_load("build/tex/wanderer_normal_opt.png", baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img_col)?
+    let _ = s.image_pack(img_orm)?
+    let _ = s.image_pack(img_nrm)?
+
+    let g = s.graph("WandererPBR")?
+    let tc = g.image_tex_id(img_col, "sRGB")?
+    let torm = g.image_tex_id(img_orm, "Non-Color")?
+    let sep = g.node("separate_color")?.input("Color", torm, "Color")?
+    let tn = g.image_tex_id(img_nrm, "Non-Color")?
+    let nmap = g.normal_map(1.0, "TANGENT")?.input("Color", tn, "Color")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", tc, "Color")?
+        .input("Roughness", sep, "Green")?
+        .input("Metallic", sep, "Blue")?
+        .input("Normal", nmap, "Normal")?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    for m in meshes {
+        let _ = m.uv_set_active("UVMap")?
+        let _ = m.uv_set_active_render("UVMap")?
+        let _ = m.clear_materials()?
+        let _ = m.mat(g.mat)?
+    }
+
+    let _ = s.export_asset_ex("build/wanderer-static.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .Active,
+        all_vertex_colors: true,
+        draco: false,
+        selected_only: false,
+    })?
+}

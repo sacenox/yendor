@@ -1,0 +1,47 @@
+{
+  "asset": "wanderer",
+  "up_axis": "Y",
+  "forward_axis": "+Z",
+  "bone_count": 15,
+  "joint_names": ["root", "hips", "spine", "head", "arm_r", "forearm_r", "hand_r", "arm_l", "forearm_l", "thigh_r", "shin_r", "thigh_l", "shin_l", "cloak_upper", "cloak_lower"],
+  "parents": [-1, 0, 1, 2, 2, 4, 5, 2, 7, 1, 9, 1, 11, 2, 13],
+  "rest_heads": [
+    [0.0, 0.0, 0.0],
+    [0.0, 0.43500, 0.0],
+    [0.0, 0.54000, 0.0],
+    [0.0, 0.70000, 0.00600],
+    [-0.14200, 0.63500, -0.00400],
+    [-0.19200, 0.52500, 0.02600],
+    [-0.22200, 0.43800, 0.14000],
+    [0.14200, 0.63500, -0.00400],
+    [0.19200, 0.52500, 0.01800],
+    [-0.07600, 0.40500, 0.0],
+    [-0.08800, 0.21500, 0.00200],
+    [0.07600, 0.40500, 0.0],
+    [0.08800, 0.21500, 0.00200],
+    [0.0, 0.64000, -0.10500],
+    [0.0, 0.40500, -0.17500]
+  ],
+  "joints": [
+    {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+    {"index": 1, "name": "hips", "parent": 0, "rest_head": [0.0, 0.43500, 0.0]},
+    {"index": 2, "name": "spine", "parent": 1, "rest_head": [0.0, 0.54000, 0.0]},
+    {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 0.70000, 0.00600]},
+    {"index": 4, "name": "arm_r", "parent": 2, "rest_head": [-0.14200, 0.63500, -0.00400]},
+    {"index": 5, "name": "forearm_r", "parent": 4, "rest_head": [-0.19200, 0.52500, 0.02600]},
+    {"index": 6, "name": "hand_r", "parent": 5, "rest_head": [-0.22200, 0.43800, 0.14000]},
+    {"index": 7, "name": "arm_l", "parent": 2, "rest_head": [0.14200, 0.63500, -0.00400]},
+    {"index": 8, "name": "forearm_l", "parent": 7, "rest_head": [0.19200, 0.52500, 0.01800]},
+    {"index": 9, "name": "thigh_r", "parent": 1, "rest_head": [-0.07600, 0.40500, 0.0]},
+    {"index": 10, "name": "shin_r", "parent": 9, "rest_head": [-0.08800, 0.21500, 0.00200]},
+    {"index": 11, "name": "thigh_l", "parent": 1, "rest_head": [0.07600, 0.40500, 0.0]},
+    {"index": 12, "name": "shin_l", "parent": 11, "rest_head": [0.08800, 0.21500, 0.00200]},
+    {"index": 13, "name": "cloak_upper", "parent": 2, "rest_head": [0.0, 0.64000, -0.10500]},
+    {"index": 14, "name": "cloak_lower", "parent": 13, "rest_head": [0.0, 0.40500, -0.17500]}
+  ],
+  "animations": [
+    {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+    {"name": "walk", "duration": 1.00000, "frames": 24, "fps": 24, "loop": true},
+    {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+  ]
+}
