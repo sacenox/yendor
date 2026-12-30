@@ -1,0 +1,426 @@
+use baku;
+
+pub fn col_ink_deep() -> [f32; 3] { baku.srgb(0.020, 0.020, 0.027) }
+pub fn col_ink() -> [f32; 3] { baku.srgb(0.047, 0.051, 0.067) }
+pub fn col_obsidian() -> [f32; 3] { baku.srgb(0.068, 0.074, 0.094) }
+pub fn col_basalt_dark() -> [f32; 3] { baku.srgb(0.110, 0.118, 0.141) }
+pub fn col_basalt_mid() -> [f32; 3] { baku.srgb(0.157, 0.169, 0.204) }
+pub fn col_basalt_light() -> [f32; 3] { baku.srgb(0.204, 0.220, 0.259) }
+pub fn col_slate_mid() -> [f32; 3] { baku.srgb(0.220, 0.255, 0.314) }
+pub fn col_slate_light() -> [f32; 3] { baku.srgb(0.298, 0.345, 0.416) }
+pub fn col_bone_edge() -> [f32; 3] { baku.srgb(0.540, 0.560, 0.595) }
+pub fn col_crimson_deep() -> [f32; 3] { baku.srgb(0.450, 0.030, 0.048) }
+pub fn col_crimson_mid() -> [f32; 3] { baku.srgb(0.860, 0.110, 0.135) }
+pub fn col_crimson_bright() -> [f32; 3] { baku.srgb(0.920, 0.145, 0.160) }
+pub fn col_crimson_core() -> [f32; 3] { baku.srgb(1.000, 0.290, 0.227) }
+
+pub fn min_f(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+pub fn max_f(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+pub fn abs_f(x: f32) -> f32 {
+    std.f32.abs(x)
+}
+
+pub fn clamp01(x: f32) -> f32 {
+    if x < 0.0f32 { 0.0f32 } else if x > 1.0f32 { 1.0f32 } else { x }
+}
+
+pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = clamp01((x - e0) / (e1 - e0))
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+pub fn lerp_f(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn to_u8_clamped(v: f32) -> u8 {
+    let iv = (v * 255.0f32 + 0.5f32).to_i32()
+    if iv < 0 { 0u8 } else if iv > 255 { 255u8 } else { iv.to_u8() }
+}
+
+pub fn dist_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax
+    let dy = by - ay
+    let l2 = dx * dx + dy * dy
+    let t0 = if l2 > 1e-8f32 { ((px - ax) * dx + (py - ay) * dy) / l2 } else { 0.0f32 }
+    let t = clamp01(t0)
+    let ex = px - (ax + t * dx)
+    let ey = py - (ay + t * dy)
+    std.f32.sqrt(ex * ex + ey * ey)
+}
+
+pub fn dist_box_outline(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32) -> f32 {
+    let dx = abs_f(px - cx) - hx
+    let dy = abs_f(py - cy) - hy
+    let out_d = std.f32.sqrt(max_f(dx, 0.0f32) * max_f(dx, 0.0f32) + max_f(dy, 0.0f32) * max_f(dy, 0.0f32))
+    let in_d = min_f(max_f(dx, dy), 0.0f32)
+    abs_f(out_d + in_d)
+}
+
+pub fn dist_diamond_outline(px: f32, py: f32, cx: f32, cy: f32, r: f32) -> f32 {
+    abs_f((abs_f(px - cx) + abs_f(py - cy)) - r) * 0.70710678f32
+}
+
+pub fn hash21(x: f32, y: f32) -> f32 {
+    let v = std.f32.sin(x * 127.1f32 + y * 311.7f32) * 43758.5453f32
+    v - std.f32.floor(v)
+}
+
+pub struct MeshBuf {
+    pub xyz: Vec<f32>
+    pub idx: Vec<u32>
+    pub uvs: Vec<f32>
+}
+
+pub fn mesh_buf_new() -> MeshBuf {
+    MeshBuf {
+        xyz: [],
+        idx: [],
+        uvs: [],
+    }
+}
+
+pub fn mb_vert(mut mb: MeshBuf, xg: f32, yg: f32, zg: f32) -> u32 {
+    let id = (mb.xyz.len() / 3u64).to_u32()
+    mb.xyz.push(xg)
+    mb.xyz.push(-zg)
+    mb.xyz.push(yg)
+    id
+}
+
+pub fn mb_tri_uv(
+    mut mb: MeshBuf,
+    a: u32,
+    b: u32,
+    c: u32,
+    ua: f32,
+    va: f32,
+    ub: f32,
+    vb: f32,
+    uc: f32,
+    vc: f32,
+) {
+    mb.idx.push(a)
+    mb.idx.push(b)
+    mb.idx.push(c)
+    mb.uvs.push(ua)
+    mb.uvs.push(va)
+    mb.uvs.push(ub)
+    mb.uvs.push(vb)
+    mb.uvs.push(uc)
+    mb.uvs.push(vc)
+}
+
+pub fn mb_quad_uv(
+    mut mb: MeshBuf,
+    v0: u32,
+    v1: u32,
+    v2: u32,
+    v3: u32,
+    u0: f32,
+    w0: f32,
+    u1: f32,
+    w1: f32,
+    u2: f32,
+    w2: f32,
+    u3: f32,
+    w3: f32,
+) {
+    mb_tri_uv(mut mb, v0, v1, v2, u0, w0, u1, w1, u2, w2)
+    mb_tri_uv(mut mb, v0, v2, v3, u0, w0, u2, w2, u3, w3)
+}
+
+pub fn mb_finish(s: baku.Scene, name: str, mb: MeshBuf, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let o = s.mesh(name, mb.xyz, mb.idx)?
+    let _ = o.flat()?.recalc_normals(false)?
+    let _ = o.uv_named("UVMap", mb.uvs)?
+    let _ = o.uv_set_active("UVMap")?
+    let _ = o.uv_set_active_render("UVMap")?
+    let _ = o.mat(mat)?
+    o
+}
+
+pub struct RichMat {
+    pub graph: baku.MatGraph
+    pub mat: baku.Mat
+    pub albedo_node: baku.ShaderNode
+    pub albedo_out: str
+    pub metallic: f32
+    pub has_emit: bool
+    pub emit_node: baku.ShaderNode
+    pub emit_out: str
+}
+
+pub fn ruby_cx() -> f32 { -4.080f32 }
+pub fn ruby_cz() -> f32 { 0.000f32 }
+pub fn ruby_oct_flat_ratio() -> f32 { 0.28f32 }
+
+pub fn oct_ring_xy(cx: f32, cz: f32, rx: f32, rz: f32, flat: f32) -> Vec<[f32; 2]> {
+    let fx = rx * flat
+    let fz = rz * flat
+    [
+        [cx - fx, cz + rz],
+        [cx + fx, cz + rz],
+        [cx + rx, cz + fz],
+        [cx + rx, cz - fz],
+        [cx + fx, cz - rz],
+        [cx - fx, cz - rz],
+        [cx - rx, cz - fz],
+        [cx - rx, cz + fz],
+    ]
+}
+
+pub fn oct_ring_uv(uc: f32, vc: f32, ur: f32, vr: f32, flat: f32) -> Vec<[f32; 2]> {
+    let fx = ur * flat
+    let fz = vr * flat
+    [
+        [uc - fx, vc - vr],
+        [uc + fx, vc - vr],
+        [uc + ur, vc - fz],
+        [uc + ur, vc + fz],
+        [uc + fx, vc + vr],
+        [uc - fx, vc + vr],
+        [uc - ur, vc + fz],
+        [uc - ur, vc - fz],
+    ]
+}
+
+pub fn bake_hud_maps(
+    s: baku.Scene,
+    obj: baku.Obj,
+    rm: RichMat,
+    prefix: str,
+    res: u32,
+    samples_col: u32,
+    samples_nrm: u32,
+) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.save_blend_ex("build/${prefix}.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: true,
+    })?
+
+    let _ = s.color_config(baku.ColorConfig { view_transform: "Standard", look: "", exposure: 0.0, gamma: 1.0 })?
+    let _ = obj.uv_set_active("UVMap")?
+    let _ = obj.uv_set_active_render("UVMap")?
+
+    let p_nrm = "build/tex/${prefix}_normal.png"
+    let p_rgh = "build/tex/${prefix}_roughness.png"
+    let p_col = "build/tex/${prefix}_basecolor.png"
+    let p_met = "build/tex/${prefix}_metallic.png"
+    let p_emi = "build/tex/${prefix}_emission.png"
+
+    let _ = obj.bake(baku.BakeOptions {
+        kind: .Normal,
+        uv_layer: "UVMap",
+        width: res,
+        height: res,
+        samples: samples_nrm,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_nrm.clone(),
+        image_name: "${prefix}_nrm",
+        material_slots: [0u32],
+    })?
+
+    let _ = obj.bake(baku.BakeOptions {
+        kind: .Roughness,
+        uv_layer: "UVMap",
+        width: res,
+        height: res,
+        samples: 16,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_rgh.clone(),
+        image_name: "${prefix}_rgh",
+        material_slots: [0u32],
+    })?
+
+    if rm.has_emit {
+        let em = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?
+            .input("Color", rm.emit_node, rm.emit_out)?
+        let _ = rm.graph.output("surface", em, "Emission")?
+        let _ = obj.bake(baku.BakeOptions {
+            kind: .Emit,
+            uv_layer: "UVMap",
+            width: res,
+            height: res,
+            samples: 24,
+            device: "AUTO",
+            margin: 8,
+            margin_type: .AdjacentFaces,
+            normal_space: .Tangent,
+            format: .Png8,
+            path: p_emi.clone(),
+            image_name: "${prefix}_emi",
+            material_slots: [0u32],
+        })?
+    }
+
+    let em_col = rm.graph.emission([1.0, 1.0, 1.0], 1.0)?
+        .input("Color", rm.albedo_node, rm.albedo_out)?
+    let _ = rm.graph.output("surface", em_col, "Emission")?
+    let _ = obj.bake(baku.BakeOptions {
+        kind: .Emit,
+        uv_layer: "UVMap",
+        width: res,
+        height: res,
+        samples: samples_col,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_col.clone(),
+        image_name: "${prefix}_col",
+        material_slots: [0u32],
+    })?
+
+    let mv = rm.metallic
+    let em_met = rm.graph.emission([mv, mv, mv], 1.0)?
+    let _ = rm.graph.output("surface", em_met, "Emission")?
+    let _ = obj.bake(baku.BakeOptions {
+        kind: .Emit,
+        uv_layer: "UVMap",
+        width: res,
+        height: res,
+        samples: 8,
+        device: "AUTO",
+        margin: 8,
+        margin_type: .AdjacentFaces,
+        normal_space: .Tangent,
+        format: .Png8,
+        path: p_met.clone(),
+        image_name: "${prefix}_met",
+        material_slots: [0u32],
+    })?
+
+    let _ = s.save_blend_ex("build/${prefix}-uv.blend", baku.SaveBlendOptions {
+        relative_remap: true,
+        autopack: false,
+    })?
+}
+
+pub fn pack_and_export_hud_glb(
+    s: baku.Scene,
+    prefix: str,
+    has_emit: bool,
+    emit_strength: f32,
+) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/${prefix}-uv.blend")?
+    let objs = s.scene_objects()?
+    let meshes: Vec<baku.Obj> = []
+    for o in objs {
+        if o.kind()? == .Mesh {
+            meshes.push(o)
+        }
+    }
+
+    let img_col = s.image_load("build/tex/${prefix}_basecolor.jpg", baku.ColorSpace {})?
+    let img_orm = s.image_load("build/tex/${prefix}_orm.png", baku.ColorSpace { space: "Non-Color" })?
+    let img_nrm = s.image_load("build/tex/${prefix}_normal_opt.png", baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img_col)?
+    let _ = s.image_pack(img_orm)?
+    let _ = s.image_pack(img_nrm)?
+
+    let g = s.graph("Hud_${prefix}_PBR")?
+    let tc = g.image_tex_id(img_col, "sRGB")?
+    let torm = g.image_tex_id(img_orm, "Non-Color")?
+    let sep = g.node("separate_color")?.input("Color", torm, "Color")?
+    let tn = g.image_tex_id(img_nrm, "Non-Color")?
+    let nmap = g.normal_map(1.0, "TANGENT")?.input("Color", tn, "Color")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", tc, "Color")?
+        .input("Roughness", sep, "Green")?
+        .input("Metallic", sep, "Blue")?
+        .input("Normal", nmap, "Normal")?
+
+    if has_emit {
+        let img_emi = s.image_load("build/tex/${prefix}_emission.jpg", baku.ColorSpace {})?
+        let _ = s.image_pack(img_emi)?
+        let te = g.image_tex_id(img_emi, "sRGB")?
+        let _ = bsdf.input("Emission Color", te, "Color")?.float("Emission Strength", emit_strength)?
+    }
+
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    for m in meshes {
+        let _ = m.uv_set_active("UVMap")?
+        let _ = m.uv_set_active_render("UVMap")?
+        let _ = m.clear_materials()?
+        let _ = m.mat(g.mat)?
+    }
+
+    let _ = s.export_asset_ex("web/models/${prefix}.glb", baku.ExportOptions {
+        animations: false,
+        vertex_colors: .None,
+        all_vertex_colors: false,
+        draco: false,
+        selected_only: false,
+    })?
+}
+
+fn norm_x(x: f32) -> f32 {
+    (x + 5.0f32) / 10.0f32
+}
+
+fn norm_z(z: f32) -> f32 {
+    (z + 0.75f32) / 1.50f32
+}
+
+fn panel_json(x0: f32, x1: f32, y: f32, z0: f32, z1: f32) -> str {
+    let cx = 0.5f32 * (x0 + x1)
+    let cz = 0.5f32 * (z0 + z1)
+    let nx0 = norm_x(x0)
+    let nx1 = norm_x(x1)
+    let nz0 = norm_z(z0)
+    let nz1 = norm_z(z1)
+    let ncx = norm_x(cx)
+    let ncz = norm_z(cz)
+    "{\"bounds\":[${x0},${x1},${y},${z0},${z1}],\"center\":[${cx},${y},${cz}],\"norm_xz\":{\"x0\":${nx0},\"x1\":${nx1},\"z0\":${nz0},\"z1\":${nz1},\"cx\":${ncx},\"cz\":${ncz}}}"
+}
+
+fn action_key_json(key: str, label: str, x0: f32, x1: f32) -> str {
+    let y_tile = 0.530f32
+    let z0_tile = -0.480f32
+    let z1_tile = 0.120f32
+    let y_lbl = 0.440f32
+    let z0_lbl = 0.160f32
+    let z1_lbl = 0.470f32
+    let cx = 0.5f32 * (x0 + x1)
+    let cz = 0.5f32 * (z0_tile + z1_tile)
+    let nx0 = norm_x(x0)
+    let nx1 = norm_x(x1)
+    let nz0 = norm_z(z0_tile)
+    let nz1 = norm_z(z1_tile)
+    let ncx = norm_x(cx)
+    let ncz = norm_z(cz)
+    "{\"key\":\"${key}\",\"label\":\"${label}\",\"bounds\":[${x0},${x1},${y_tile},${z0_tile},${z1_tile}],\"center\":[${cx},${y_tile},${cz}],\"label_bounds\":[${x0},${x1},${y_lbl},${z0_lbl},${z1_lbl}],\"hit_bounds\":[${x0},${x1},${y_tile},${z0_tile},${z1_lbl}],\"norm_xz\":{\"x0\":${nx0},\"x1\":${nx1},\"z0\":${nz0},\"z1\":${nz1},\"cx\":${ncx},\"cz\":${ncz}}}"
+}
+
+pub fn write_hud_layout_json() needs { std.sys.Fs } {
+    let rw = panel_json(-4.540, -3.620, 0.625, -0.380, 0.380)
+    let ht = panel_json(-3.050, -1.550, 0.420, -0.210, 0.210)
+    let sp = panel_json(-1.200, 1.950, 0.450, -0.440, -0.045)
+    let mp = panel_json(-1.200, 1.950, 0.450, 0.045, 0.440)
+    let k_pack = action_key_json("i", "PACK", 2.300, 2.880)
+    let k_codex = action_key_json("D", "CODEX", 2.940, 3.520)
+    let k_search = action_key_json("s", "SEARCH", 3.580, 4.160)
+    let k_help = action_key_json("?", "HELP", 4.220, 4.800)
+
+    let json = "{\n  \"version\": 1,\n  \"coordinate_system\": \"gltf_y_up\",\n  \"models\": {\n    \"console\": \"web/models/hud-console.glb\",\n    \"ruby_well\": \"web/models/hud-ruby-well.glb\"\n  },\n  \"console_bounds\": {\n    \"min\": [-5.0, 0.0, -0.75],\n    \"max\": [5.0, 0.72, 0.75],\n    \"size\": [10.0, 0.72, 1.5],\n    \"center\": [0.0, 0.36, 0.0]\n  },\n  \"ruby_well_bounds\": {\n    \"min\": [-4.552, 0.46, -0.392],\n    \"max\": [-3.608, 0.625, 0.392],\n    \"size\": [0.944, 0.165, 0.784],\n    \"center\": [-4.08, 0.5425, 0.0],\n    \"alignment_offset\": [0.0, 0.0, 0.0]\n  },\n  \"ruby_well\": ${rw},\n  \"hunger_tray\": ${ht},\n  \"stats_panel\": ${sp},\n  \"message_panel\": ${mp},\n  \"action_keys\": {\n    \"pack\": ${k_pack},\n    \"codex\": ${k_codex},\n    \"search\": ${k_search},\n    \"help\": ${k_help}\n  }\n}\n"
+
+    let _ = try { std.sys.write_text("art/hud/layout.json", json)? } catch { _ => () }
+}

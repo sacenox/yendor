@@ -1,0 +1,123 @@
+use baku;
+
+fn setup_hud_lights(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.0005, 0.0007, 0.0012)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.12, gamma: 1.0 })?
+
+    let _ = s.light(
+        baku.area(720.0, 2.8)
+            .at(-2.8, -5.6, 5.8)
+            .look_at(-0.2, 0.0, 0.35)
+            .color(0.80, 0.88, 1.00)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(660.0, 2.2)
+            .at(5.2, -3.6, 4.6)
+            .look_at(2.6, 0.0, 0.42)
+            .color(0.76, 0.86, 1.00)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(520.0, 1.8)
+            .at(-5.4, 2.8, 3.6)
+            .look_at(-3.8, 0.0, 0.48)
+            .color(1.00, 0.10, 0.12)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(340.0, 3.4)
+            .at(0.6, 4.4, 3.8)
+            .look_at(0.0, 0.0, 0.45)
+            .color(0.56, 0.68, 0.88)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(150.0, 2.6)
+            .at(0.0, -5.2, 1.1)
+            .look_at(0.0, 0.0, 0.25)
+            .color(0.42, 0.52, 0.72)
+    )?.hide_from_camera()?
+}
+
+pub fn render_hud_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_blend("build/hud-console.blend")?
+    let _ = s.import_blend("build/hud-ruby-well.blend")?
+    setup_hud_lights(s)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "HudHeroFull34",
+        camera: baku.camera(36.0).at(-1.35, -9.80, 5.45).look_at(-0.15, 0.00, 0.34),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "HudHeroRubyClose",
+        camera: baku.camera(54.0).at(-4.35, -2.35, 1.85).look_at(-4.02, 0.02, 0.42),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 2u32,
+        name: "HudHeroKeysClose",
+        camera: baku.camera(52.0).at(3.55, -2.65, 2.85).look_at(3.55, 0.02, 0.46),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 3u32,
+        name: "HudHeroCenterClose",
+        camera: baku.camera(46.0).at(-0.55, -3.65, 3.30).look_at(-0.55, 0.00, 0.44),
+    })?
+
+    let film = baku.Film {
+        width: 840,
+        height: 520,
+        samples: 44,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/hud-cycles-hero.png", baku.ContactSheet {
+        frames: [0u32, 1u32, 2u32, 3u32],
+        columns: 2,
+    })?
+}
+
+pub fn render_hud_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.import_glb("web/models/hud-console.glb")?
+    let _ = s.import_glb("web/models/hud-ruby-well.glb")?
+    setup_hud_lights(s)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "GameHudFront",
+        camera: baku.camera(38.0).at(0.00, -8.60, 7.20).look_at(0.00, 0.00, 0.36),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "GameHudLeftClose",
+        camera: baku.camera(48.0).at(-3.15, -3.45, 3.05).look_at(-3.15, 0.02, 0.42),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 2u32,
+        name: "GameHudRightClose",
+        camera: baku.camera(44.0).at(2.35, -4.30, 3.75).look_at(2.35, 0.02, 0.46),
+    })?
+
+    let film = baku.Film {
+        width: 1440,
+        height: 440,
+        samples: 44,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/hud-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32, 2u32],
+        columns: 1,
+    })?
+}

@@ -1,0 +1,164 @@
+use baku;
+
+fn near_f(v: f32, target: f32, tol: f32) -> bool {
+    std.f32.abs(v - target) <= tol
+}
+
+fn read_u32_le(buf: [u8], off: u64) -> u32 {
+    let b0 = buf[off].to_u32()
+    let b1 = buf[off + 1u64].to_u32()
+    let b2 = buf[off + 2u64].to_u32()
+    let b3 = buf[off + 3u64].to_u32()
+    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
+}
+
+fn has_substr(hay: [u8], needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0u64 || nb.len() > hay.len() {
+        return false
+    }
+    let lim = hay.len() - nb.len() + 1u64
+    for i in 0u64..lim {
+        let ok = true
+        for j in 0u64..nb.len() {
+            if hay[i + j] != nb[j] {
+                ok = false
+                break
+            }
+        }
+        if ok {
+            return true
+        }
+    }
+    false
+}
+
+struct GlbStats {
+    meshes: u64
+    tris: u64
+    verts: u64
+    mats: u64
+    slots: u64
+    bytes: u64
+    min_x: f32
+    max_x: f32
+    min_y_up: f32
+    max_y_up: f32
+    min_z_g: f32
+    max_z_g: f32
+}
+
+fn inspect_glb(s: baku.Scene, path: str, max_tris: u64, max_bytes: u64) -> GlbStats needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let raw = try { std.sys.Fs.read(path)? } catch { _ => [] }
+    let byte_sz = raw.len()
+    if byte_sz < 28u64 || byte_sz > max_bytes {
+        let _ = s.object("QA_FAIL_SIZE_${path}_${byte_sz}")?
+    }
+    let jlen = read_u32_le(raw, 12u64).to_u64()
+    let jbytes: Vec<u8> = []
+    for i in 0u64..jlen {
+        jbytes.push(raw[20u64 + i])
+    }
+
+    if !has_substr(jbytes, "\"baseColorTexture\"")
+        || !has_substr(jbytes, "\"metallicRoughnessTexture\"")
+        || !has_substr(jbytes, "\"normalTexture\"")
+        || !has_substr(jbytes, "\"emissiveTexture\"")
+    {
+        let _ = s.object("QA_FAIL_MISSING_PBR_TEXTURES_${path}")?
+    }
+
+    let before = s.scene_objects()?.len()
+    let _ = s.import_glb(path)?
+    let after = s.scene_objects()?
+
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_yb = 1e9f32
+    let max_yb = -1e9f32
+    let min_zb = 1e9f32
+    let max_zb = -1e9f32
+    let meshes = 0u64
+    let tris = 0u64
+    let verts = 0u64
+    let slots = 0u64
+
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            meshes = meshes + 1u64
+            let b = o.bounds()?
+            if b.min[0] < min_x { min_x = b.min[0] }
+            if b.max[0] > max_x { max_x = b.max[0] }
+            if b.min[1] < min_yb { min_yb = b.min[1] }
+            if b.max[1] > max_yb { max_yb = b.max[1] }
+            if b.min[2] < min_zb { min_zb = b.min[2] }
+            if b.max[2] > max_zb { max_zb = b.max[2] }
+            let mc = o.mesh_counts()?
+            tris = tris + mc.tris
+            verts = verts + mc.verts
+            let sl = o.material_slots()?
+            slots = slots + sl.len()
+        }
+    }
+
+    let mats = s.materials()?.len()
+    if meshes == 0u64 || mats == 0u64 || slots == 0u64 {
+        let _ = s.object("QA_FAIL_EMPTY_${path}")?
+    }
+    if tris == 0u64 || tris > max_tris {
+        let _ = s.object("QA_FAIL_TRIS_${path}_${tris}_MAX_${max_tris}")?
+    }
+
+    GlbStats {
+        meshes: meshes,
+        tris: tris,
+        verts: verts,
+        mats: mats,
+        slots: slots,
+        bytes: byte_sz,
+        min_x: min_x,
+        max_x: max_x,
+        min_y_up: min_zb,
+        max_y_up: max_zb,
+        min_z_g: -max_yb,
+        max_z_g: -min_yb,
+    }
+}
+
+pub fn check_hud_glbs(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let cs = inspect_glb(s, "web/models/hud-console.glb", 3200u64, 1572864u64)?
+    let rs = inspect_glb(s, "web/models/hud-ruby-well.glb", 400u64, 1572864u64)?
+
+    let tol = 0.005f32
+    if !near_f(cs.min_x, -5.000, tol) || !near_f(cs.max_x, 5.000, tol) {
+        let _ = s.object("QA_FAIL_CONSOLE_X_${cs.min_x}_${cs.max_x}")?
+    }
+    if !near_f(cs.min_z_g, -0.750, tol) || !near_f(cs.max_z_g, 0.750, tol) {
+        let _ = s.object("QA_FAIL_CONSOLE_Z_${cs.min_z_g}_${cs.max_z_g}")?
+    }
+    if !near_f(cs.min_y_up, 0.000, 0.002) {
+        let _ = s.object("QA_FAIL_CONSOLE_Y_MIN_${cs.min_y_up}")?
+    }
+
+    let r_cx = 0.5f32 * (rs.min_x + rs.max_x)
+    let r_cz = 0.5f32 * (rs.min_z_g + rs.max_z_g)
+    if !near_f(r_cx, ruby_cx(), 0.003) || !near_f(r_cz, ruby_cz(), 0.003) {
+        let _ = s.object("QA_FAIL_RUBY_ALIGNMENT_${r_cx}_${r_cz}")?
+    }
+    if rs.min_y_up < 0.432f32 || rs.max_y_up > 0.700f32 {
+        let _ = s.object("QA_FAIL_RUBY_SEAT_Y_${rs.min_y_up}_${rs.max_y_up}")?
+    }
+
+    let c_sx = cs.max_x - cs.min_x
+    let c_sy = cs.max_y_up - cs.min_y_up
+    let c_sz = cs.max_z_g - cs.min_z_g
+    let r_sx = rs.max_x - rs.min_x
+    let r_sy = rs.max_y_up - rs.min_y_up
+    let r_sz = rs.max_z_g - rs.min_z_g
+
+    let report = "hud-console: meshes=${cs.meshes} tris=${cs.tris} verts=${cs.verts} bytes=${cs.bytes} x=[${cs.min_x},${cs.max_x}] y=[${cs.min_y_up},${cs.max_y_up}] z=[${cs.min_z_g},${cs.max_z_g}] size=(${c_sx},${c_sy},${c_sz})\nhud-ruby-well: meshes=${rs.meshes} tris=${rs.tris} verts=${rs.verts} bytes=${rs.bytes} x=[${rs.min_x},${rs.max_x}] y=[${rs.min_y_up},${rs.max_y_up}] z=[${rs.min_z_g},${rs.max_z_g}] size=(${r_sx},${r_sy},${r_sz}) align_center=(${r_cx},${r_cz})\n"
+
+    let _ = try { std.sys.write_text("build/qa_hud.txt", report)? } catch { _ => () }
+    let _ = try { std.sys.Stdio.write_out(report)? } catch { _ => () }
+}

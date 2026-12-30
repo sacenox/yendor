@@ -1,0 +1,218 @@
+use baku;
+
+fn ruby_surface_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let w = 512u32
+    let h = 512u32
+    let pixels: Vec<u8> = []
+    for yi in 0u32..h {
+        let v = 1.0f32 - (yi.to_f32() + 0.5f32) / h.to_f32()
+        for xi in 0u32..w {
+            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
+            let dx = (u - 0.5f32) * 2.0f32
+            let dy = (v - 0.5f32) * 2.0f32
+            let rad = std.f32.sqrt(dx * dx + dy * dy)
+            let dia = (abs_f(dx) + abs_f(dy)) * 0.70710678f32
+            let r_eff = lerp_f(rad, dia, 0.60f32)
+
+            let core = 1.0f32 - smoothstep(0.05f32, 0.58f32, r_eff)
+            let rim_dark = smoothstep(0.56f32, 0.94f32, r_eff)
+
+            let d_facet_ring = abs_f(dia - 0.45f32)
+            let d_inner_ring = abs_f(dia - 0.22f32)
+            let d_ax1 = dist_seg(dx, dy, -0.72, 0.0, 0.72, 0.0)
+            let d_ax2 = dist_seg(dx, dy, 0.0, -0.72, 0.0, 0.72)
+            let d_dg1 = dist_seg(dx, dy, -0.52, -0.52, 0.52, 0.52)
+            let d_dg2 = dist_seg(dx, dy, -0.52, 0.52, 0.52, -0.52)
+
+            let d_ridge = min_f(min_f(d_facet_ring, d_inner_ring), min_f(min_f(d_ax1, d_ax2), min_f(d_dg1, d_dg2)) * 1.20f32)
+            let ridge_hi = (1.0f32 - smoothstep(0.008f32, 0.038f32, d_ridge)) * (1.0f32 - smoothstep(0.56f32, 0.86f32, r_eff))
+
+            let sw1 = dist_seg(dx, dy, -0.22, 0.14, 0.05, 0.22)
+            let sw2 = dist_seg(dx, dy, 0.05, 0.22, 0.26, 0.05)
+            let sw3 = dist_seg(dx, dy, -0.18, -0.20, 0.14, -0.09)
+            let swirl = (1.0f32 - smoothstep(0.014f32, 0.088f32, min_f(min_f(sw1, sw2), sw3))) * (1.0f32 - rim_dark)
+
+            let glow = clamp01(core * 0.84f32 + ridge_hi * 0.24f32 + swirl * 0.18f32 - rim_dark * 0.65f32)
+            let height = clamp01(0.50f32 + ridge_hi * 0.24f32 + core * 0.14f32 - rim_dark * 0.24f32)
+            let rough_mask = clamp01(0.14f32 + rim_dark * 0.18f32 - ridge_hi * 0.05f32)
+
+            pixels.push(to_u8_clamped(glow))
+            pixels.push(to_u8_clamped(height))
+            pixels.push(to_u8_clamped(rough_mask))
+            pixels.push(255u8)
+        }
+    }
+    let img = s.image_from_rgba8("HudRubyMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img)?
+    img
+}
+
+fn make_ruby_mat(s: baku.Scene, mask_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("HudRubyWellMat")?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(9.0, 5.0, 0.55)?.input("Vector", tc, "Object")?
+    let n2 = g.voronoi(6.5, "F1")?.input("Vector", tc, "Object")?
+
+    let mtex = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", tc, "UV")?
+    let mrgb = g.node("separate_color")?.input("Color", mtex, "Color")?
+
+    let n_mod = g.map_range(0.25, 0.75, -0.07, 0.07, true)?.input("Value", n1, "Fac")?
+    let glow_raw = g.math("ADD")?
+        .input("Value", mrgb, "Red")?
+        .input("Value_001", n_mod, "Result")?
+    let glow_clamped = g.clamp(0.0, 1.0)?.input("Value", glow_raw, "Value")?
+
+    let ao = g.ao(0.18, 12)?
+    let ao_fac = g.map_range(0.18, 0.90, 0.45, 1.0, true)?.input("Value", ao, "AO")?
+
+    let albedo_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.06, color: [0.095, 0.002, 0.004, 1.0] },
+        baku.RampStop { pos: 0.36, color: [0.380, 0.004, 0.006, 1.0] },
+        baku.RampStop { pos: 0.74, color: [0.780, 0.010, 0.010, 1.0] },
+        baku.RampStop { pos: 0.96, color: [1.000, 0.052, 0.018, 1.0] },
+    ])?.input("Fac", glow_clamped, "Result")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(0.020, 4)?
+    let ed = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let eramp = g.color_ramp([
+        baku.RampStop { pos: 0.06, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.36, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ed, "Value")?
+    let efac = g.math("MULTIPLY")?
+        .input("Value", eramp, "Color")?
+        .float("Value_001", 0.28)?
+
+    let col_ao = g.mix_color("MULTIPLY", 0.88)?
+        .input("A", albedo_ramp, "Color")?
+        .input("B", ao_fac, "Result")?
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", efac, "Value")?
+        .input("A", col_ao, "Result")?
+        .vec("B", col_crimson_core())?
+
+    let emit_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.08, color: [0.070, 0.001, 0.003, 1.0] },
+        baku.RampStop { pos: 0.42, color: [0.420, 0.004, 0.006, 1.0] },
+        baku.RampStop { pos: 0.76, color: [0.880, 0.012, 0.009, 1.0] },
+        baku.RampStop { pos: 0.96, color: [1.000, 0.065, 0.022, 1.0] },
+    ])?.input("Fac", glow_clamped, "Result")?
+
+    let rough_val = g.map_range(0.0, 1.0, 0.11, 0.24, true)?.input("Value", mrgb, "Blue")?
+
+    let h_cryst = g.math("MULTIPLY")?
+        .input("Value", n2, "Distance")?
+        .float("Value_001", 0.14)?
+    let h_sum = g.math("ADD")?
+        .input("Value", mrgb, "Green")?
+        .input("Value_001", h_cryst, "Value")?
+    let bump = g.bump(0.16, 0.007)?
+        .input("Height", h_sum, "Value")?
+        .input("Normal", bev, "Normal")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", final_col, "Result")?
+        .float("Metallic", 0.06)?
+        .input("Roughness", rough_val, "Result")?
+        .float("Coat Weight", 0.90)?
+        .float("Coat Roughness", 0.08)?
+        .input("Normal", bump, "Normal")?
+        .input("Emission Color", emit_ramp, "Color")?
+        .float("Emission Strength", 1.35)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: final_col,
+        albedo_out: "Result",
+        metallic: 0.06,
+        has_emit: true,
+        emit_node: emit_ramp,
+        emit_out: "Color",
+    }
+}
+
+fn oct_ring_xy_16(cx: f32, cz: f32, rx: f32, rz: f32, flat: f32) -> Vec<[f32; 2]> {
+    let base = oct_ring_xy(cx, cz, rx, rz, flat)
+    let out: Vec<[f32; 2]> = []
+    for i in 0u64..8u64 {
+        let ni = (i + 1u64) % 8u64
+        out.push(base[i])
+        out.push([0.5f32 * (base[i][0] + base[ni][0]), 0.5f32 * (base[i][1] + base[ni][1])])
+    }
+    out
+}
+
+fn oct_ring_uv_16(uc: f32, vc: f32, ur: f32, vr: f32, flat: f32) -> Vec<[f32; 2]> {
+    let base = oct_ring_uv(uc, vc, ur, vr, flat)
+    let out: Vec<[f32; 2]> = []
+    for i in 0u64..8u64 {
+        let ni = (i + 1u64) % 8u64
+        out.push(base[i])
+        out.push([0.5f32 * (base[i][0] + base[ni][0]), 0.5f32 * (base[i][1] + base[ni][1])])
+    }
+    out
+}
+
+fn build_ruby_mesh(s: baku.Scene, mat: baku.Mat) -> baku.Obj needs { baku.Baku } fails { baku.BaError } {
+    let mb = mesh_buf_new()
+    let cx = ruby_cx()
+    let cz = ruby_cz()
+    let flat = ruby_oct_flat_ratio()
+
+    let r0_xy = oct_ring_xy_16(cx, cz, 0.464, 0.384, flat)
+    let r1_xy = oct_ring_xy_16(cx, cz, 0.472, 0.392, flat)
+    let r2_xy = oct_ring_xy_16(cx, cz, 0.382, 0.315, flat)
+    let r3_xy = oct_ring_xy_16(cx, cz, 0.238, 0.196, flat)
+    let r4_xy = oct_ring_xy_16(cx, cz, 0.112, 0.092, flat)
+
+    let r0_uv = oct_ring_uv_16(0.50, 0.50, 0.47, 0.47, flat)
+    let r1_uv = oct_ring_uv_16(0.50, 0.50, 0.42, 0.42, flat)
+    let r2_uv = oct_ring_uv_16(0.50, 0.50, 0.33, 0.33, flat)
+    let r3_uv = oct_ring_uv_16(0.50, 0.50, 0.20, 0.20, flat)
+    let r4_uv = oct_ring_uv_16(0.50, 0.50, 0.10, 0.10, flat)
+
+    let v0: Vec<u32> = []
+    let v1: Vec<u32> = []
+    let v2: Vec<u32> = []
+    let v3: Vec<u32> = []
+    let v4: Vec<u32> = []
+
+    for i in 0u64..16u64 {
+        let p0 = r0_xy[i]
+        let p1 = r1_xy[i]
+        let p2 = r2_xy[i]
+        let p3 = r3_xy[i]
+        let p4 = r4_xy[i]
+        v0.push(mb_vert(mut mb, p0[0], 0.460, p0[1]))
+        v1.push(mb_vert(mut mb, p1[0], 0.562, p1[1]))
+        v2.push(mb_vert(mut mb, p2[0], 0.594, p2[1]))
+        v3.push(mb_vert(mut mb, p3[0], 0.614, p3[1]))
+        v4.push(mb_vert(mut mb, p4[0], 0.622, p4[1]))
+    }
+
+    let v_top = mb_vert(mut mb, cx, 0.625, cz)
+    let v_bot = mb_vert(mut mb, cx, 0.460, cz)
+
+    for i in 0u64..16u64 {
+        let ni = (i + 1u64) % 16u64
+        mb_quad_uv(mut mb, v0[i], v0[ni], v1[ni], v1[i], r0_uv[i][0], r0_uv[i][1], r0_uv[ni][0], r0_uv[ni][1], r1_uv[ni][0], r1_uv[ni][1], r1_uv[i][0], r1_uv[i][1])
+        mb_quad_uv(mut mb, v1[i], v1[ni], v2[ni], v2[i], r1_uv[i][0], r1_uv[i][1], r1_uv[ni][0], r1_uv[ni][1], r2_uv[ni][0], r2_uv[ni][1], r2_uv[i][0], r2_uv[i][1])
+        mb_quad_uv(mut mb, v2[i], v2[ni], v3[ni], v3[i], r2_uv[i][0], r2_uv[i][1], r2_uv[ni][0], r2_uv[ni][1], r3_uv[ni][0], r3_uv[ni][1], r3_uv[i][0], r3_uv[i][1])
+        mb_quad_uv(mut mb, v3[i], v3[ni], v4[ni], v4[i], r3_uv[i][0], r3_uv[i][1], r3_uv[ni][0], r3_uv[ni][1], r4_uv[ni][0], r4_uv[ni][1], r4_uv[i][0], r4_uv[i][1])
+        mb_tri_uv(mut mb, v4[i], v4[ni], v_top, r4_uv[i][0], r4_uv[i][1], r4_uv[ni][0], r4_uv[ni][1], 0.50, 0.50)
+        mb_tri_uv(mut mb, v0[ni], v0[i], v_bot, 0.06, 0.06, 0.08, 0.06, 0.07, 0.08)
+    }
+
+    mb_finish(s, "HudRubyWell", mb, mat)?
+}
+
+pub fn build_hud_ruby(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let mask_img = ruby_surface_mask(s)?
+    let rm = make_ruby_mat(s, mask_img)?
+    let obj = build_ruby_mesh(s, rm.mat)?
+    bake_hud_maps(s, obj, rm, "hud-ruby-well", 512, 36, 20)?
+}

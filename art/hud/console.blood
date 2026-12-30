@@ -1,0 +1,842 @@
+use baku;
+
+fn uv_r3(x: f32, z: f32) -> [f32; 2] {
+    let u = 0.02f32 + 0.96f32 * clamp01((x + 3.65f32) / 8.65f32)
+    let v = 0.48f32 - 0.24f32 * clamp01((z + 0.66f32) / 1.28f32)
+    [u, v]
+}
+
+fn uv_r4(x: f32, t_up: f32) -> [f32; 2] {
+    let u = 0.02f32 + 0.74f32 * clamp01((x + 3.65f32) / 8.65f32)
+    let v = 0.03f32 + 0.17f32 * clamp01(t_up)
+    [u, v]
+}
+
+fn uv_r5_back(x: f32, t_up: f32) -> [f32; 2] {
+    let u = 0.79f32 + 0.125f32 * clamp01((x + 3.65f32) / 8.65f32)
+    let v = 0.13f32 + 0.07f32 * clamp01(t_up)
+    [u, v]
+}
+
+fn uv_r5_right(z: f32, t_up: f32) -> [f32; 2] {
+    let u = 0.93f32 + 0.05f32 * clamp01((z + 0.75f32) / 1.50f32)
+    let v = 0.13f32 + 0.07f32 * clamp01(t_up)
+    [u, v]
+}
+
+fn uv_r5_bot(x: f32, z: f32) -> [f32; 2] {
+    let u = 0.79f32 + 0.19f32 * clamp01((x + 5.00f32) / 10.00f32)
+    let v = 0.03f32 + 0.07f32 * clamp01((z + 0.75f32) / 1.50f32)
+    [u, v]
+}
+
+fn emit_quad_r3(
+    mut mb: MeshBuf,
+    x0: f32, y0: f32, z0: f32,
+    x1: f32, y1: f32, z1: f32,
+    x2: f32, y2: f32, z2: f32,
+    x3: f32, y3: f32, z3: f32,
+) {
+    let v0 = mb_vert(mut mb, x0, y0, z0)
+    let v1 = mb_vert(mut mb, x1, y1, z1)
+    let v2 = mb_vert(mut mb, x2, y2, z2)
+    let v3 = mb_vert(mut mb, x3, y3, z3)
+    let t0 = uv_r3(x0, z0)
+    let t1 = uv_r3(x1, z1)
+    let t2 = uv_r3(x2, z2)
+    let t3 = uv_r3(x3, z3)
+    mb_quad_uv(mut mb, v0, v1, v2, v3, t0[0], t0[1], t1[0], t1[1], t2[0], t2[1], t3[0], t3[1])
+}
+
+fn emit_chipped_front_skirt(
+    mut mb: MeshBuf,
+    xs: [f32],
+    chips: [f32],
+    y_bot: f32, z_bot: f32,
+    y_mid: f32, z_mid: f32,
+    y_top: f32, z_top: f32,
+) {
+    let n = xs.len()
+    let va: Vec<u32> = []
+    let vb: Vec<u32> = []
+    let vc: Vec<u32> = []
+    for i in 0u64..n {
+        let x = xs[i]
+        let c = chips[i]
+        va.push(mb_vert(mut mb, x, y_bot, z_bot))
+        vb.push(mb_vert(mut mb, x, y_mid + c * 0.8f32, z_mid - abs_f(c) * 0.6f32))
+        vc.push(mb_vert(mut mb, x, y_top + c, z_top))
+    }
+    for i in 0u64..(n - 1u64) {
+        let x0 = xs[i]
+        let x1 = xs[i + 1u64]
+        let ua0 = uv_r4(x0, 0.0)
+        let ua1 = uv_r4(x1, 0.0)
+        let ub0 = uv_r4(x0, 0.62)
+        let ub1 = uv_r4(x1, 0.62)
+        let uc0 = uv_r4(x0, 1.0)
+        let uc1 = uv_r4(x1, 1.0)
+        mb_quad_uv(mut mb, va[i], va[i + 1u64], vb[i + 1u64], vb[i], ua0[0], ua0[1], ua1[0], ua1[1], ub1[0], ub1[1], ub0[0], ub0[1])
+        mb_quad_uv(mut mb, vb[i], vb[i + 1u64], vc[i + 1u64], vc[i], ub0[0], ub0[1], ub1[0], ub1[1], uc1[0], uc1[1], uc0[0], uc0[1])
+    }
+}
+
+fn emit_chipped_back_skirt(
+    mut mb: MeshBuf,
+    xs: [f32],
+    chips: [f32],
+    y_bot: f32, z_bot: f32,
+    y_mid: f32, z_mid: f32,
+    y_top: f32, z_top: f32,
+) {
+    let n = xs.len()
+    let va: Vec<u32> = []
+    let vb: Vec<u32> = []
+    let vc: Vec<u32> = []
+    for i in 0u64..n {
+        let x = xs[i]
+        let c = chips[i]
+        va.push(mb_vert(mut mb, x, y_bot, z_bot))
+        vb.push(mb_vert(mut mb, x, y_mid + c * 0.8f32, z_mid + abs_f(c) * 0.6f32))
+        vc.push(mb_vert(mut mb, x, y_top + c, z_top))
+    }
+    for i in 0u64..(n - 1u64) {
+        let x0 = xs[i]
+        let x1 = xs[i + 1u64]
+        let ua0 = uv_r5_back(x0, 0.0)
+        let ua1 = uv_r5_back(x1, 0.0)
+        let ub0 = uv_r5_back(x0, 0.62)
+        let ub1 = uv_r5_back(x1, 0.62)
+        let uc0 = uv_r5_back(x0, 1.0)
+        let uc1 = uv_r5_back(x1, 1.0)
+        mb_quad_uv(mut mb, va[i + 1u64], va[i], vb[i], vb[i + 1u64], ua1[0], ua1[1], ua0[0], ua0[1], ub0[0], ub0[1], ub1[0], ub1[1])
+        mb_quad_uv(mut mb, vb[i + 1u64], vb[i], vc[i], vc[i + 1u64], ub1[0], ub1[1], ub0[0], ub0[1], uc0[0], uc0[1], uc1[0], uc1[1])
+    }
+}
+
+fn emit_chipped_rail_r3(
+    mut mb: MeshBuf,
+    xs: [f32],
+    chips_out: [f32],
+    z_out: f32,
+    z_in: f32,
+    y_base: f32,
+    front_side: bool,
+) {
+    let n = xs.len()
+    for i in 0u64..(n - 1u64) {
+        let x0 = xs[i]
+        let x1 = xs[i + 1u64]
+        let y0 = y_base + chips_out[i]
+        let y1 = y_base + chips_out[i + 1u64]
+        if front_side {
+            emit_quad_r3(mut mb, x0, y0, z_out, x1, y1, z_out, x1, y_base, z_in, x0, y_base, z_in)
+        } else {
+            emit_quad_r3(mut mb, x0, y_base, z_in, x1, y_base, z_in, x1, y1, z_out, x0, y0, z_out)
+        }
+    }
+}
+
+fn add_ruby_bastion(mut mb: MeshBuf) {
+    let cx = ruby_cx()
+    let cz = ruby_cz()
+    let flat = ruby_oct_flat_ratio()
+
+    let r0 = oct_ring_xy(cx, cz, 0.920, 0.750, flat)
+    let r1 = oct_ring_xy(cx, cz, 0.878, 0.714, flat)
+    let r2 = oct_ring_xy(cx, cz, 0.818, 0.665, flat)
+    let r3 = oct_ring_xy(cx, cz, 0.782, 0.635, flat)
+    let r4 = oct_ring_xy(cx, cz, 0.700, 0.572, flat)
+    let r5 = oct_ring_xy(cx, cz, 0.515, 0.425, flat)
+    let r6 = oct_ring_xy(cx, cz, 0.464, 0.384, flat)
+    let r7 = oct_ring_xy(cx, cz, 0.415, 0.342, flat)
+
+    let u0 = oct_ring_uv(0.25, 0.75, 0.220, 0.220, flat)
+    let u1 = oct_ring_uv(0.25, 0.75, 0.186, 0.186, flat)
+    let u2 = oct_ring_uv(0.25, 0.75, 0.160, 0.160, flat)
+    let u3 = oct_ring_uv(0.25, 0.75, 0.132, 0.132, flat)
+    let u4 = oct_ring_uv(0.25, 0.75, 0.108, 0.108, flat)
+    let u5 = oct_ring_uv(0.25, 0.75, 0.080, 0.080, flat)
+    let u6 = oct_ring_uv(0.25, 0.75, 0.052, 0.052, flat)
+    let u7 = oct_ring_uv(0.25, 0.75, 0.028, 0.028, flat)
+
+    let v0: Vec<u32> = []
+    let v1: Vec<u32> = []
+    let v2: Vec<u32> = []
+    let v3: Vec<u32> = []
+    let v4: Vec<u32> = []
+    let v5: Vec<u32> = []
+    let v6: Vec<u32> = []
+    let v7: Vec<u32> = []
+
+    let chip_y: [f32] = [0.000, -0.015, -0.005, -0.012, 0.000, -0.014, -0.004, -0.011]
+    let chip_r: [f32] = [1.000, 0.984, 1.008, 0.988, 1.000, 0.986, 1.006, 0.990]
+
+    for i in 0u64..8u64 {
+        let cr = chip_r[i]
+        let cy = chip_y[i]
+        v0.push(mb_vert(mut mb, r0[i][0], 0.000, r0[i][1]))
+        v1.push(mb_vert(mut mb, cx + (r1[i][0] - cx) * cr, 0.240 + cy, cz + (r1[i][1] - cz) * cr))
+        v2.push(mb_vert(mut mb, cx + (r2[i][0] - cx) * cr, 0.435 + cy, cz + (r2[i][1] - cz) * cr))
+        v3.push(mb_vert(mut mb, cx + (r3[i][0] - cx) * cr, 0.630 + cy, cz + (r3[i][1] - cz) * cr))
+        v4.push(mb_vert(mut mb, r4[i][0], 0.720 + cy * 0.7f32, r4[i][1]))
+        v5.push(mb_vert(mut mb, r5[i][0], 0.700, r5[i][1]))
+        v6.push(mb_vert(mut mb, r6[i][0], 0.558, r6[i][1]))
+        v7.push(mb_vert(mut mb, r7[i][0], 0.432, r7[i][1]))
+    }
+
+    let v_floor = mb_vert(mut mb, cx, 0.432, cz)
+    let v_bot = mb_vert(mut mb, cx, 0.000, cz)
+
+    for i in 0u64..8u64 {
+        let ni = (i + 1u64) % 8u64
+        mb_quad_uv(mut mb, v0[i], v0[ni], v1[ni], v1[i], u0[i][0], u0[i][1], u0[ni][0], u0[ni][1], u1[ni][0], u1[ni][1], u1[i][0], u1[i][1])
+        mb_quad_uv(mut mb, v1[i], v1[ni], v2[ni], v2[i], u1[i][0], u1[i][1], u1[ni][0], u1[ni][1], u2[ni][0], u2[ni][1], u2[i][0], u2[i][1])
+        mb_quad_uv(mut mb, v2[i], v2[ni], v3[ni], v3[i], u2[i][0], u2[i][1], u2[ni][0], u2[ni][1], u3[ni][0], u3[ni][1], u3[i][0], u3[i][1])
+        mb_quad_uv(mut mb, v3[i], v3[ni], v4[ni], v4[i], u3[i][0], u3[i][1], u3[ni][0], u3[ni][1], u4[ni][0], u4[ni][1], u4[i][0], u4[i][1])
+        mb_quad_uv(mut mb, v4[i], v4[ni], v5[ni], v5[i], u4[i][0], u4[i][1], u4[ni][0], u4[ni][1], u5[ni][0], u5[ni][1], u5[i][0], u5[i][1])
+        mb_quad_uv(mut mb, v5[i], v5[ni], v6[ni], v6[i], u5[i][0], u5[i][1], u5[ni][0], u5[ni][1], u6[ni][0], u6[ni][1], u6[i][0], u6[i][1])
+        mb_quad_uv(mut mb, v6[i], v6[ni], v7[ni], v7[i], u6[i][0], u6[i][1], u6[ni][0], u6[ni][1], u7[ni][0], u7[ni][1], u7[i][0], u7[i][1])
+        mb_tri_uv(mut mb, v7[i], v7[ni], v_floor, u7[i][0], u7[i][1], u7[ni][0], u7[ni][1], 0.25, 0.75)
+
+        let bt0 = uv_r5_bot(r0[ni][0], r0[ni][1])
+        let bt1 = uv_r5_bot(r0[i][0], r0[i][1])
+        let btc = uv_r5_bot(cx, cz)
+        mb_tri_uv(mut mb, v0[ni], v0[i], v_bot, bt0[0], bt0[1], bt1[0], bt1[1], btc[0], btc[1])
+    }
+}
+
+fn add_hunger_zone(mut mb: MeshBuf) {
+    let x_weld = -3.620f32
+    let x0 = -3.220f32
+    let x1 = -1.420f32
+
+    let f_xs: [f32] = [-3.620, -3.220, -2.780, -2.180, -1.680, -1.420]
+    let f_ch: [f32] = [-0.040, 0.000, -0.014, 0.000, -0.012, 0.000]
+    let b_ch: [f32] = [-0.060, 0.000, -0.008, -0.015, 0.000, 0.000]
+
+    emit_chipped_front_skirt(mut mb, f_xs, f_ch, 0.000, 0.750, 0.420, 0.625, 0.500, 0.560)
+    emit_chipped_back_skirt(mut mb, f_xs, b_ch, 0.000, -0.750, 0.455, -0.625, 0.520, -0.560)
+
+    emit_quad_r3(mut mb, x_weld, 0.460, 0.560, x0, 0.500, 0.560, x0, 0.520, -0.560, x_weld, 0.460, -0.560)
+
+    let r_xs: [f32] = [-3.220, -2.780, -2.180, -1.680, -1.420]
+    let r_fch: [f32] = [0.000, -0.014, 0.000, -0.012, 0.000]
+    let r_bch: [f32] = [0.000, -0.008, -0.015, 0.000, 0.000]
+
+    emit_chipped_rail_r3(mut mb, r_xs, r_fch, 0.560, 0.285, 0.500, true)
+    emit_chipped_rail_r3(mut mb, r_xs, r_bch, -0.560, -0.285, 0.520, false)
+
+    emit_quad_r3(mut mb, x0, 0.500, 0.285, -3.120, 0.500, 0.285, -3.120, 0.520, -0.285, x0, 0.520, -0.285)
+    emit_quad_r3(mut mb, -1.480, 0.500, 0.285, x1, 0.500, 0.285, x1, 0.520, -0.285, -1.480, 0.520, -0.285)
+
+    emit_quad_r3(mut mb, -3.120, 0.500, 0.285, -1.480, 0.500, 0.285, -1.550, 0.420, 0.210, -3.050, 0.420, 0.210)
+    emit_quad_r3(mut mb, -1.480, 0.500, 0.285, -1.480, 0.520, -0.285, -1.550, 0.420, -0.210, -1.550, 0.420, 0.210)
+    emit_quad_r3(mut mb, -1.480, 0.520, -0.285, -3.120, 0.520, -0.285, -3.050, 0.420, -0.210, -1.550, 0.420, -0.210)
+    emit_quad_r3(mut mb, -3.120, 0.520, -0.285, -3.120, 0.500, 0.285, -3.050, 0.420, 0.210, -3.050, 0.420, -0.210)
+
+    emit_quad_r3(mut mb, -3.050, 0.420, 0.210, -1.550, 0.420, 0.210, -1.550, 0.420, -0.210, -3.050, 0.420, -0.210)
+
+    let lx0 = mb_vert(mut mb, x_weld, 0.000, 0.750)
+    let lx1 = mb_vert(mut mb, x_weld, 0.000, -0.750)
+    let lx2 = mb_vert(mut mb, x_weld, 0.460, -0.560)
+    let lx3 = mb_vert(mut mb, x_weld, 0.460, 0.560)
+    let lu0 = uv_r3(x_weld, 0.62)
+    let lu1 = uv_r3(x_weld, -0.62)
+    let lu2 = uv_r3(x_weld + 0.04, -0.56)
+    let lu3 = uv_r3(x_weld + 0.04, 0.56)
+    mb_quad_uv(mut mb, lx1, lx0, lx3, lx2, lu1[0], lu1[1], lu0[0], lu0[1], lu3[0], lu3[1], lu2[0], lu2[1])
+
+    let b0 = mb_vert(mut mb, x_weld, 0.000, -0.750)
+    let b1 = mb_vert(mut mb, x1, 0.000, -0.750)
+    let b2 = mb_vert(mut mb, x1, 0.000, 0.750)
+    let b3 = mb_vert(mut mb, x_weld, 0.000, 0.750)
+    let tb0 = uv_r5_bot(x_weld, -0.750)
+    let tb1 = uv_r5_bot(x1, -0.750)
+    let tb2 = uv_r5_bot(x1, 0.750)
+    let tb3 = uv_r5_bot(x_weld, 0.750)
+    mb_quad_uv(mut mb, b0, b1, b2, b3, tb0[0], tb0[1], tb1[0], tb1[1], tb2[0], tb2[1], tb3[0], tb3[1])
+}
+
+fn add_center_zone(mut mb: MeshBuf) {
+    let x_l0 = -1.420f32
+    let x_l1 = -1.375f32
+    let x_r0 = 2.125f32
+    let x_r1 = 2.170f32
+
+    let s_xs: [f32] = [-1.420, -1.375, -0.620, 0.120, 0.920, 1.560, 2.125, 2.170]
+    let f_ch: [f32] = [-0.025, 0.000, -0.010, -0.014, 0.000, -0.012, 0.000, 0.010]
+    let b_ch: [f32] = [-0.040, 0.000, -0.014, 0.000, -0.010, -0.015, 0.000, 0.020]
+
+    emit_chipped_front_skirt(mut mb, s_xs, f_ch, 0.000, 0.750, 0.455, 0.625, 0.525, 0.560)
+    emit_chipped_back_skirt(mut mb, s_xs, b_ch, 0.000, -0.750, 0.495, -0.625, 0.560, -0.560)
+
+    emit_quad_r3(mut mb, x_l0, 0.500, 0.560, x_l1, 0.525, 0.560, x_l1, 0.560, -0.560, x_l0, 0.520, -0.560)
+    emit_quad_r3(mut mb, x_r0, 0.525, 0.560, x_r1, 0.535, 0.560, x_r1, 0.580, -0.560, x_r0, 0.560, -0.560)
+
+    let r_xs: [f32] = [-1.375, -0.620, 0.120, 0.920, 1.560, 2.125]
+    let r_fch: [f32] = [0.000, -0.010, -0.014, 0.000, -0.012, 0.000]
+    let r_bch: [f32] = [0.000, -0.014, 0.000, -0.010, -0.015, 0.000]
+
+    emit_chipped_rail_r3(mut mb, r_xs, r_fch, 0.560, 0.485, 0.525, true)
+    emit_chipped_rail_r3(mut mb, r_xs, r_bch, -0.560, -0.485, 0.560, false)
+
+    emit_quad_r3(mut mb, x_l1, 0.525, 0.485, -1.260, 0.525, 0.485, -1.260, 0.560, -0.485, x_l1, 0.560, -0.485)
+    emit_quad_r3(mut mb, 2.010, 0.525, 0.485, x_r0, 0.525, 0.485, x_r0, 0.560, -0.485, 2.010, 0.560, -0.485)
+
+    emit_quad_r3(mut mb, -1.260, 0.525, 0.485, 2.010, 0.525, 0.485, 1.960, 0.450, 0.445, -1.210, 0.450, 0.445)
+    emit_quad_r3(mut mb, 2.010, 0.525, 0.485, 2.010, 0.560, -0.485, 1.960, 0.450, -0.445, 1.960, 0.450, 0.445)
+    emit_quad_r3(mut mb, 2.010, 0.560, -0.485, -1.260, 0.560, -0.485, -1.210, 0.450, -0.445, 1.960, 0.450, -0.445)
+    emit_quad_r3(mut mb, -1.260, 0.560, -0.485, -1.260, 0.525, 0.485, -1.210, 0.450, 0.445, -1.210, 0.450, -0.445)
+
+    emit_quad_r3(mut mb, -1.210, 0.450, -0.040, 1.960, 0.450, -0.040, 1.960, 0.450, -0.445, -1.210, 0.450, -0.445)
+    emit_quad_r3(mut mb, -1.210, 0.450, 0.445, 1.960, 0.450, 0.445, 1.960, 0.450, 0.040, -1.210, 0.450, 0.040)
+
+    emit_quad_r3(mut mb, -1.210, 0.414, -0.012, 1.960, 0.414, -0.012, 1.960, 0.450, -0.040, -1.210, 0.450, -0.040)
+    emit_quad_r3(mut mb, -1.210, 0.414, 0.012, 1.960, 0.414, 0.012, 1.960, 0.414, -0.012, -1.210, 0.414, -0.012)
+    emit_quad_r3(mut mb, -1.210, 0.450, 0.040, 1.960, 0.450, 0.040, 1.960, 0.414, 0.012, -1.210, 0.414, 0.012)
+
+    let b0 = mb_vert(mut mb, x_l0, 0.000, -0.750)
+    let b1 = mb_vert(mut mb, x_r1, 0.000, -0.750)
+    let b2 = mb_vert(mut mb, x_r1, 0.000, 0.750)
+    let b3 = mb_vert(mut mb, x_l0, 0.000, 0.750)
+    let tb0 = uv_r5_bot(x_l0, -0.750)
+    let tb1 = uv_r5_bot(x_r1, -0.750)
+    let tb2 = uv_r5_bot(x_r1, 0.750)
+    let tb3 = uv_r5_bot(x_l0, 0.750)
+    mb_quad_uv(mut mb, b0, b1, b2, b3, tb0[0], tb0[1], tb1[0], tb1[1], tb2[0], tb2[1], tb3[0], tb3[1])
+}
+
+fn add_action_tile(mut mb: MeshBuf, x0: f32, x1: f32, z0: f32, z1: f32, u_min: f32, u_max: f32, v_min: f32, v_max: f32) {
+    let yb = 0.440f32
+    let ym = 0.496f32
+    let yt = 0.530f32
+    let yr = 0.516f32
+    let ins_b = 0.006f32
+    let ins_t = 0.036f32
+    let ins_r0 = 0.068f32
+    let ins_r1 = 0.084f32
+
+    let b0 = mb_vert(mut mb, x0 + ins_b, yb, z1 - ins_b)
+    let b1 = mb_vert(mut mb, x1 - ins_b, yb, z1 - ins_b)
+    let b2 = mb_vert(mut mb, x1 - ins_b, yb, z0 + ins_b)
+    let b3 = mb_vert(mut mb, x0 + ins_b, yb, z0 + ins_b)
+
+    let m0 = mb_vert(mut mb, x0, ym, z1)
+    let m1 = mb_vert(mut mb, x1, ym, z1)
+    let m2 = mb_vert(mut mb, x1, ym, z0)
+    let m3 = mb_vert(mut mb, x0, ym, z0)
+
+    let t0 = mb_vert(mut mb, x0 + ins_t, yt, z1 - ins_t)
+    let t1 = mb_vert(mut mb, x1 - ins_t, yt, z1 - ins_t)
+    let t2 = mb_vert(mut mb, x1 - ins_t, yt, z0 + ins_t)
+    let t3 = mb_vert(mut mb, x0 + ins_t, yt, z0 + ins_t)
+
+    let p0 = mb_vert(mut mb, x0 + ins_r0, yt, z1 - ins_r0)
+    let p1 = mb_vert(mut mb, x1 - ins_r0, yt, z1 - ins_r0)
+    let p2 = mb_vert(mut mb, x1 - ins_r0, yt, z0 + ins_r0)
+    let p3 = mb_vert(mut mb, x0 + ins_r0, yt, z0 + ins_r0)
+
+    let q0 = mb_vert(mut mb, x0 + ins_r1, yr, z1 - ins_r1)
+    let q1 = mb_vert(mut mb, x1 - ins_r1, yr, z1 - ins_r1)
+    let q2 = mb_vert(mut mb, x1 - ins_r1, yr, z0 + ins_r1)
+    let q3 = mb_vert(mut mb, x0 + ins_r1, yr, z0 + ins_r1)
+
+    let du = u_max - u_min
+    let dv = v_max - v_min
+    let mu0 = u_min + du * 0.05f32
+    let mu1 = u_max - du * 0.05f32
+    let mv0 = v_min + dv * 0.05f32
+    let mv1 = v_max - dv * 0.05f32
+    let tu0 = u_min + du * 0.11f32
+    let tu1 = u_max - du * 0.11f32
+    let tv0 = v_min + dv * 0.11f32
+    let tv1 = v_max - dv * 0.11f32
+    let pu0 = u_min + du * 0.17f32
+    let pu1 = u_max - du * 0.17f32
+    let pv0 = v_min + dv * 0.17f32
+    let pv1 = v_max - dv * 0.17f32
+    let qu0 = u_min + du * 0.20f32
+    let qu1 = u_max - du * 0.20f32
+    let qv0 = v_min + dv * 0.20f32
+    let qv1 = v_max - dv * 0.20f32
+
+    mb_quad_uv(mut mb, b0, b1, m1, m0, u_min, v_min, u_max, v_min, mu1, mv0, mu0, mv0)
+    mb_quad_uv(mut mb, b1, b2, m2, m1, u_max, v_min, u_max, v_max, mu1, mv1, mu1, mv0)
+    mb_quad_uv(mut mb, b2, b3, m3, m2, u_max, v_max, u_min, v_max, mu0, mv1, mu1, mv1)
+    mb_quad_uv(mut mb, b3, b0, m0, m3, u_min, v_max, u_min, v_min, mu0, mv0, mu0, mv1)
+
+    mb_quad_uv(mut mb, m0, m1, t1, t0, mu0, mv0, mu1, mv0, tu1, tv0, tu0, tv0)
+    mb_quad_uv(mut mb, m1, m2, t2, t1, mu1, mv0, mu1, mv1, tu1, tv1, tu1, tv0)
+    mb_quad_uv(mut mb, m2, m3, t3, t2, mu1, mv1, mu0, mv1, tu0, tv1, tu1, tv1)
+    mb_quad_uv(mut mb, m3, m0, t0, t3, mu0, mv1, mu0, mv0, tu0, tv0, tu0, tv1)
+
+    mb_quad_uv(mut mb, t0, t1, p1, p0, tu0, tv0, tu1, tv0, pu1, pv0, pu0, pv0)
+    mb_quad_uv(mut mb, t1, t2, p2, p1, tu1, tv0, tu1, tv1, pu1, pv1, pu1, pv0)
+    mb_quad_uv(mut mb, t2, t3, p3, p2, tu1, tv1, tu0, tv1, pu0, pv1, pu1, pv1)
+    mb_quad_uv(mut mb, t3, t0, p0, p3, tu0, tv1, tu0, tv0, pu0, pv0, pu0, pv1)
+
+    mb_quad_uv(mut mb, p0, p1, q1, q0, pu0, pv0, pu1, pv0, qu1, qv0, qu0, qv0)
+    mb_quad_uv(mut mb, p1, p2, q2, q1, pu1, pv0, pu1, pv1, qu1, qv1, qu1, qv0)
+    mb_quad_uv(mut mb, p2, p3, q3, q2, pu1, pv1, pu0, pv1, qu0, qv1, qu1, qv1)
+    mb_quad_uv(mut mb, p3, p0, q0, q3, pu0, pv1, pu0, pv0, qu0, qv0, qu0, qv1)
+
+    mb_quad_uv(mut mb, q0, q1, q2, q3, qu0, qv0, qu1, qv0, qu1, qv1, qu0, qv1)
+}
+
+fn add_action_zone(mut mb: MeshBuf) {
+    let x0 = 2.170f32
+    let x1 = 5.000f32
+    let x1_mid = 4.940f32
+    let x1_top = 4.895f32
+
+    let a_xs: [f32] = [2.170, 2.910, 3.550, 4.190, 4.895]
+    let f_ch: [f32] = [0.000, -0.012, 0.000, -0.010, 0.000]
+    let b_ch: [f32] = [0.000, -0.010, -0.014, 0.000, 0.000]
+
+    emit_chipped_front_skirt(mut mb, a_xs, f_ch, 0.000, 0.750, 0.465, 0.625, 0.535, 0.560)
+    emit_chipped_back_skirt(mut mb, a_xs, b_ch, 0.000, -0.750, 0.515, -0.625, 0.580, -0.560)
+
+    let ra0 = mb_vert(mut mb, x1_top, 0.000, 0.750)
+    let ra1 = mb_vert(mut mb, x1, 0.000, 0.680)
+    let ra2 = mb_vert(mut mb, x1, 0.000, -0.680)
+    let ra3 = mb_vert(mut mb, x1_top, 0.000, -0.750)
+
+    let rm0 = mb_vert(mut mb, x1_top, 0.465, 0.625)
+    let rm1 = mb_vert(mut mb, x1_mid, 0.475, 0.580)
+    let rm2 = mb_vert(mut mb, x1_mid, 0.515, -0.580)
+    let rm3 = mb_vert(mut mb, x1_top, 0.515, -0.625)
+
+    let rt0 = mb_vert(mut mb, x1_top, 0.535, 0.560)
+    let rt1 = mb_vert(mut mb, x1_top, 0.580, -0.560)
+
+    let ura0 = uv_r5_right(0.75, 0.0)
+    let ura1 = uv_r5_right(0.68, 0.0)
+    let ura2 = uv_r5_right(-0.68, 0.0)
+    let ura3 = uv_r5_right(-0.75, 0.0)
+    let urm0 = uv_r5_right(0.625, 0.62)
+    let urm1 = uv_r5_right(0.58, 0.62)
+    let urm2 = uv_r5_right(-0.58, 0.62)
+    let urm3 = uv_r5_right(-0.625, 0.62)
+    let urt0 = uv_r5_right(0.56, 1.0)
+    let urt1 = uv_r5_right(-0.56, 1.0)
+
+    mb_quad_uv(mut mb, ra0, ra1, rm1, rm0, ura0[0], ura0[1], ura1[0], ura1[1], urm1[0], urm1[1], urm0[0], urm0[1])
+    mb_quad_uv(mut mb, ra1, ra2, rm2, rm1, ura1[0], ura1[1], ura2[0], ura2[1], urm2[0], urm2[1], urm1[0], urm1[1])
+    mb_quad_uv(mut mb, ra2, ra3, rm3, rm2, ura2[0], ura2[1], ura3[0], ura3[1], urm3[0], urm3[1], urm2[0], urm2[1])
+    mb_tri_uv(mut mb, rm0, rm1, rt0, urm0[0], urm0[1], urm1[0], urm1[1], urt0[0], urt0[1])
+    mb_quad_uv(mut mb, rm1, rm2, rt1, rt0, urm1[0], urm1[1], urm2[0], urm2[1], urt1[0], urt1[1], urt0[0], urt0[1])
+    mb_tri_uv(mut mb, rm2, rm3, rt1, urm2[0], urm2[1], urm3[0], urm3[1], urt1[0], urt1[1])
+
+    emit_chipped_rail_r3(mut mb, a_xs, f_ch, 0.560, 0.515, 0.535, true)
+    emit_chipped_rail_r3(mut mb, a_xs, b_ch, -0.560, -0.515, 0.580, false)
+
+    emit_quad_r3(mut mb, x0, 0.535, 0.515, 2.240, 0.535, 0.515, 2.240, 0.580, -0.515, x0, 0.580, -0.515)
+    emit_quad_r3(mut mb, 4.860, 0.535, 0.515, x1_top, 0.535, 0.515, x1_top, 0.580, -0.515, 4.860, 0.580, -0.515)
+
+    emit_quad_r3(mut mb, 2.240, 0.535, 0.515, 4.860, 0.535, 0.515, 4.830, 0.440, 0.485, 2.270, 0.440, 0.485)
+    emit_quad_r3(mut mb, 4.860, 0.535, 0.515, 4.860, 0.580, -0.515, 4.830, 0.440, -0.495, 4.830, 0.440, 0.485)
+    emit_quad_r3(mut mb, 4.860, 0.580, -0.515, 2.240, 0.580, -0.515, 2.270, 0.440, -0.495, 4.830, 0.440, -0.495)
+    emit_quad_r3(mut mb, 2.240, 0.580, -0.515, 2.240, 0.535, 0.515, 2.270, 0.440, 0.485, 2.270, 0.440, -0.495)
+
+    emit_quad_r3(mut mb, 2.270, 0.440, 0.485, 4.830, 0.440, 0.485, 4.830, 0.440, -0.495, 2.270, 0.440, -0.495)
+
+    add_action_tile(mut mb, 2.300, 2.880, -0.480, 0.120, 0.530, 0.740, 0.770, 0.980)
+    add_action_tile(mut mb, 2.940, 3.520, -0.480, 0.120, 0.770, 0.980, 0.770, 0.980)
+    add_action_tile(mut mb, 3.580, 4.160, -0.480, 0.120, 0.530, 0.740, 0.530, 0.740)
+    add_action_tile(mut mb, 4.220, 4.800, -0.480, 0.120, 0.770, 0.980, 0.530, 0.740)
+
+    let b0 = mb_vert(mut mb, x0, 0.000, -0.750)
+    let b1 = mb_vert(mut mb, x1_top, 0.000, -0.750)
+    let b2 = mb_vert(mut mb, x1, 0.000, -0.680)
+    let b3 = mb_vert(mut mb, x1, 0.000, 0.680)
+    let b4 = mb_vert(mut mb, x1_top, 0.000, 0.750)
+    let b5 = mb_vert(mut mb, x0, 0.000, 0.750)
+    let tb0 = uv_r5_bot(x0, -0.750)
+    let tb1 = uv_r5_bot(x1_top, -0.750)
+    let tb2 = uv_r5_bot(x1, -0.680)
+    let tb3 = uv_r5_bot(x1, 0.680)
+    let tb4 = uv_r5_bot(x1_top, 0.750)
+    let tb5 = uv_r5_bot(x0, 0.750)
+    mb_quad_uv(mut mb, b0, b1, b4, b5, tb0[0], tb0[1], tb1[0], tb1[1], tb4[0], tb4[1], tb5[0], tb5[1])
+    mb_quad_uv(mut mb, b1, b2, b3, b4, tb1[0], tb1[1], tb2[0], tb2[1], tb3[0], tb3[1], tb4[0], tb4[1])
+}
+
+fn ruby_cracks_sdf(dx: f32, dy: f32) -> f32 {
+    let wx = dx + 0.0022f32 * std.f32.sin(dy * 95.0f32 + dx * 45.0f32)
+    let wy = dy + 0.0022f32 * std.f32.cos(dx * 95.0f32 - dy * 45.0f32)
+    let d = 10.0f32
+
+    d = min_f(d, dist_seg(wx, wy, -0.052, -0.072, -0.076, -0.098))
+    d = min_f(d, dist_seg(wx, wy, -0.076, -0.098, -0.096, -0.126) * 1.18f32)
+    d = min_f(d, dist_seg(wx, wy, -0.096, -0.126, -0.136, -0.148) * 1.38f32)
+    d = min_f(d, dist_seg(wx, wy, -0.136, -0.148, -0.162, -0.184) * 1.65f32)
+    d = min_f(d, dist_seg(wx, wy, -0.076, -0.098, -0.058, -0.144) * 1.42f32)
+    d = min_f(d, dist_seg(wx, wy, -0.058, -0.144, -0.072, -0.190) * 1.75f32)
+
+    d = min_f(d, dist_seg(wx, wy, 0.048, -0.070, 0.080, -0.096))
+    d = min_f(d, dist_seg(wx, wy, 0.080, -0.096, 0.106, -0.122) * 1.15f32)
+    d = min_f(d, dist_seg(wx, wy, 0.106, -0.122, 0.150, -0.138) * 1.32f32)
+    d = min_f(d, dist_seg(wx, wy, 0.150, -0.138, 0.194, -0.162) * 1.55f32)
+    d = min_f(d, dist_seg(wx, wy, 0.080, -0.096, 0.068, -0.146) * 1.42f32)
+    d = min_f(d, dist_seg(wx, wy, 0.068, -0.146, 0.042, -0.192) * 1.72f32)
+
+    d = min_f(d, dist_seg(wx, wy, -0.004, -0.082, 0.014, -0.116) * 1.14f32)
+    d = min_f(d, dist_seg(wx, wy, 0.014, -0.116, -0.012, -0.156) * 1.38f32)
+    d = min_f(d, dist_seg(wx, wy, -0.012, -0.156, 0.008, -0.200) * 1.68f32)
+
+    d = min_f(d, dist_seg(wx, wy, -0.088, -0.024, -0.128, -0.048) * 1.22f32)
+    d = min_f(d, dist_seg(wx, wy, -0.128, -0.048, -0.172, -0.036) * 1.55f32)
+    d = min_f(d, dist_seg(wx, wy, -0.128, -0.048, -0.154, -0.092) * 1.60f32)
+
+    d = min_f(d, dist_seg(wx, wy, 0.088, -0.016, 0.132, -0.042) * 1.20f32)
+    d = min_f(d, dist_seg(wx, wy, 0.132, -0.042, 0.184, -0.072) * 1.48f32)
+    d = min_f(d, dist_seg(wx, wy, 0.132, -0.042, 0.160, -0.014) * 1.65f32)
+
+    d = min_f(d, dist_seg(wx, wy, -0.056, 0.068, -0.092, 0.104) * 1.65f32)
+    d = min_f(d, dist_seg(wx, wy, 0.058, 0.064, 0.096, 0.098) * 1.65f32)
+
+    d
+}
+
+fn ruby_stone_seams_sdf(dx: f32, dy: f32) -> f32 {
+    let rad = max_f(max_f(abs_f(dx), abs_f(dy)), (abs_f(dx) + abs_f(dy)) * 0.78f32)
+    let d_rim_out = abs_f(rad - 0.108f32)
+    let d_rim_in = abs_f(rad - 0.080f32)
+    let d_step = abs_f(rad - 0.160f32)
+    let d_chip1 = dist_seg(dx, dy, -0.118, 0.016, -0.086, 0.036)
+    let d_chip2 = dist_seg(dx, dy, 0.094, 0.038, 0.128, 0.014)
+    min_f(min_f(d_rim_out, d_rim_in), min_f(d_step, min_f(d_chip1, d_chip2) * 1.25f32))
+}
+
+fn tile_sigil_sdf(tile_id: i32, lx: f32, ly: f32) -> f32 {
+    let d_frame = dist_box_outline(lx, ly, 0.0, 0.0, 0.345, 0.345)
+    let d = d_frame * 1.08f32
+
+    if tile_id == 0i32 {
+        let d_dia = dist_diamond_outline(lx, ly, 0.0, 0.0, 0.215)
+        let d_core = dist_diamond_outline(lx, ly, 0.0, 0.0, 0.085)
+        let d_slash = dist_seg(lx, ly, -0.255, -0.255, 0.255, 0.255)
+        let d_tick1 = dist_seg(lx, ly, -0.220, 0.220, -0.135, 0.135)
+        let d_tick2 = dist_seg(lx, ly, 0.135, -0.135, 0.220, -0.220)
+        d = min_f(d, min_f(min_f(d_dia, d_core * 1.05f32), min_f(d_slash, min_f(d_tick1, d_tick2))))
+    } else if tile_id == 1i32 {
+        let d_out = dist_diamond_outline(lx, ly, 0.0, 0.035, 0.220)
+        let d_in = dist_diamond_outline(lx, ly, 0.0, 0.035, 0.112)
+        let d_dot = dist_diamond_outline(lx, ly, 0.0, 0.035, 0.042)
+        let d_w1 = dist_seg(lx, ly, -0.245, -0.125, -0.095, -0.255)
+        let d_w2 = dist_seg(lx, ly, 0.245, -0.125, 0.095, -0.255)
+        let d_cap = dist_seg(lx, ly, -0.095, -0.185, 0.095, -0.185)
+        d = min_f(d, min_f(min_f(d_out, d_in), min_f(d_dot, min_f(min_f(d_w1, d_w2), d_cap))))
+    } else if tile_id == 2i32 {
+        let d_eye = dist_diamond_outline(lx, ly, 0.0, 0.045, 0.210)
+        let d_pup = dist_diamond_outline(lx, ly, 0.0, 0.045, 0.082)
+        let d_b1 = dist_seg(lx, ly, -0.245, -0.055, 0.0, -0.245)
+        let d_b2 = dist_seg(lx, ly, 0.245, -0.055, 0.0, -0.245)
+        let d_c1 = dist_seg(lx, ly, -0.260, 0.045, -0.195, 0.045)
+        let d_c2 = dist_seg(lx, ly, 0.195, 0.045, 0.260, 0.045)
+        d = min_f(d, min_f(min_f(d_eye, d_pup), min_f(min_f(d_b1, d_b2), min_f(d_c1, d_c2))))
+    } else {
+        let ax = abs_f(lx)
+        let ay = abs_f(ly)
+        let d_br1 = dist_seg(ax, ay, 0.105, 0.250, 0.250, 0.250)
+        let d_br2 = dist_seg(ax, ay, 0.250, 0.105, 0.250, 0.250)
+        let d_dia = dist_diamond_outline(lx, ly, 0.0, 0.0, 0.125)
+        let d_bar = dist_seg(lx, ly, 0.0, -0.060, 0.0, 0.060)
+        d = min_f(d, min_f(min_f(d_br1, d_br2), min_f(d_dia, d_bar)))
+    }
+
+    d
+}
+
+fn make_console_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let w = 1024u32
+    let h = 1024u32
+    let pixels: Vec<u8> = []
+    for yi in 0u32..h {
+        let v = 1.0f32 - (yi.to_f32() + 0.5f32) / h.to_f32()
+        for xi in 0u32..w {
+            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
+            let em_f = 0.0f32
+            let height_f = 0.50f32
+            let ink_f = 0.0f32
+            let obs_f = 0.0f32
+
+            if u >= 0.01f32 && u <= 0.49f32 && v >= 0.51f32 && v <= 0.99f32 {
+                let dx = u - 0.25f32
+                let dy = v - 0.75f32
+                let rad = std.f32.sqrt(dx * dx + dy * dy)
+                let dc = ruby_cracks_sdf(dx, dy)
+                let ds = ruby_stone_seams_sdf(dx, dy)
+
+                let rim_gate = smoothstep(0.072f32, 0.092f32, rad) * (1.0f32 - smoothstep(0.194f32, 0.220f32, rad))
+                let crack_w = 0.0046f32
+                em_f = (1.0f32 - smoothstep(0.0010f32, crack_w, dc)) * rim_gate
+
+                let crack_ink = smoothstep(crack_w * 0.50f32, crack_w * 1.05f32, dc) * (1.0f32 - smoothstep(crack_w * 1.05f32, crack_w * 2.50f32, dc)) * rim_gate
+                let seam_ink = 1.0f32 - smoothstep(0.0018f32, 0.0055f32, ds)
+                let basin_dark = 1.0f32 - smoothstep(0.056f32, 0.078f32, rad)
+                ink_f = clamp01(max_f(max_f(crack_ink * 0.98f32, seam_ink * 0.85f32), basin_dark * 0.78f32))
+
+                let crack_grv = (1.0f32 - smoothstep(0.0008f32, crack_w * 1.25f32, dc)) * rim_gate
+                let seam_grv = 1.0f32 - smoothstep(0.0014f32, 0.0048f32, ds)
+                let lip = smoothstep(crack_w * 1.20f32, crack_w * 1.90f32, dc) * (1.0f32 - smoothstep(crack_w * 1.90f32, crack_w * 3.10f32, dc)) * rim_gate
+                height_f = clamp01(0.50f32 - 0.46f32 * max_f(crack_grv, seam_grv * 0.70f32) + 0.16f32 * lip)
+            } else if u >= 0.51f32 && u <= 0.99f32 && v >= 0.51f32 && v <= 0.99f32 {
+                let tile_id = -1i32
+                let lx = 0.0f32
+                let ly = 0.0f32
+                if u >= 0.530f32 && u <= 0.740f32 && v >= 0.770f32 && v <= 0.980f32 {
+                    tile_id = 0i32
+                    lx = ((u - 0.530f32) / 0.210f32 - 0.5f32) * 1.22f32
+                    ly = ((v - 0.770f32) / 0.210f32 - 0.5f32) * 1.22f32
+                } else if u >= 0.770f32 && u <= 0.980f32 && v >= 0.770f32 && v <= 0.980f32 {
+                    tile_id = 1i32
+                    lx = ((u - 0.770f32) / 0.210f32 - 0.5f32) * 1.22f32
+                    ly = ((v - 0.770f32) / 0.210f32 - 0.5f32) * 1.22f32
+                } else if u >= 0.530f32 && u <= 0.740f32 && v >= 0.530f32 && v <= 0.740f32 {
+                    tile_id = 2i32
+                    lx = ((u - 0.530f32) / 0.210f32 - 0.5f32) * 1.22f32
+                    ly = ((v - 0.530f32) / 0.210f32 - 0.5f32) * 1.22f32
+                } else if u >= 0.770f32 && u <= 0.980f32 && v >= 0.530f32 && v <= 0.740f32 {
+                    tile_id = 3i32
+                    lx = ((u - 0.770f32) / 0.210f32 - 0.5f32) * 1.22f32
+                    ly = ((v - 0.530f32) / 0.210f32 - 0.5f32) * 1.22f32
+                }
+
+                if tile_id >= 0i32 {
+                    let ds = tile_sigil_sdf(tile_id, lx, ly)
+                    let gw = 0.036f32
+                    let grv = 1.0f32 - smoothstep(0.010f32, gw, ds)
+                    let lip = smoothstep(gw * 0.92f32, gw * 1.48f32, ds) * (1.0f32 - smoothstep(gw * 1.48f32, gw * 2.55f32, ds))
+                    ink_f = clamp01(grv * 0.98f32)
+                    height_f = clamp01(0.50f32 - 0.46f32 * grv + 0.36f32 * lip)
+                    obs_f = 0.40f32
+                }
+            } else if u >= 0.015f32 && u <= 0.985f32 && v >= 0.235f32 && v <= 0.485f32 {
+                let x = -3.65f32 + ((u - 0.02f32) / 0.96f32) * 8.65f32
+                let z = -0.66f32 + ((0.48f32 - v) / 0.24f32) * 1.28f32
+
+                let in_hunger_floor = x >= -3.09f32 && x <= -1.51f32 && z >= -0.24f32 && z <= 0.24f32
+                let in_center_panel = x >= -1.23f32 && x <= 1.98f32 && z >= -0.455f32 && z <= 0.455f32
+                let in_action_bed = x >= 2.25f32 && x <= 4.85f32 && z >= -0.505f32 && z <= 0.495f32
+
+                if in_hunger_floor {
+                    obs_f = 0.98f32
+                    let d_edge = min_f(min_f(x - (-3.09f32), -1.51f32 - x), min_f(z - (-0.24f32), 0.24f32 - z))
+                    ink_f = clamp01(1.0f32 - smoothstep(0.010f32, 0.060f32, d_edge))
+                } else if in_center_panel {
+                    obs_f = 0.95f32
+                    let d_div = abs_f(z)
+                    let div_ink = 1.0f32 - smoothstep(0.014f32, 0.036f32, d_div)
+                    let div_lip = smoothstep(0.034f32, 0.052f32, d_div) * (1.0f32 - smoothstep(0.052f32, 0.082f32, d_div))
+                    let d_edge = min_f(min_f(x - (-1.23f32), 1.98f32 - x), min_f(z - (-0.455f32), 0.455f32 - z))
+                    let edge_ink = 1.0f32 - smoothstep(0.012f32, 0.055f32, d_edge)
+                    ink_f = clamp01(max_f(div_ink * 0.98f32, edge_ink * 0.88f32))
+                    height_f = clamp01(0.50f32 - 0.38f32 * div_ink + 0.28f32 * div_lip)
+                } else if in_action_bed {
+                    obs_f = 0.96f32
+                    let d_lbl_div = abs_f(z - 0.145f32)
+                    let d_s1 = abs_f(x - 2.910f32)
+                    let d_s2 = abs_f(x - 3.550f32)
+                    let d_s3 = abs_f(x - 4.190f32)
+                    let d_col = if z > 0.145f32 { min_f(d_s1, min_f(d_s2, d_s3)) } else { 10.0f32 }
+                    let div_ink = 1.0f32 - smoothstep(0.008f32, 0.024f32, min_f(d_lbl_div, d_col))
+                    ink_f = clamp01(div_ink * 0.84f32)
+                    height_f = clamp01(0.50f32 - 0.24f32 * div_ink)
+                } else {
+                    let d_cr1 = dist_seg(x, z, -3.55, 0.34, -3.14, 0.43)
+                    let d_cr2 = dist_seg(x, z, -3.14, 0.43, -2.76, 0.56)
+                    let d_cr3 = dist_seg(x, z, -2.20, -0.56, -2.02, -0.34)
+                    let d_cr4 = dist_seg(x, z, -1.68, 0.30, -1.52, 0.54)
+                    let d_cr5 = dist_seg(x, z, -0.62, -0.56, -0.52, -0.49)
+                    let d_cr6 = dist_seg(x, z, 0.88, 0.49, 0.96, 0.56)
+                    let d_cr7 = dist_seg(x, z, 1.52, -0.56, 1.60, -0.49)
+                    let d_cr8 = dist_seg(x, z, 3.52, -0.56, 3.58, -0.51)
+                    let d_cr9 = dist_seg(x, z, 4.16, 0.51, 4.24, 0.56)
+                    let d_zone1 = abs_f(x - (-1.40f32))
+                    let d_zone2 = abs_f(x - 2.15f32)
+                    let d_cr = min_f(min_f(min_f(d_cr1, d_cr2), min_f(d_cr3, d_cr4)), min_f(min_f(d_cr5, d_cr6), min_f(min_f(d_cr7, d_cr8), d_cr9)))
+                    let d_all = min_f(d_cr, min_f(d_zone1, d_zone2) * 1.15f32)
+
+                    let spill_d = min_f(dist_seg(x, z, -3.55, 0.34, -3.14, 0.43), dist_seg(x, z, -3.14, 0.43, -2.86, 0.55) * 1.30f32)
+                    em_f = (1.0f32 - smoothstep(0.005f32, 0.020f32, spill_d)) * smoothstep(-2.82f32, -3.45f32, x)
+
+                    let grv = 1.0f32 - smoothstep(0.007f32, 0.022f32, d_all)
+                    let lip = smoothstep(0.020f32, 0.036f32, d_all) * (1.0f32 - smoothstep(0.036f32, 0.062f32, d_all))
+                    ink_f = clamp01(grv * 0.92f32)
+                    height_f = clamp01(0.50f32 - 0.38f32 * grv + 0.14f32 * lip)
+                }
+            } else if u >= 0.015f32 && u <= 0.765f32 && v >= 0.025f32 && v <= 0.205f32 {
+                let x = -3.65f32 + ((u - 0.02f32) / 0.74f32) * 8.65f32
+                let t_up = (v - 0.03f32) / 0.17f32
+                let d_s1 = abs_f(x - (-1.40f32))
+                let d_s2 = abs_f(x - 2.15f32)
+                let d_c1 = dist_seg(x, t_up, -3.45, 0.88, -2.96, 0.48)
+                let d_c2 = dist_seg(x, t_up, -2.96, 0.48, -2.72, 0.16)
+                let d_f1 = dist_seg(x, t_up, -2.18, 0.92, -2.26, 0.56)
+                let d_f2 = dist_seg(x, t_up, -0.62, 0.95, -0.54, 0.46)
+                let d_f3 = dist_seg(x, t_up, 0.92, 0.92, 0.86, 0.52)
+                let d_f4 = dist_seg(x, t_up, 1.56, 0.45, 1.68, 0.08)
+                let d_f5 = dist_seg(x, t_up, 3.55, 0.92, 3.46, 0.44)
+                let d_f6 = dist_seg(x, t_up, 4.19, 0.54, 4.30, 0.14)
+                let d_c = min_f(d_c1, d_c2)
+                let d_frac = min_f(min_f(min_f(d_f1, d_f2), min_f(d_f3, d_f4)), min_f(d_f5, d_f6))
+                let d_all = min_f(min_f(d_s1, d_s2), min_f(d_c, d_frac * 1.15f32))
+
+                em_f = (1.0f32 - smoothstep(0.006f32, 0.024f32, d_c)) * smoothstep(-2.72f32, -3.38f32, x) * smoothstep(0.18f32, 0.82f32, t_up)
+                let grv = 1.0f32 - smoothstep(0.008f32, 0.026f32, d_all)
+                let lip = smoothstep(0.024f32, 0.044f32, d_all) * (1.0f32 - smoothstep(0.044f32, 0.075f32, d_all))
+                ink_f = clamp01(grv * 0.90f32)
+                height_f = clamp01(0.50f32 - 0.36f32 * grv + 0.12f32 * lip)
+            }
+
+            pixels.push(to_u8_clamped(em_f))
+            pixels.push(to_u8_clamped(height_f))
+            pixels.push(to_u8_clamped(ink_f))
+            pixels.push(to_u8_clamped(obs_f))
+        }
+    }
+    let img = s.image_from_rgba8("HudConsoleMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img)?
+    img
+}
+
+fn make_console_mat(s: baku.Scene, mask_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("HudConsoleBasaltMat")?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(6.8, 7.0, 0.68)?.input("Vector", tc, "Object")?
+    let n2 = g.voronoi(5.4, "F1")?.input("Vector", tc, "Object")?
+    let n3 = g.noise(19.0, 5.0, 0.62)?.input("Vector", tc, "Object")?
+
+    let mtex = g.image_tex_id(mask_img, "Non-Color")?.input("Vector", tc, "UV")?
+    let mrgb = g.node("separate_color")?.input("Color", mtex, "Color")?
+
+    let stone_var = g.mix_color("MIX", 0.62)?
+        .vec("A", baku.srgb(0.082, 0.088, 0.108))?
+        .vec("B", baku.srgb(0.165, 0.180, 0.214))?
+        .input("Factor", n1, "Fac")?
+
+    let obs_blend = g.mix_color("MIX", 1.0)?
+        .input("Factor", mtex, "Alpha")?
+        .input("A", stone_var, "Result")?
+        .vec("B", baku.srgb(0.032, 0.036, 0.048))?
+
+    let ao = g.ao(0.28, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.18, color: [0.010, 0.010, 0.016, 1.0] },
+        baku.RampStop { pos: 0.54, color: [0.50, 0.52, 0.58, 1.0] },
+        baku.RampStop { pos: 0.86, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+
+    let ao_dark = g.mix_color("MULTIPLY", 0.98)?
+        .input("A", obs_blend, "Result")?
+        .input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(0.024, 4)?
+    let ed = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let eramp = g.color_ramp([
+        baku.RampStop { pos: 0.05, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.34, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ed, "Value")?
+
+    let efac = g.math("MULTIPLY")?
+        .input("Value", eramp, "Color")?
+        .float("Value_001", 0.44)?
+
+    let col_edge = g.mix_color("MIX", 1.0)?
+        .input("Factor", efac, "Value")?
+        .input("A", ao_dark, "Result")?
+        .vec("B", col_slate_light())?
+
+    let lip_hi = g.map_range(0.56, 0.82, 0.0, 0.52, true)?
+        .input("Value", mrgb, "Green")?
+    let col_lip = g.mix_color("MIX", 1.0)?
+        .input("Factor", lip_hi, "Result")?
+        .input("A", col_edge, "Result")?
+        .vec("B", col_bone_edge())?
+
+    let col_inked = g.mix_color("MIX", 1.0)?
+        .input("Factor", mrgb, "Blue")?
+        .input("A", col_lip, "Result")?
+        .vec("B", col_ink_deep())?
+
+    let blood_albedo = g.color_ramp([
+        baku.RampStop { pos: 0.04, color: [0.018, 0.006, 0.008, 1.0] },
+        baku.RampStop { pos: 0.36, color: [0.340, 0.002, 0.004, 1.0] },
+        baku.RampStop { pos: 0.76, color: [0.820, 0.006, 0.006, 1.0] },
+        baku.RampStop { pos: 0.96, color: [1.000, 0.040, 0.014, 1.0] },
+    ])?.input("Fac", mrgb, "Red")?
+
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", mrgb, "Red")?
+        .input("A", col_inked, "Result")?
+        .input("B", blood_albedo, "Color")?
+
+    let emit_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.10, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.36, color: [0.420, 0.001, 0.003, 1.0] },
+        baku.RampStop { pos: 0.74, color: [0.920, 0.006, 0.005, 1.0] },
+        baku.RampStop { pos: 0.96, color: [1.000, 0.046, 0.014, 1.0] },
+    ])?.input("Fac", mrgb, "Red")?
+
+    let rough_stone = g.map_range(0.22, 0.78, 0.68, 0.92, true)?.input("Value", n1, "Fac")?
+    let rough_obs = g.mix_color("MIX", 1.0)?
+        .input("Factor", mtex, "Alpha")?
+        .input("A", rough_stone, "Result")?
+        .vec("B", [0.88, 0.88, 0.88])?
+    let rough_final = g.mix_color("MIX", 1.0)?
+        .input("Factor", mrgb, "Red")?
+        .input("A", rough_obs, "Result")?
+        .vec("B", [0.14, 0.14, 0.14])?
+
+    let h_a = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
+    let h_b = g.math("MULTIPLY")?.input("Value", n3, "Fac")?.float("Value_001", 0.36)?
+    let h_grain = g.math("ADD")?.input("Value", h_a, "Value")?.input("Value_001", h_b, "Value")?
+    let obs_inv = g.math("SUBTRACT")?.float("Value", 1.0)?.input("Value_001", mtex, "Alpha")?
+    let grain_str = g.math("MULTIPLY")?.input("Value", obs_inv, "Value")?.float("Value_001", 0.34)?
+    let grain_bump = g.bump(0.34, 0.006)?
+        .input("Strength", grain_str, "Value")?
+        .input("Height", h_grain, "Value")?
+        .input("Normal", bev, "Normal")?
+
+    let groove_bump = g.bump(0.96, 0.020)?
+        .input("Height", mrgb, "Green")?
+        .input("Normal", grain_bump, "Normal")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", final_col, "Result")?
+        .float("Metallic", 0.05)?
+        .input("Roughness", rough_final, "Result")?
+        .input("Normal", groove_bump, "Normal")?
+        .input("Emission Color", emit_ramp, "Color")?
+        .float("Emission Strength", 2.10)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: final_col,
+        albedo_out: "Result",
+        metallic: 0.05,
+        has_emit: true,
+        emit_node: emit_ramp,
+        emit_out: "Color",
+    }
+}
+
+pub fn build_hud_console(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    write_hud_layout_json()
+    let mask_img = make_console_mask(s)?
+    let rm = make_console_mat(s, mask_img)?
+    let mb = mesh_buf_new()
+    add_ruby_bastion(mut mb)
+    add_hunger_zone(mut mb)
+    add_center_zone(mut mb)
+    add_action_zone(mut mb)
+    let obj = mb_finish(s, "HudConsole", mb, rm.mat)?
+    bake_hud_maps(s, obj, rm, "hud-console", 512, 44, 24)?
+}

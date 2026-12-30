@@ -1,0 +1,33 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs, std.sys.Stdio } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "hud-console")
+    if task == "bake" {
+        if piece == "hud-console" {
+            build_hud_console(s)?
+        } else if piece == "hud-ruby-well" {
+            build_hud_ruby(s)?
+        } else {
+            let _ = s.object("UNKNOWN_PIECE_${piece}")?
+        }
+    } else if task == "export" {
+        if piece == "hud-console" {
+            pack_and_export_hud_glb(s, "hud-console", true, 2.10)?
+        } else if piece == "hud-ruby-well" {
+            pack_and_export_hud_glb(s, "hud-ruby-well", true, 1.35)?
+        } else {
+            let _ = s.object("UNKNOWN_PIECE_${piece}")?
+        }
+    } else if task == "layout" {
+        write_hud_layout_json()
+    } else if task == "qa" {
+        check_hud_glbs(s)?
+    } else if task == "hero" {
+        render_hud_cycles_hero(s)?
+    } else if task == "game" {
+        render_hud_game_glb(s)?
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}
