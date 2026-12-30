@@ -1,0 +1,383 @@
+namespace yendor
+
+pub fn RogueSim.shuffle_appearances(mut g: RogueSim) {
+    for i in 0u64..MAX_POTIONS { g.pot_color[i] = i.to_u8() }
+    for i in 0u64..MAX_POTIONS {
+        let j = g.rng.rnd(MAX_POTIONS.to_i32()).to_u64()
+        let tmp = g.pot_color[i]
+        g.pot_color[i] = g.pot_color[j]
+        g.pot_color[j] = tmp
+    }
+    for i in 0u64..MAX_SCROLLS { g.scr_title[i] = i.to_u8() }
+    for i in 0u64..MAX_SCROLLS {
+        let j = g.rng.rnd(MAX_SCROLLS.to_i32()).to_u64()
+        let tmp = g.scr_title[i]
+        g.scr_title[i] = g.scr_title[j]
+        g.scr_title[j] = tmp
+    }
+    for i in 0u64..MAX_RINGS { g.ring_stone[i] = i.to_u8() }
+    for i in 0u64..MAX_RINGS {
+        let j = g.rng.rnd(MAX_RINGS.to_i32()).to_u64()
+        let tmp = g.ring_stone[i]
+        g.ring_stone[i] = g.ring_stone[j]
+        g.ring_stone[j] = tmp
+    }
+    for i in 0u64..MAX_STICKS {
+        g.stick_is_staff[i] = g.rng.rnd(2).to_u8()
+        g.stick_mat[i] = i.to_u8()
+    }
+    for i in 0u64..MAX_STICKS {
+        let j = g.rng.rnd(MAX_STICKS.to_i32()).to_u64()
+        let tmp = g.stick_mat[i]
+        g.stick_mat[i] = g.stick_mat[j]
+        g.stick_mat[j] = tmp
+    }
+}
+
+pub fn RogueSim.make_food_item(mut g: RogueSim) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_FOOD
+    it.which = if g.rng.rnd(10) == 0 { FOOD_MOLD } else { FOOD_RATION }
+    it.count = 1
+    it.flags = IFLG_KNOW
+    it
+}
+
+pub fn RogueSim.make_weapon_item(mut g: RogueSim, which: u8) -> RItem {
+    let wt = weapon_template(which)
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_WEAPON
+    it.which = which
+    it.flags = wt.flags
+    if (wt.flags & IFLG_MANY) != 0 {
+        it.count = g.rng.rnd(8) + 8
+        g.next_group_id += 1
+        it.group_id = g.next_group_id
+    } else {
+        it.count = 1
+    }
+    let k = g.rng.rnd(100)
+    if k < 10 {
+        it.flags = it.flags | IFLG_CURSED
+        it.hplus = -(g.rng.rnd(3) + 1)
+    } else if k < 15 {
+        it.hplus = g.rng.rnd(3) + 1
+    }
+    it
+}
+
+pub fn RogueSim.make_armor_item(mut g: RogueSim, which: u8) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_ARMOR
+    it.which = which
+    it.count = 1
+    it.arm = armor_base_ac(which)
+    let k = g.rng.rnd(100)
+    if k < 20 {
+        it.flags = IFLG_CURSED
+        it.arm += g.rng.rnd(3) + 1
+    } else if k < 28 {
+        it.arm -= g.rng.rnd(3) + 1
+    }
+    it
+}
+
+pub fn RogueSim.make_ring_item(mut g: RogueSim, which: u8) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_RING
+    it.which = which
+    it.count = 1
+    if which == R_ADDSTR || which == R_PROTECT || which == R_ADDHIT || which == R_ADDDAM {
+        let bonus = g.rng.rnd(3)
+        if bonus == 0 {
+            it.arm = -1
+            it.flags = IFLG_CURSED
+        } else {
+            it.arm = bonus
+        }
+    } else if which == R_AGGR || which == R_TELEPORT {
+        it.flags = IFLG_CURSED
+    }
+    it
+}
+
+pub fn RogueSim.make_stick_item(mut g: RogueSim, which: u8) -> RItem {
+    let it = r_empty_item()
+    it.active = 1
+    it.kind = ITEM_STICK
+    it.which = which
+    it.count = 1
+    if which == WS_LIGHT {
+        it.charges = g.rng.rnd(10) + 10
+    } else {
+        it.charges = g.rng.rnd(5) + 3
+    }
+    it
+}
+
+pub fn RogueSim.roll_random_item(mut g: RogueSim, magic_only: bool) -> RItem {
+    let p = g.rng.rnd(100)
+    if magic_only {
+        if p < 35 {
+            let it = r_empty_item()
+            it.active = 1
+            it.kind = ITEM_POTION
+            it.which = g.rng.rnd(MAX_POTIONS.to_i32()).to_u8()
+            it.count = 1
+            return it
+        } else if p < 70 {
+            let it = r_empty_item()
+            it.active = 1
+            it.kind = ITEM_SCROLL
+            it.which = g.rng.rnd(MAX_SCROLLS.to_i32()).to_u8()
+            it.count = 1
+            return it
+        } else if p < 85 {
+            return g.make_ring_item(g.rng.rnd(MAX_RINGS.to_i32()).to_u8())
+        }
+        return g.make_stick_item(g.rng.rnd(MAX_STICKS.to_i32()).to_u8())
+    }
+    if p < 26 {
+        let it = r_empty_item()
+        it.active = 1
+        it.kind = ITEM_POTION
+        it.which = g.rng.rnd(MAX_POTIONS.to_i32()).to_u8()
+        it.count = 1
+        return it
+    }
+    if p < 62 {
+        let it = r_empty_item()
+        it.active = 1
+        it.kind = ITEM_SCROLL
+        it.which = g.rng.rnd(MAX_SCROLLS.to_i32()).to_u8()
+        it.count = 1
+        return it
+    }
+    if p < 78 {
+        return g.make_food_item()
+    }
+    if p < 85 {
+        return g.make_weapon_item(g.rng.rnd(MAX_WEAPONS.to_i32()).to_u8())
+    }
+    if p < 92 {
+        return g.make_armor_item(g.rng.rnd(MAX_ARMORS.to_i32()).to_u8())
+    }
+    if p < 96 {
+        return g.make_ring_item(g.rng.rnd(MAX_RINGS.to_i32()).to_u8())
+    }
+    g.make_stick_item(g.rng.rnd(MAX_STICKS.to_i32()).to_u8())
+}
+
+pub fn RogueSim.place_floor_item(mut g: RogueSim, item: RItem, x: i32, y: i32) -> i32 {
+    for i in 0u64..R_MAXITEMS {
+        if g.floor_items[i].active == 0 {
+            let copy = item
+            copy.active = 1
+            copy.x = x
+            copy.y = y
+            g.floor_items[i] = copy
+            return i.to_i32()
+        }
+    }
+    -1
+}
+
+pub fn RogueSim.floor_item_at(g: RogueSim, x: i32, y: i32) -> i32 {
+    for i in 0u64..R_MAXITEMS {
+        if g.floor_items[i].active != 0 && g.floor_items[i].x == x && g.floor_items[i].y == y {
+            return i.to_i32()
+        }
+    }
+    -1
+}
+
+pub fn RogueSim.has_scare_scroll_at(g: RogueSim, x: i32, y: i32) -> bool {
+    for i in 0u64..R_MAXITEMS {
+        let it = g.floor_items[i]
+        if it.active != 0 && it.x == x && it.y == y && it.kind == ITEM_SCROLL && it.which == S_SCARE {
+            return true
+        }
+    }
+    false
+}
+
+pub fn RogueSim.pack_count(g: RogueSim) -> i32 {
+    let n: i32 = 0
+    for i in 0u64..R_MAXPACK {
+        if g.pack[i].active != 0 { n += 1 }
+    }
+    n
+}
+
+pub fn RogueSim.add_to_pack(mut g: RogueSim, item: RItem) -> i32 {
+    if item.kind == ITEM_GOLD {
+        g.gold += item.count
+        return 99
+    }
+    if item.kind == ITEM_AMULET {
+        g.has_amulet = 1
+    }
+    let can_stack = item.kind == ITEM_POTION || item.kind == ITEM_SCROLL || item.kind == ITEM_FOOD
+        || (item.kind == ITEM_WEAPON && (item.flags & IFLG_MANY) != 0 && item.group_id != 0)
+    if can_stack {
+        for i in 0u64..R_MAXPACK {
+            let cur = g.pack[i]
+            if cur.active != 0 && cur.kind == item.kind && cur.which == item.which {
+                if item.kind == ITEM_WEAPON {
+                    if cur.group_id == item.group_id && cur.hplus == item.hplus && cur.dplus == item.dplus {
+                        g.pack[i].count += item.count
+                        return i.to_i32()
+                    }
+                } else {
+                    g.pack[i].count += item.count
+                    return i.to_i32()
+                }
+            }
+        }
+    }
+    for i in 0u64..R_MAXPACK {
+        if g.pack[i].active == 0 {
+            let slot = item
+            slot.active = 1
+            slot.pack_letter = (97 + i).to_u8()
+            g.pack[i] = slot
+            return i.to_i32()
+        }
+    }
+    -1
+}
+
+pub fn RogueSim.consume_pack_slot(mut g: RogueSim, slot: i32) {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return }
+    let i = slot.to_u64()
+    if g.pack[i].active == 0 { return }
+    g.pack[i].count -= 1
+    if g.pack[i].count <= 0 {
+        g.pack[i] = r_empty_item()
+        if g.weapon_slot == slot { g.weapon_slot = -1 }
+        if g.armor_slot == slot { g.armor_slot = -1 }
+        if g.ring_left == slot { g.ring_left = -1 }
+        if g.ring_right == slot { g.ring_right = -1 }
+    }
+}
+
+pub fn RogueSim.is_slot_equipped(g: RogueSim, slot: i32) -> bool {
+    slot >= 0 && (slot == g.weapon_slot || slot == g.armor_slot || slot == g.ring_left || slot == g.ring_right)
+}
+
+pub fn RogueSim.identify_slot(mut g: RogueSim, slot: i32) -> bool {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    let i = slot.to_u64()
+    if g.pack[i].active == 0 { return false }
+    let it = g.pack[i]
+    g.pack[i].flags = it.flags | IFLG_KNOW
+    if it.kind == ITEM_POTION { g.pot_known[it.which.to_u64()] = 1 }
+    else if it.kind == ITEM_SCROLL { g.scr_known[it.which.to_u64()] = 1 }
+    else if it.kind == ITEM_RING { g.ring_known[it.which.to_u64()] = 1 }
+    else if it.kind == ITEM_STICK { g.stick_known[it.which.to_u64()] = 1 }
+    true
+}
+
+pub fn RogueSim.unmask_all_pack(mut g: RogueSim) {
+    for i in 0u64..R_MAXPACK {
+        if g.pack[i].active != 0 {
+            let _ = g.identify_slot(i.to_i32())
+        }
+    }
+}
+
+pub fn RogueSim.call_item(mut g: RogueSim, slot: i32, tag: str) -> bool {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    let it = g.pack[slot.to_u64()]
+    if it.active == 0 { return false }
+    let lbl = r_empty_label()
+    let n = if tag.len() < 24 { tag.len() } else { 24 }
+    for k in 0u64..n { lbl.buf[k] = tag.byte(k) }
+    lbl.len = n.to_u8()
+    if it.kind == ITEM_POTION { g.pot_call[it.which.to_u64()] = lbl; return true }
+    if it.kind == ITEM_SCROLL { g.scr_call[it.which.to_u64()] = lbl; return true }
+    if it.kind == ITEM_RING { g.ring_call[it.which.to_u64()] = lbl; return true }
+    if it.kind == ITEM_STICK { g.stick_call[it.which.to_u64()] = lbl; return true }
+    false
+}
+
+pub fn RogueSim.init_starting_kit(mut g: RogueSim) {
+    let mace = r_empty_item()
+    mace.active = 1
+    mace.kind = ITEM_WEAPON
+    mace.which = W_MACE
+    mace.count = 1
+    mace.hplus = 1
+    mace.dplus = 1
+    mace.flags = IFLG_KNOW
+    g.weapon_slot = g.add_to_pack(mace)
+
+    let bow = r_empty_item()
+    bow.active = 1
+    bow.kind = ITEM_WEAPON
+    bow.which = W_BOW
+    bow.count = 1
+    bow.hplus = 1
+    bow.dplus = 0
+    bow.flags = IFLG_KNOW
+    let _ = g.add_to_pack(bow)
+
+    let arrows = r_empty_item()
+    arrows.active = 1
+    arrows.kind = ITEM_WEAPON
+    arrows.which = W_ARROW
+    arrows.count = g.rng.rnd(15) + 25
+    arrows.hplus = 0
+    arrows.dplus = 0
+    g.next_group_id += 1
+    arrows.group_id = g.next_group_id
+    arrows.flags = IFLG_KNOW | IFLG_MANY | IFLG_MISL
+    let _ = g.add_to_pack(arrows)
+
+    let mail = r_empty_item()
+    mail.active = 1
+    mail.kind = ITEM_ARMOR
+    mail.which = A_RING_MAIL
+    mail.count = 1
+    mail.arm = armor_base_ac(A_RING_MAIL) - 1
+    mail.flags = IFLG_KNOW
+    g.armor_slot = g.add_to_pack(mail)
+
+    let ration = r_empty_item()
+    ration.active = 1
+    ration.kind = ITEM_FOOD
+    ration.which = FOOD_RATION
+    ration.count = 1
+    ration.flags = IFLG_KNOW
+    let _ = g.add_to_pack(ration)
+}
+
+pub fn RogueSim.item_liquidation_value(g: RogueSim, it: RItem) -> i32 {
+    if it.active == 0 { return 0 }
+    if it.kind == ITEM_AMULET { return 1000 }
+    if it.kind == ITEM_FOOD { return 2 * it.count }
+    if it.kind == ITEM_POTION { return potion_worth(it.which) * it.count }
+    if it.kind == ITEM_SCROLL { return scroll_worth(it.which) * it.count }
+    if it.kind == ITEM_WEAPON {
+        let base = weapon_template(it.which).worth
+        let bonus = (it.hplus + it.dplus) * 10
+        return maxf(1.0, (base + bonus).to_f32()).to_i32() * it.count
+    }
+    if it.kind == ITEM_ARMOR {
+        let enchant = armor_base_ac(it.which) - it.arm
+        let v = armor_worth(it.which) + enchant * 100
+        return if v > 0 { v } else { 1 }
+    }
+    if it.kind == ITEM_RING {
+        let v = ring_worth(it.which) + it.arm * 100
+        return if v > 0 { v } else { 1 }
+    }
+    if it.kind == ITEM_STICK {
+        return stick_worth(it.which) + it.charges * 20
+    }
+    0
+}

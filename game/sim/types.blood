@@ -1,0 +1,472 @@
+namespace yendor
+
+pub const R_MAP_W: i32 = 80
+pub const R_MAP_H: i32 = 22
+pub const R_MAP_SIZE: u64 = 1760
+pub const R_MAXROOMS: u64 = 9
+pub const R_MAXPACK: u64 = 23
+pub const R_MAXTRAPS: u64 = 10
+pub const R_MAXMONS: u64 = 48
+pub const R_MAXITEMS: u64 = 64
+pub const R_AMULET_LEVEL: i32 = 26
+pub const R_MSG_CAP: u64 = 80
+pub const R_LOG_LINES: u64 = 8
+pub const R_MAX_SCORES: u64 = 10
+
+pub const RT_VOID: u8 = 0
+pub const RT_FLOOR: u8 = 1
+pub const RT_CORRIDOR: u8 = 2
+pub const RT_WALL: u8 = 3
+pub const RT_DOOR: u8 = 4
+pub const RT_SECRET_DOOR: u8 = 5
+pub const RT_STAIRS: u8 = 6
+
+pub const RV_UNEXPLORED: u8 = 0
+pub const RV_EXPLORED: u8 = 1
+pub const RV_VISIBLE: u8 = 2
+
+pub const RF_DARK: u8 = 1
+pub const RF_GONE: u8 = 2
+pub const RF_MAZE: u8 = 4
+pub const RF_TREASURE: u8 = 8
+
+pub const ITEM_NONE: u8 = 0
+pub const ITEM_GOLD: u8 = 1
+pub const ITEM_FOOD: u8 = 2
+pub const ITEM_WEAPON: u8 = 3
+pub const ITEM_ARMOR: u8 = 4
+pub const ITEM_POTION: u8 = 5
+pub const ITEM_SCROLL: u8 = 6
+pub const ITEM_RING: u8 = 7
+pub const ITEM_STICK: u8 = 8
+pub const ITEM_AMULET: u8 = 9
+
+pub const IFLG_CURSED: u16 = 1
+pub const IFLG_KNOW: u16 = 2
+pub const IFLG_MISL: u16 = 4
+pub const IFLG_MANY: u16 = 8
+pub const IFLG_PROT: u16 = 16
+pub const IFLG_DROPPED: u16 = 32
+pub const IFLG_FOUND: u16 = 64
+
+pub const W_MACE: u8 = 0
+pub const W_SWORD: u8 = 1
+pub const W_BOW: u8 = 2
+pub const W_ARROW: u8 = 3
+pub const W_DAGGER: u8 = 4
+pub const W_TWOSWORD: u8 = 5
+pub const W_DART: u8 = 6
+pub const W_SHURIKEN: u8 = 7
+pub const W_SPEAR: u8 = 8
+pub const MAX_WEAPONS: u64 = 9
+
+pub const A_LEATHER: u8 = 0
+pub const A_RING_MAIL: u8 = 1
+pub const A_STUDDED: u8 = 2
+pub const A_SCALE: u8 = 3
+pub const A_CHAIN: u8 = 4
+pub const A_SPLINT: u8 = 5
+pub const A_BANDED: u8 = 6
+pub const A_PLATE: u8 = 7
+pub const MAX_ARMORS: u64 = 8
+
+pub const P_CONFUSE: u8 = 0
+pub const P_LSD: u8 = 1
+pub const P_POISON: u8 = 2
+pub const P_STRENGTH: u8 = 3
+pub const P_SEEINVIS: u8 = 4
+pub const P_HEALING: u8 = 5
+pub const P_MFIND: u8 = 6
+pub const P_TFIND: u8 = 7
+pub const P_RAISE: u8 = 8
+pub const P_XHEAL: u8 = 9
+pub const P_HASTE: u8 = 10
+pub const P_RESTORE: u8 = 11
+pub const P_BLIND: u8 = 12
+pub const P_LEVIT: u8 = 13
+pub const MAX_POTIONS: u64 = 14
+
+pub const S_CONFUSE: u8 = 0
+pub const S_MAP: u8 = 1
+pub const S_HOLD: u8 = 2
+pub const S_SLEEP: u8 = 3
+pub const S_ARMOR: u8 = 4
+pub const S_ID_POTION: u8 = 5
+pub const S_ID_SCROLL: u8 = 6
+pub const S_ID_WEAPON: u8 = 7
+pub const S_ID_ARMOR: u8 = 8
+pub const S_ID_R_OR_S: u8 = 9
+pub const S_SCARE: u8 = 10
+pub const S_FDET: u8 = 11
+pub const S_TELEP: u8 = 12
+pub const S_ENCH: u8 = 13
+pub const S_CREATE: u8 = 14
+pub const S_REMOVE: u8 = 15
+pub const S_AGGR: u8 = 16
+pub const S_PROTECT: u8 = 17
+pub const MAX_SCROLLS: u64 = 18
+
+pub const R_PROTECT: u8 = 0
+pub const R_ADDSTR: u8 = 1
+pub const R_SUSTSTR: u8 = 2
+pub const R_SEARCH: u8 = 3
+pub const R_SEEINVIS: u8 = 4
+pub const R_ADORN: u8 = 5
+pub const R_AGGR: u8 = 6
+pub const R_ADDHIT: u8 = 7
+pub const R_ADDDAM: u8 = 8
+pub const R_REGEN: u8 = 9
+pub const R_DIGEST: u8 = 10
+pub const R_TELEPORT: u8 = 11
+pub const R_STEALTH: u8 = 12
+pub const R_SUSTARM: u8 = 13
+pub const MAX_RINGS: u64 = 14
+
+pub const WS_LIGHT: u8 = 0
+pub const WS_INVIS: u8 = 1
+pub const WS_ELECT: u8 = 2
+pub const WS_FIRE: u8 = 3
+pub const WS_COLD: u8 = 4
+pub const WS_POLYMORPH: u8 = 5
+pub const WS_MISSILE: u8 = 6
+pub const WS_HASTE_M: u8 = 7
+pub const WS_SLOW_M: u8 = 8
+pub const WS_DRAIN: u8 = 9
+pub const WS_NOP: u8 = 10
+pub const WS_TELAWAY: u8 = 11
+pub const WS_TELTO: u8 = 12
+pub const WS_CANCEL: u8 = 13
+pub const MAX_STICKS: u64 = 14
+
+pub const TRAP_DOOR: u8 = 0
+pub const TRAP_ARROW: u8 = 1
+pub const TRAP_SLEEP: u8 = 2
+pub const TRAP_BEAR: u8 = 3
+pub const TRAP_TELEP: u8 = 4
+pub const TRAP_DART: u8 = 5
+pub const MAX_TRAPS_KIND: u8 = 6
+
+pub const RM_AQUATOR: u8 = 0
+pub const RM_BAT: u8 = 1
+pub const RM_CENTAUR: u8 = 2
+pub const RM_DRAGON: u8 = 3
+pub const RM_EMU: u8 = 4
+pub const RM_FLYTRAP: u8 = 5
+pub const RM_GRIFFIN: u8 = 6
+pub const RM_HOBGOBLIN: u8 = 7
+pub const RM_ICE: u8 = 8
+pub const RM_JABBERWOCK: u8 = 9
+pub const RM_KESTREL: u8 = 10
+pub const RM_LEPRECHAUN: u8 = 11
+pub const RM_MEDUSA: u8 = 12
+pub const RM_NYMPH: u8 = 13
+pub const RM_ORC: u8 = 14
+pub const RM_PHANTOM: u8 = 15
+pub const RM_QUAGGA: u8 = 16
+pub const RM_RATTLESNAKE: u8 = 17
+pub const RM_SNAKE: u8 = 18
+pub const RM_TROLL: u8 = 19
+pub const RM_URVILE: u8 = 20
+pub const RM_VAMPIRE: u8 = 21
+pub const RM_WRAITH: u8 = 22
+pub const RM_XEROC: u8 = 23
+pub const RM_YETI: u8 = 24
+pub const RM_ZOMBIE: u8 = 25
+
+pub const MF_MEAN: u32 = 1
+pub const MF_FLY: u32 = 2
+pub const MF_REGEN: u32 = 4
+pub const MF_GREED: u32 = 8
+pub const MF_INVIS: u32 = 16
+pub const MF_RUN: u32 = 32
+pub const MF_HELD: u32 = 64
+pub const MF_HUH: u32 = 128
+pub const MF_HASTE: u32 = 256
+pub const MF_SLOW: u32 = 512
+pub const MF_CANC: u32 = 1024
+pub const MF_FOUND: u32 = 2048
+pub const MF_NW: u32 = 4096
+
+pub const PF_CONFUSED: u32 = 1
+pub const PF_HALLU: u32 = 2
+pub const PF_BLIND: u32 = 4
+pub const PF_HASTE: u32 = 8
+pub const PF_LEVIT: u32 = 16
+pub const PF_SEEINVIS: u32 = 32
+pub const PF_CANHUH: u32 = 64
+pub const PF_HELD: u32 = 128
+pub const PF_MFIND: u32 = 256
+pub const PF_TFIND: u32 = 512
+
+pub const HUNGER_FULL: u8 = 0
+pub const HUNGER_HUNGRY: u8 = 1
+pub const HUNGER_WEAK: u8 = 2
+pub const HUNGER_FAINT: u8 = 3
+
+pub const END_ALIVE: u8 = 0
+pub const END_DEAD: u8 = 1
+pub const END_VICTORY: u8 = 2
+pub const END_QUIT: u8 = 3
+
+pub const FOOD_RATION: u8 = 0
+pub const FOOD_MOLD: u8 = 1
+
+@derive(Copy)
+pub struct RRoom {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub flags: u8,
+    pub pad0: u8,
+    pub pad1: u8,
+    pub pad2: u8,
+}
+
+@derive(Copy)
+pub struct RTrap {
+    pub x: i32,
+    pub y: i32,
+    pub kind: u8,
+    pub revealed: u8,
+    pub active: u8,
+    pub pad0: u8,
+}
+
+@derive(Copy)
+pub struct RItem {
+    pub active: u8,
+    pub kind: u8,
+    pub which: u8,
+    pub pack_letter: u8,
+    pub count: i32,
+    pub hplus: i32,
+    pub dplus: i32,
+    pub arm: i32,
+    pub charges: i32,
+    pub group_id: u32,
+    pub flags: u16,
+    pub pad0: u16,
+    pub x: i32,
+    pub y: i32,
+}
+
+@derive(Copy)
+pub struct RMonster {
+    pub active: u8,
+    pub kind: u8,
+    pub disguise_kind: u8,
+    pub disguise_which: u8,
+    pub x: i32,
+    pub y: i32,
+    pub lvl: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub arm: i32,
+    pub exp_val: i32,
+    pub flags: u32,
+    pub slow_toggle: u8,
+    pub carry_item: u8,
+    pub pad0: u8,
+    pub pad1: u8,
+    pub dest_x: i32,
+    pub dest_y: i32,
+}
+
+@derive(Copy)
+pub struct RMsg {
+    pub len: u32,
+    pub buf: [u8; 80],
+}
+
+@derive(Copy)
+pub struct RLabel {
+    pub len: u8,
+    pub buf: [u8; 24],
+}
+
+@derive(Copy)
+pub struct RScoreEntry {
+    pub score: i32,
+    pub level: i32,
+    pub end_kind: u8,
+    pub killer_kind: u8,
+    pub active: u8,
+    pub pad0: u8,
+}
+
+pub struct RogueSim {
+    pub rng: RogueRng,
+    pub level: i32,
+    pub max_level: i32,
+    pub turn: u32,
+    pub end_state: u8,
+    pub killer_kind: u8,
+    pub has_amulet: u8,
+    pub hungry_state: u8,
+
+    pub px: i32,
+    pub py: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub str_cur: i32,
+    pub str_max: i32,
+    pub exp_lvl: i32,
+    pub exp_pts: i32,
+    pub gold: i32,
+    pub food_left: i32,
+    pub quiet: i32,
+    pub no_command: i32,
+    pub no_move: i32,
+    pub vf_hit: i32,
+    pub no_food: i32,
+    pub wander_timer: i32,
+    pub pflags: u32,
+
+    pub t_confuse: i32,
+    pub t_hallu: i32,
+    pub t_blind: i32,
+    pub t_haste: i32,
+    pub t_levit: i32,
+    pub t_seeinvis: i32,
+
+    pub weapon_slot: i32,
+    pub armor_slot: i32,
+    pub ring_left: i32,
+    pub ring_right: i32,
+    pub next_group_id: u32,
+
+    pub stairs_x: i32,
+    pub stairs_y: i32,
+
+    pub tiles: [u8; 1760],
+    pub vis: [u8; 1760],
+    pub room_of: [i8; 1760],
+    pub rooms: [RRoom; 9],
+    pub traps: [RTrap; 10],
+    pub trap_count: u32,
+
+    pub floor_items: [RItem; 64],
+    pub monsters: [RMonster; 48],
+    pub pack: [RItem; 23],
+
+    pub pot_color: [u8; 14],
+    pub pot_known: [u8; 14],
+    pub pot_call: [RLabel; 14],
+
+    pub scr_title: [u8; 18],
+    pub scr_known: [u8; 18],
+    pub scr_call: [RLabel; 18],
+
+    pub ring_stone: [u8; 14],
+    pub ring_known: [u8; 14],
+    pub ring_call: [RLabel; 14],
+
+    pub stick_is_staff: [u8; 14],
+    pub stick_mat: [u8; 14],
+    pub stick_known: [u8; 14],
+    pub stick_call: [RLabel; 14],
+
+    pub log: [RMsg; 8],
+    pub log_count: u32,
+    pub final_score: i32,
+    pub scores: [RScoreEntry; 10],
+}
+
+pub fn r_idx(x: i32, y: i32) -> u64 {
+    (y * R_MAP_W + x).to_u64()
+}
+
+pub fn r_in_bounds(x: i32, y: i32) -> bool {
+    x >= 0 && x < R_MAP_W && y >= 0 && y < R_MAP_H
+}
+
+pub fn r_tile_walkable(t: u8) -> bool {
+    t == RT_FLOOR || t == RT_CORRIDOR || t == RT_DOOR || t == RT_STAIRS
+}
+
+pub fn r_empty_item() -> RItem {
+    RItem {
+        active: 0,
+        kind: ITEM_NONE,
+        which: 0,
+        pack_letter: 0,
+        count: 0,
+        hplus: 0,
+        dplus: 0,
+        arm: 0,
+        charges: 0,
+        group_id: 0,
+        flags: 0,
+        pad0: 0,
+        x: 0,
+        y: 0,
+    }
+}
+
+pub fn r_empty_monster() -> RMonster {
+    RMonster {
+        active: 0,
+        kind: 0,
+        disguise_kind: 0,
+        disguise_which: 0,
+        x: 0,
+        y: 0,
+        lvl: 1,
+        hp: 1,
+        max_hp: 1,
+        arm: 10,
+        exp_val: 1,
+        flags: 0,
+        slow_toggle: 0,
+        carry_item: 0,
+        pad0: 0,
+        pad1: 0,
+        dest_x: 0,
+        dest_y: 0,
+    }
+}
+
+pub fn r_empty_msg() -> RMsg {
+    RMsg { len: 0, buf: [0; 80] }
+}
+
+pub fn r_empty_label() -> RLabel {
+    RLabel { len: 0, buf: [0; 24] }
+}
+
+pub fn RogueSim.push_msg(mut g: RogueSim, text: str) {
+    let i: u64 = R_LOG_LINES - 1
+    while i > 0 {
+        g.log[i] = g.log[i - 1]
+        i -= 1
+    }
+    let n = text.len()
+    let cap = if n < R_MSG_CAP { n } else { R_MSG_CAP }
+    let m = r_empty_msg()
+    for k in 0u64..cap {
+        m.buf[k] = text.byte(k)
+    }
+    m.len = cap.to_u32()
+    g.log[0] = m
+    if g.log_count < R_LOG_LINES.to_u32() {
+        g.log_count += 1
+    }
+}
+
+pub fn r_msg_contains(m: RMsg, needle: str) -> bool {
+    let nl = needle.len()
+    let ml = m.len.to_u64()
+    if nl == 0 || nl > ml { return false }
+    for start in 0u64..=(ml - nl) {
+        let matched = true
+        for k in 0u64..nl {
+            if m.buf[start + k] != needle.byte(k) {
+                matched = false
+                break
+            }
+        }
+        if matched { return true }
+    }
+    false
+}

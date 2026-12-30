@@ -1,0 +1,41 @@
+namespace yendor
+
+@repr(C)
+@derive(Copy)
+pub struct RogueRng {
+    pub state: u32,
+}
+
+pub fn RogueRng.seed(s: u32) -> RogueRng {
+    let init = if s == 0 { 0x6d2b79f5 } else { s }
+    RogueRng { state: init }
+}
+
+pub fn RogueRng.next_u32(mut r: RogueRng) -> u32 {
+    let x = r.state
+    let x1 = x ^ (x << 13)
+    let x2 = x1 ^ (x1 >> 17)
+    let x3 = x2 ^ (x2 << 5)
+    r.state = if x3 == 0 { 0x9e3779b9 } else { x3 }
+    r.state
+}
+
+pub fn RogueRng.rnd(mut r: RogueRng, bound: i32) -> i32 {
+    if bound <= 1 { return 0 }
+    (r.next_u32() % bound.to_u32()).to_i32()
+}
+
+pub fn RogueRng.roll(mut r: RogueRng, number: i32, sides: i32) -> i32 {
+    if number <= 0 || sides <= 0 { return 0 }
+    let total: i32 = 0
+    for _ in 0i32..number {
+        total += r.rnd(sides) + 1
+    }
+    total
+}
+
+pub fn RogueRng.spread(mut r: RogueRng, nm: i32) -> i32 {
+    let delta = nm / 20
+    if delta <= 0 { return nm }
+    nm - delta + r.rnd(delta * 2 + 1)
+}

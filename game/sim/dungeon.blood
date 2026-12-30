@@ -1,0 +1,485 @@
+namespace yendor
+
+pub fn RogueSim.find_room_floor(mut g: RogueSim, room_id: i32, avoid_monsters: bool) -> (bool, i32, i32) {
+    for _ in 0i32..250 {
+        let rid = if room_id >= 0 { room_id } else { g.rng.rnd(9) }
+        let rm = g.rooms[rid.to_u64()]
+        if (rm.flags & RF_GONE) != 0 { continue }
+        let x: i32 = 0
+        let y: i32 = 0
+        if (rm.flags & RF_MAZE) != 0 {
+            x = rm.x + g.rng.rnd(rm.w)
+            y = rm.y + g.rng.rnd(rm.h)
+        } else {
+            if rm.w <= 2 || rm.h <= 2 { continue }
+            x = rm.x + 1 + g.rng.rnd(rm.w - 2)
+            y = rm.y + 1 + g.rng.rnd(rm.h - 2)
+        }
+        if !r_in_bounds(x, y) { continue }
+        let t = g.tiles[r_idx(x, y)]
+        if t != RT_FLOOR && t != RT_CORRIDOR { continue }
+        if avoid_monsters && g.monster_at(x, y) >= 0 { continue }
+        return (true, x, y)
+    }
+    for y in 1i32..(R_MAP_H - 1) {
+        for x in 1i32..(R_MAP_W - 1) {
+            let t = g.tiles[r_idx(x, y)]
+            if t == RT_FLOOR || t == RT_CORRIDOR {
+                if !avoid_monsters || g.monster_at(x, y) < 0 {
+                    return (true, x, y)
+                }
+            }
+        }
+    }
+    (false, 1, 1)
+}
+
+priv fn carve_maze_sector(mut g: RogueSim, rid: i32, sx: i32, sy: i32, sw: i32, sh: i32) {
+    let x0 = sx + 1
+    let y0 = sy + 1
+    let x1 = sx + sw - 2
+    let y1 = sy + sh - 2
+    let gw = (x1 - x0) / 2 + 1
+    let gh = (y1 - y0) / 2 + 1
+    if gw < 2 || gh < 2 { return }
+    let cells = gw * gh
+    if cells > 96 { return }
+
+    let visited = [0u8; 96]
+    let st_x = [0i32; 96]
+    let st_y = [0i32; 96]
+    let sp: u64 = 0
+
+    let start_cx = g.rng.rnd(gw)
+    let start_cy = g.rng.rnd(gh)
+    visited[(start_cy * gw + start_cx).to_u64()] = 1
+    st_x[sp] = start_cx
+    st_y[sp] = start_cy
+    sp += 1
+    let mx0 = x0 + start_cx * 2
+    let my0 = y0 + start_cy * 2
+    if r_in_bounds(mx0, my0) {
+        g.tiles[r_idx(mx0, my0)] = RT_CORRIDOR
+        g.room_of[r_idx(mx0, my0)] = rid.to_i8()
+    }
+
+    let dxs = [1i32, -1, 0, 0]
+    let dys = [0i32, 0, 1, -1]
+
+    while sp > 0 {
+        let cx = st_x[sp - 1]
+        let cy = st_y[sp - 1]
+        let cand = [0i32; 4]
+        let nc: i32 = 0
+        for d in 0i32..4i32 {
+            let nx = cx + dxs[d.to_u64()]
+            let ny = cy + dys[d.to_u64()]
+            if nx >= 0 && nx < gw && ny >= 0 && ny < gh {
+                if visited[(ny * gw + nx).to_u64()] == 0 {
+                    cand[nc.to_u64()] = d
+                    nc += 1
+                }
+            }
+        }
+        if nc == 0 {
+            sp -= 1
+            continue
+        }
+        let pick = cand[g.rng.rnd(nc).to_u64()]
+        let nx = cx + dxs[pick.to_u64()]
+        let ny = cy + dys[pick.to_u64()]
+        visited[(ny * gw + nx).to_u64()] = 1
+        let wx = x0 + cx * 2 + dxs[pick.to_u64()]
+        let wy = y0 + cy * 2 + dys[pick.to_u64()]
+        let tx = x0 + nx * 2
+        let ty = y0 + ny * 2
+        if r_in_bounds(wx, wy) {
+            g.tiles[r_idx(wx, wy)] = RT_CORRIDOR
+            g.room_of[r_idx(wx, wy)] = rid.to_i8()
+        }
+        if r_in_bounds(tx, ty) {
+            g.tiles[r_idx(tx, ty)] = RT_CORRIDOR
+            g.room_of[r_idx(tx, ty)] = rid.to_i8()
+        }
+        if sp < 96 {
+            st_x[sp] = nx
+            st_y[sp] = ny
+            sp += 1
+        }
+    }
+}
+
+priv fn place_corridor_tile(mut g: RogueSim, x: i32, y: i32) {
+    if !r_in_bounds(x, y) { return }
+    let idx = r_idx(x, y)
+    let cur = g.tiles[idx]
+    if cur == RT_VOID {
+        g.tiles[idx] = RT_CORRIDOR
+    } else if cur == RT_WALL {
+        let is_secret = g.level >= 2 && g.rng.rnd(g.level + 2) > 0 && g.rng.rnd(5) == 0
+        g.tiles[idx] = if is_secret { RT_SECRET_DOOR } else { RT_DOOR }
+    }
+}
+
+priv fn room_anchor(g: RogueSim, rid: i32, dir_x: i32, dir_y: i32) -> (i32, i32) {
+    let rm = g.rooms[rid.to_u64()]
+    if (rm.flags & RF_GONE) != 0 {
+        return (rm.x, rm.y)
+    }
+    if (rm.flags & RF_MAZE) != 0 {
+        for y in rm.y..(rm.y + rm.h) {
+            for x in rm.x..(rm.x + rm.w) {
+                if r_in_bounds(x, y) && g.tiles[r_idx(x, y)] == RT_CORRIDOR {
+                    return (x, y)
+                }
+            }
+        }
+        return (rm.x + rm.w / 2, rm.y + rm.h / 2)
+    }
+    if dir_x > 0 {
+        return (rm.x + rm.w - 1, rm.y + 1 + (rm.h - 2) / 2)
+    }
+    if dir_x < 0 {
+        return (rm.x, rm.y + 1 + (rm.h - 2) / 2)
+    }
+    if dir_y > 0 {
+        return (rm.x + 1 + (rm.w - 2) / 2, rm.y + rm.h - 1)
+    }
+    (rm.x + 1 + (rm.w - 2) / 2, rm.y)
+}
+
+priv fn connect_sectors(mut g: RogueSim, r1: i32, r2: i32) {
+    let c1 = r1 % 3
+    let row1 = r1 / 3
+    let c2 = r2 % 3
+    let row2 = r2 / 3
+    let dx = c2 - c1
+    let dy = row2 - row1
+    let (ax, ay) = room_anchor(g, r1, dx, dy)
+    let (bx, by) = room_anchor(g, r2, -dx, -dy)
+
+    place_corridor_tile(mut g, ax, ay)
+    place_corridor_tile(mut g, bx, by)
+
+    if dx != 0 {
+        let sx = if ax < bx { ax + 1 } else { ax - 1 }
+        let ex = if ax < bx { bx - 1 } else { bx + 1 }
+        let mid_x = (sx + ex) / 2
+        let x = ax
+        let step_x = if mid_x >= ax { 1 } else { -1 }
+        while x != mid_x {
+            x += step_x
+            place_corridor_tile(mut g, x, ay)
+        }
+        let y = ay
+        let step_y = if by >= ay { 1 } else { -1 }
+        while y != by {
+            y += step_y
+            place_corridor_tile(mut g, mid_x, y)
+        }
+        let step_x2 = if bx >= mid_x { 1 } else { -1 }
+        while x != bx {
+            x += step_x2
+            place_corridor_tile(mut g, x, by)
+        }
+    } else {
+        let mid_y = (ay + by) / 2
+        let y = ay
+        let step_y = if mid_y >= ay { 1 } else { -1 }
+        while y != mid_y {
+            y += step_y
+            place_corridor_tile(mut g, ax, y)
+        }
+        let x = ax
+        let step_x = if bx >= ax { 1 } else { -1 }
+        while x != bx {
+            x += step_x
+            place_corridor_tile(mut g, x, mid_y)
+        }
+        let step_y2 = if by >= mid_y { 1 } else { -1 }
+        while y != by {
+            y += step_y2
+            place_corridor_tile(mut g, bx, y)
+        }
+    }
+}
+
+pub fn RogueSim.populate_treasure_room(mut g: RogueSim, rid: i32) {
+    if rid < 0 || rid >= 9 { return }
+    let rm = g.rooms[rid.to_u64()]
+    if (rm.flags & (RF_GONE | RF_MAZE)) != 0 { return }
+    g.rooms[rid.to_u64()].flags = g.rooms[rid.to_u64()].flags | RF_TREASURE
+    let spots = g.rng.rnd(9) + 2
+    for _ in 0i32..spots {
+        let (ok_i, ix, iy) = g.find_room_floor(rid, false)
+        if ok_i && g.level >= g.max_level {
+            let it = g.roll_random_item(false)
+            let _ = g.place_floor_item(it, ix, iy)
+        }
+        let (ok_m, mx, my) = g.find_room_floor(rid, true)
+        if ok_m {
+            let mk = g.rand_monster_kind(false)
+            let mi = g.spawn_monster(mk, mx, my)
+            if mi >= 0 {
+                g.monsters[mi.to_u64()].flags = g.monsters[mi.to_u64()].flags | MF_MEAN
+            }
+        }
+    }
+}
+
+pub fn RogueSim.generate_level(mut g: RogueSim) {
+    for i in 0u64..R_MAP_SIZE {
+        g.tiles[i] = RT_VOID
+        g.vis[i] = RV_UNEXPLORED
+        g.room_of[i] = -1
+    }
+    for i in 0u64..R_MAXTRAPS {
+        g.traps[i] = RTrap { x: 0, y: 0, kind: 0, revealed: 0, active: 0, pad0: 0 }
+    }
+    g.trap_count = 0
+    for i in 0u64..R_MAXITEMS {
+        g.floor_items[i] = r_empty_item()
+    }
+    for i in 0u64..R_MAXMONS {
+        g.monsters[i] = r_empty_monster()
+    }
+    g.vf_hit = 0
+    g.pflags = g.pflags & (0xffffffff ^ (PF_HELD | PF_MFIND | PF_TFIND))
+
+    let gone_target = g.rng.rnd(4)
+    let gone_flags = [0u8; 9]
+    let gone_n: i32 = 0
+    while gone_n < gone_target {
+        let pick = g.rng.rnd(9).to_u64()
+        if gone_flags[pick] == 0 {
+            gone_flags[pick] = 1
+            gone_n += 1
+        }
+    }
+
+    let col_x: [i32; 3] = [0, 26, 52]
+    let col_w: [i32; 3] = [26, 26, 28]
+    let row_y: [i32; 3] = [0, 7, 14]
+    let row_h: [i32; 3] = [7, 7, 8]
+
+    for rid in 0i32..9i32 {
+        let col = (rid % 3).to_u64()
+        let row = (rid / 3).to_u64()
+        let sx = col_x[col]
+        let sw = col_w[col]
+        let sy = row_y[row]
+        let sh = row_h[row]
+
+        if gone_flags[rid.to_u64()] != 0 {
+            let jx = sx + 2 + g.rng.rnd(sw - 4)
+            let jy = sy + 2 + g.rng.rnd(sh - 4)
+            g.rooms[rid.to_u64()] = RRoom { x: jx, y: jy, w: 1, h: 1, flags: RF_GONE | RF_DARK, pad0: 0, pad1: 0, pad2: 0 }
+            g.tiles[r_idx(jx, jy)] = RT_CORRIDOR
+            continue
+        }
+
+        let rflags: u8 = 0
+        if g.rng.rnd(10) < g.level - 1 {
+            rflags = rflags | RF_DARK
+            if g.rng.rnd(15) == 0 {
+                rflags = rflags | RF_MAZE
+            }
+        }
+
+        if (rflags & RF_MAZE) != 0 {
+            g.rooms[rid.to_u64()] = RRoom { x: sx + 1, y: sy + 1, w: sw - 2, h: sh - 2, flags: rflags, pad0: 0, pad1: 0, pad2: 0 }
+            carve_maze_sector(mut g, rid, sx, sy, sw, sh)
+        } else {
+            let max_w = sw - 2
+            let max_h = sh - 1
+            let rw = 4 + g.rng.rnd(max_w - 3)
+            let rh = 4 + g.rng.rnd(max_h - 3)
+            let rx = sx + 1 + g.rng.rnd(sw - rw - 1)
+            let ry = sy + g.rng.rnd(sh - rh + 1)
+            if ry < 0 { ry = 0 }
+            if ry + rh > R_MAP_H { ry = R_MAP_H - rh }
+            if rx + rw > R_MAP_W { rx = R_MAP_W - rw }
+            g.rooms[rid.to_u64()] = RRoom { x: rx, y: ry, w: rw, h: rh, flags: rflags, pad0: 0, pad1: 0, pad2: 0 }
+            for y in ry..(ry + rh) {
+                for x in rx..(rx + rw) {
+                    let is_edge = x == rx || x == rx + rw - 1 || y == ry || y == ry + rh - 1
+                    let idx = r_idx(x, y)
+                    g.tiles[idx] = if is_edge { RT_WALL } else { RT_FLOOR }
+                    g.room_of[idx] = rid.to_i8()
+                }
+            }
+        }
+    }
+
+    let in_tree = [0u8; 9]
+    let conn = [0u8; 81]
+    let start_r = g.rng.rnd(9)
+    in_tree[start_r.to_u64()] = 1
+    let tree_cnt: i32 = 1
+
+    while tree_cnt < 9 {
+        let best_a: i32 = -1
+        let best_b: i32 = -1
+        let seen: i32 = 0
+        for a in 0i32..9i32 {
+            if in_tree[a.to_u64()] == 0 { continue }
+            let ac = a % 3
+            let ar = a / 3
+            for d in 0i32..4i32 {
+                let nc = ac + (if d == 0 { 1 } else if d == 1 { -1 } else { 0 })
+                let nr = ar + (if d == 2 { 1 } else if d == 3 { -1 } else { 0 })
+                if nc >= 0 && nc < 3 && nr >= 0 && nr < 3 {
+                    let b = nr * 3 + nc
+                    if in_tree[b.to_u64()] == 0 {
+                        seen += 1
+                        if g.rng.rnd(seen) == 0 {
+                            best_a = a
+                            best_b = b
+                        }
+                    }
+                }
+            }
+        }
+        if best_a < 0 { break }
+        in_tree[best_b.to_u64()] = 1
+        conn[(best_a * 9 + best_b).to_u64()] = 1
+        conn[(best_b * 9 + best_a).to_u64()] = 1
+        connect_sectors(mut g, best_a, best_b)
+        tree_cnt += 1
+    }
+
+    let extra_loops = g.rng.rnd(5)
+    for _ in 0i32..extra_loops {
+        let a = g.rng.rnd(9)
+        let ac = a % 3
+        let ar = a / 3
+        let d = g.rng.rnd(4)
+        let nc = ac + (if d == 0 { 1 } else if d == 1 { -1 } else { 0 })
+        let nr = ar + (if d == 2 { 1 } else if d == 3 { -1 } else { 0 })
+        if nc >= 0 && nc < 3 && nr >= 0 && nr < 3 {
+            let b = nr * 3 + nc
+            if conn[(a * 9 + b).to_u64()] == 0 {
+                conn[(a * 9 + b).to_u64()] = 1
+                conn[(b * 9 + a).to_u64()] = 1
+                connect_sectors(mut g, a, b)
+            }
+        }
+    }
+
+    let ascending = g.level < g.max_level
+
+    for rid in 0i32..9i32 {
+        let rm = g.rooms[rid.to_u64()]
+        if (rm.flags & RF_GONE) != 0 { continue }
+        let has_gold = false
+        if !ascending && g.rng.rnd(2) == 0 {
+            let (ok_g, gx, gy) = g.find_room_floor(rid, false)
+            if ok_g {
+                let gold_amt = g.rng.rnd(50 + 10 * g.level) + 2
+                let gi = r_empty_item()
+                gi.active = 1
+                gi.kind = ITEM_GOLD
+                gi.count = gold_amt
+                let _ = g.place_floor_item(gi, gx, gy)
+                has_gold = true
+            }
+        }
+        let m_chance = if has_gold { 80 } else { 25 }
+        if g.rng.rnd(100) < m_chance {
+            let (ok_m, mx, my) = g.find_room_floor(rid, true)
+            if ok_m {
+                let mk = g.rand_monster_kind(false)
+                let _ = g.spawn_monster(mk, mx, my)
+            }
+        }
+    }
+
+    if g.rng.rnd(20) == 0 {
+        for _ in 0i32..12 {
+            let rid = g.rng.rnd(9)
+            if (g.rooms[rid.to_u64()].flags & (RF_GONE | RF_MAZE)) == 0 {
+                g.populate_treasure_room(rid)
+                break
+            }
+        }
+    }
+
+    if !ascending {
+        let spawned_food = false
+        if g.no_food > 3 {
+            let (ok_f, fx, fy) = g.find_room_floor(-1, false)
+            if ok_f {
+                let fi = g.make_food_item()
+                let _ = g.place_floor_item(fi, fx, fy)
+                spawned_food = true
+            }
+        }
+        for _ in 0i32..9 {
+            if g.rng.rnd(100) < 35 {
+                let (ok_i, ix, iy) = g.find_room_floor(-1, false)
+                if ok_i {
+                    let it = g.roll_random_item(false)
+                    if it.kind == ITEM_FOOD { spawned_food = true }
+                    let _ = g.place_floor_item(it, ix, iy)
+                }
+            }
+        }
+        if spawned_food {
+            g.no_food = 0
+        } else {
+            g.no_food += 1
+        }
+        if g.has_amulet == 0 && g.level >= R_AMULET_LEVEL {
+            let (ok_a, ax, ay) = g.find_room_floor(-1, false)
+            if ok_a {
+                let am = r_empty_item()
+                am.active = 1
+                am.kind = ITEM_AMULET
+                am.count = 1
+                am.flags = IFLG_KNOW
+                let _ = g.place_floor_item(am, ax, ay)
+            }
+        }
+    }
+
+    if g.rng.rnd(10) < g.level {
+        let nt = g.rng.rnd(g.level / 4 + 1) + 1
+        let cap = if nt > R_MAXTRAPS.to_i32() { R_MAXTRAPS.to_i32() } else { nt }
+        for _ in 0i32..cap {
+            let (ok_t, tx, ty) = g.find_room_floor(-1, false)
+            if ok_t && g.trap_at(tx, ty) < 0 {
+                let tk = g.rng.rnd(MAX_TRAPS_KIND.to_i32()).to_u8()
+                g.traps[g.trap_count.to_u64()] = RTrap { x: tx, y: ty, kind: tk, revealed: 0, active: 1, pad0: 0 }
+                g.trap_count += 1
+            }
+        }
+    }
+
+    let (ok_s, sx, sy) = g.find_room_floor(-1, false)
+    if ok_s {
+        g.tiles[r_idx(sx, sy)] = RT_STAIRS
+        g.stairs_x = sx
+        g.stairs_y = sy
+    }
+
+    let placed_hero = false
+    for _ in 0i32..80 {
+        let (ok_p, px, py) = g.find_room_floor(-1, true)
+        if ok_p && !(px == g.stairs_x && py == g.stairs_y) && g.trap_at(px, py) < 0 {
+            g.px = px
+            g.py = py
+            placed_hero = true
+            break
+        }
+    }
+    if !placed_hero {
+        let (ok_p, px, py) = g.find_room_floor(-1, true)
+        if ok_p {
+            g.px = px
+            g.py = py
+        }
+    }
+
+    g.wander_timer = g.rng.spread(70)
+    g.update_fov()
+}

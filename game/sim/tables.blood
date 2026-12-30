@@ -1,0 +1,454 @@
+namespace yendor
+
+@derive(Copy)
+pub struct MonsterTemplate {
+    pub kind: u8,
+    pub glyph: u8,
+    pub carry: i32,
+    pub flags: u32,
+    pub exp_base: i32,
+    pub lvl: i32,
+    pub arm: i32,
+    pub atk_count: u8,
+    pub d0_n: i32,
+    pub d0_s: i32,
+    pub d1_n: i32,
+    pub d1_s: i32,
+    pub d2_n: i32,
+    pub d2_s: i32,
+}
+
+@derive(Copy)
+pub struct WeaponTemplate {
+    pub which: u8,
+    pub w_n: i32,
+    pub w_s: i32,
+    pub t_n: i32,
+    pub t_s: i32,
+    pub launcher: i32,
+    pub flags: u16,
+    pub worth: i32,
+}
+
+pub fn monster_ladder(idx: i32) -> u8 {
+    let tbl: [u8; 26] = [
+        RM_KESTREL, RM_EMU, RM_BAT, RM_SNAKE, RM_HOBGOBLIN,
+        RM_ICE, RM_RATTLESNAKE, RM_ORC, RM_ZOMBIE, RM_LEPRECHAUN,
+        RM_CENTAUR, RM_QUAGGA, RM_AQUATOR, RM_NYMPH, RM_YETI,
+        RM_FLYTRAP, RM_TROLL, RM_WRAITH, RM_PHANTOM, RM_XEROC,
+        RM_URVILE, RM_MEDUSA, RM_VAMPIRE, RM_GRIFFIN, RM_JABBERWOCK,
+        RM_DRAGON,
+    ]
+    let c = if idx < 0 { 0 } else if idx > 25 { 25 } else { idx }
+    tbl[c.to_u64()]
+}
+
+pub fn monster_is_non_wandering(kind: u8) -> bool {
+    kind == RM_ICE || kind == RM_LEPRECHAUN || kind == RM_NYMPH ||
+    kind == RM_FLYTRAP || kind == RM_XEROC || kind == RM_DRAGON
+}
+
+pub fn monster_template(kind: u8) -> MonsterTemplate {
+    if kind == RM_AQUATOR {
+        return MonsterTemplate { kind: kind, glyph: 65, carry: 0, flags: MF_MEAN, exp_base: 20, lvl: 5, arm: 2, atk_count: 2, d0_n: 0, d0_s: 0, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_BAT {
+        return MonsterTemplate { kind: kind, glyph: 66, carry: 0, flags: MF_FLY, exp_base: 1, lvl: 1, arm: 3, atk_count: 1, d0_n: 1, d0_s: 2, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_CENTAUR {
+        return MonsterTemplate { kind: kind, glyph: 67, carry: 15, flags: 0, exp_base: 17, lvl: 4, arm: 4, atk_count: 3, d0_n: 1, d0_s: 2, d1_n: 1, d1_s: 5, d2_n: 1, d2_s: 5 }
+    }
+    if kind == RM_DRAGON {
+        return MonsterTemplate { kind: kind, glyph: 68, carry: 100, flags: MF_MEAN | MF_NW, exp_base: 5000, lvl: 10, arm: -1, atk_count: 3, d0_n: 1, d0_s: 8, d1_n: 1, d1_s: 8, d2_n: 3, d2_s: 10 }
+    }
+    if kind == RM_EMU {
+        return MonsterTemplate { kind: kind, glyph: 69, carry: 0, flags: MF_MEAN, exp_base: 2, lvl: 1, arm: 7, atk_count: 1, d0_n: 1, d0_s: 2, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_FLYTRAP {
+        return MonsterTemplate { kind: kind, glyph: 70, carry: 0, flags: MF_MEAN | MF_NW, exp_base: 80, lvl: 8, arm: 3, atk_count: 1, d0_n: 0, d0_s: 0, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_GRIFFIN {
+        return MonsterTemplate { kind: kind, glyph: 71, carry: 20, flags: MF_MEAN | MF_FLY | MF_REGEN, exp_base: 2000, lvl: 13, arm: 2, atk_count: 2, d0_n: 4, d0_s: 3, d1_n: 3, d1_s: 5, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_HOBGOBLIN {
+        return MonsterTemplate { kind: kind, glyph: 72, carry: 0, flags: MF_MEAN, exp_base: 3, lvl: 1, arm: 5, atk_count: 1, d0_n: 1, d0_s: 8, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_ICE {
+        return MonsterTemplate { kind: kind, glyph: 73, carry: 0, flags: MF_NW, exp_base: 5, lvl: 1, arm: 9, atk_count: 1, d0_n: 0, d0_s: 0, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_JABBERWOCK {
+        return MonsterTemplate { kind: kind, glyph: 74, carry: 70, flags: 0, exp_base: 3000, lvl: 15, arm: 6, atk_count: 2, d0_n: 2, d0_s: 12, d1_n: 2, d1_s: 4, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_KESTREL {
+        return MonsterTemplate { kind: kind, glyph: 75, carry: 0, flags: MF_MEAN | MF_FLY, exp_base: 1, lvl: 1, arm: 7, atk_count: 1, d0_n: 1, d0_s: 4, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_LEPRECHAUN {
+        return MonsterTemplate { kind: kind, glyph: 76, carry: 0, flags: MF_NW, exp_base: 10, lvl: 3, arm: 8, atk_count: 1, d0_n: 1, d0_s: 1, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_MEDUSA {
+        return MonsterTemplate { kind: kind, glyph: 77, carry: 40, flags: MF_MEAN, exp_base: 200, lvl: 8, arm: 2, atk_count: 3, d0_n: 3, d0_s: 4, d1_n: 3, d1_s: 4, d2_n: 2, d2_s: 5 }
+    }
+    if kind == RM_NYMPH {
+        return MonsterTemplate { kind: kind, glyph: 78, carry: 100, flags: MF_NW, exp_base: 37, lvl: 3, arm: 9, atk_count: 1, d0_n: 0, d0_s: 0, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_ORC {
+        return MonsterTemplate { kind: kind, glyph: 79, carry: 15, flags: MF_GREED, exp_base: 5, lvl: 1, arm: 6, atk_count: 1, d0_n: 1, d0_s: 8, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_PHANTOM {
+        return MonsterTemplate { kind: kind, glyph: 80, carry: 0, flags: MF_INVIS, exp_base: 120, lvl: 8, arm: 3, atk_count: 1, d0_n: 4, d0_s: 4, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_QUAGGA {
+        return MonsterTemplate { kind: kind, glyph: 81, carry: 0, flags: MF_MEAN, exp_base: 15, lvl: 3, arm: 3, atk_count: 2, d0_n: 1, d0_s: 5, d1_n: 1, d1_s: 5, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_RATTLESNAKE {
+        return MonsterTemplate { kind: kind, glyph: 82, carry: 0, flags: MF_MEAN, exp_base: 9, lvl: 2, arm: 3, atk_count: 1, d0_n: 1, d0_s: 6, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_SNAKE {
+        return MonsterTemplate { kind: kind, glyph: 83, carry: 0, flags: MF_MEAN, exp_base: 2, lvl: 1, arm: 5, atk_count: 1, d0_n: 1, d0_s: 3, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_TROLL {
+        return MonsterTemplate { kind: kind, glyph: 84, carry: 50, flags: MF_REGEN | MF_MEAN, exp_base: 120, lvl: 6, arm: 4, atk_count: 3, d0_n: 1, d0_s: 8, d1_n: 1, d1_s: 8, d2_n: 2, d2_s: 6 }
+    }
+    if kind == RM_URVILE {
+        return MonsterTemplate { kind: kind, glyph: 85, carry: 0, flags: MF_MEAN, exp_base: 190, lvl: 7, arm: -2, atk_count: 3, d0_n: 1, d0_s: 9, d1_n: 1, d1_s: 9, d2_n: 2, d2_s: 9 }
+    }
+    if kind == RM_VAMPIRE {
+        return MonsterTemplate { kind: kind, glyph: 86, carry: 20, flags: MF_REGEN | MF_MEAN, exp_base: 350, lvl: 8, arm: 1, atk_count: 1, d0_n: 1, d0_s: 10, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_WRAITH {
+        return MonsterTemplate { kind: kind, glyph: 87, carry: 0, flags: 0, exp_base: 55, lvl: 5, arm: 4, atk_count: 1, d0_n: 1, d0_s: 6, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_XEROC {
+        return MonsterTemplate { kind: kind, glyph: 88, carry: 30, flags: MF_NW, exp_base: 100, lvl: 7, arm: 7, atk_count: 1, d0_n: 4, d0_s: 4, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+    }
+    if kind == RM_YETI {
+        return MonsterTemplate { kind: kind, glyph: 89, carry: 30, flags: 0, exp_base: 50, lvl: 4, arm: 6, atk_count: 2, d0_n: 1, d0_s: 6, d1_n: 1, d1_s: 6, d2_n: 0, d2_s: 0 }
+    }
+    MonsterTemplate { kind: RM_ZOMBIE, glyph: 90, carry: 0, flags: MF_MEAN, exp_base: 6, lvl: 2, arm: 8, atk_count: 1, d0_n: 1, d0_s: 8, d1_n: 0, d1_s: 0, d2_n: 0, d2_s: 0 }
+}
+
+pub fn monster_name(kind: u8) -> str {
+    if kind == RM_AQUATOR { "aquator" }
+    else if kind == RM_BAT { "bat" }
+    else if kind == RM_CENTAUR { "centaur" }
+    else if kind == RM_DRAGON { "dragon" }
+    else if kind == RM_EMU { "emu" }
+    else if kind == RM_FLYTRAP { "venus flytrap" }
+    else if kind == RM_GRIFFIN { "griffin" }
+    else if kind == RM_HOBGOBLIN { "hobgoblin" }
+    else if kind == RM_ICE { "ice monster" }
+    else if kind == RM_JABBERWOCK { "jabberwock" }
+    else if kind == RM_KESTREL { "kestrel" }
+    else if kind == RM_LEPRECHAUN { "leprechaun" }
+    else if kind == RM_MEDUSA { "medusa" }
+    else if kind == RM_NYMPH { "nymph" }
+    else if kind == RM_ORC { "orc" }
+    else if kind == RM_PHANTOM { "phantom" }
+    else if kind == RM_QUAGGA { "quagga" }
+    else if kind == RM_RATTLESNAKE { "rattlesnake" }
+    else if kind == RM_SNAKE { "snake" }
+    else if kind == RM_TROLL { "troll" }
+    else if kind == RM_URVILE { "ur-vile" }
+    else if kind == RM_VAMPIRE { "vampire" }
+    else if kind == RM_WRAITH { "wraith" }
+    else if kind == RM_XEROC { "xeroc" }
+    else if kind == RM_YETI { "yeti" }
+    else { "zombie" }
+}
+
+pub fn weapon_template(which: u8) -> WeaponTemplate {
+    if which == W_MACE {
+        return WeaponTemplate { which: which, w_n: 2, w_s: 4, t_n: 1, t_s: 3, launcher: -1, flags: 0, worth: 8 }
+    }
+    if which == W_SWORD {
+        return WeaponTemplate { which: which, w_n: 3, w_s: 4, t_n: 1, t_s: 2, launcher: -1, flags: 0, worth: 15 }
+    }
+    if which == W_BOW {
+        return WeaponTemplate { which: which, w_n: 1, w_s: 1, t_n: 1, t_s: 1, launcher: -1, flags: 0, worth: 15 }
+    }
+    if which == W_ARROW {
+        return WeaponTemplate { which: which, w_n: 1, w_s: 1, t_n: 2, t_s: 3, launcher: W_BOW.to_i32(), flags: IFLG_MANY | IFLG_MISL, worth: 1 }
+    }
+    if which == W_DAGGER {
+        return WeaponTemplate { which: which, w_n: 1, w_s: 6, t_n: 1, t_s: 4, launcher: -1, flags: IFLG_MISL, worth: 3 }
+    }
+    if which == W_TWOSWORD {
+        return WeaponTemplate { which: which, w_n: 4, w_s: 4, t_n: 1, t_s: 2, launcher: -1, flags: 0, worth: 75 }
+    }
+    if which == W_DART {
+        return WeaponTemplate { which: which, w_n: 1, w_s: 1, t_n: 1, t_s: 3, launcher: -1, flags: IFLG_MANY | IFLG_MISL, worth: 2 }
+    }
+    if which == W_SHURIKEN {
+        return WeaponTemplate { which: which, w_n: 1, w_s: 2, t_n: 2, t_s: 4, launcher: -1, flags: IFLG_MANY | IFLG_MISL, worth: 5 }
+    }
+    WeaponTemplate { which: W_SPEAR, w_n: 2, w_s: 3, t_n: 1, t_s: 6, launcher: -1, flags: IFLG_MISL, worth: 5 }
+}
+
+pub fn weapon_name(which: u8) -> str {
+    if which == W_MACE { "mace" }
+    else if which == W_SWORD { "long sword" }
+    else if which == W_BOW { "short bow" }
+    else if which == W_ARROW { "arrow" }
+    else if which == W_DAGGER { "dagger" }
+    else if which == W_TWOSWORD { "two handed sword" }
+    else if which == W_DART { "dart" }
+    else if which == W_SHURIKEN { "shuriken" }
+    else { "spear" }
+}
+
+pub fn armor_base_ac(which: u8) -> i32 {
+    let tbl: [i32; 8] = [8, 7, 7, 6, 5, 4, 4, 3]
+    let i = if which >= 8 { 0 } else { which.to_u64() }
+    tbl[i]
+}
+
+pub fn armor_worth(which: u8) -> i32 {
+    let tbl: [i32; 8] = [20, 25, 20, 30, 75, 80, 90, 150]
+    let i = if which >= 8 { 0 } else { which.to_u64() }
+    tbl[i]
+}
+
+pub fn armor_name(which: u8) -> str {
+    if which == A_LEATHER { "leather armor" }
+    else if which == A_RING_MAIL { "ring mail" }
+    else if which == A_STUDDED { "studded leather armor" }
+    else if which == A_SCALE { "scale mail" }
+    else if which == A_CHAIN { "chain mail" }
+    else if which == A_SPLINT { "splint mail" }
+    else if which == A_BANDED { "banded mail" }
+    else { "plate mail" }
+}
+
+pub fn potion_name(which: u8) -> str {
+    if which == P_CONFUSE { "confusion" }
+    else if which == P_LSD { "hallucination" }
+    else if which == P_POISON { "poison" }
+    else if which == P_STRENGTH { "gain strength" }
+    else if which == P_SEEINVIS { "see invisible" }
+    else if which == P_HEALING { "healing" }
+    else if which == P_MFIND { "monster detection" }
+    else if which == P_TFIND { "magic detection" }
+    else if which == P_RAISE { "raise level" }
+    else if which == P_XHEAL { "extra healing" }
+    else if which == P_HASTE { "haste self" }
+    else if which == P_RESTORE { "restore strength" }
+    else if which == P_BLIND { "blindness" }
+    else { "levitation" }
+}
+
+pub fn potion_worth(which: u8) -> i32 {
+    let tbl: [i32; 14] = [5, 5, 5, 150, 100, 130, 130, 105, 250, 200, 190, 130, 5, 75]
+    tbl[(which % 14).to_u64()]
+}
+
+pub fn scroll_name(which: u8) -> str {
+    if which == S_CONFUSE { "monster confusion" }
+    else if which == S_MAP { "magic mapping" }
+    else if which == S_HOLD { "hold monster" }
+    else if which == S_SLEEP { "sleep" }
+    else if which == S_ARMOR { "enchant armor" }
+    else if which == S_ID_POTION { "identify potion" }
+    else if which == S_ID_SCROLL { "identify scroll" }
+    else if which == S_ID_WEAPON { "identify weapon" }
+    else if which == S_ID_ARMOR { "identify armor" }
+    else if which == S_ID_R_OR_S { "identify ring, wand or staff" }
+    else if which == S_SCARE { "scare monster" }
+    else if which == S_FDET { "food detection" }
+    else if which == S_TELEP { "teleportation" }
+    else if which == S_ENCH { "enchant weapon" }
+    else if which == S_CREATE { "create monster" }
+    else if which == S_REMOVE { "remove curse" }
+    else if which == S_AGGR { "aggravate monsters" }
+    else { "protect armor" }
+}
+
+pub fn scroll_worth(which: u8) -> i32 {
+    let tbl: [i32; 18] = [140, 150, 180, 5, 160, 80, 80, 80, 100, 115, 200, 60, 165, 150, 75, 105, 20, 250]
+    tbl[(which % 18).to_u64()]
+}
+
+pub fn ring_name(which: u8) -> str {
+    if which == R_PROTECT { "protection" }
+    else if which == R_ADDSTR { "add strength" }
+    else if which == R_SUSTSTR { "sustain strength" }
+    else if which == R_SEARCH { "searching" }
+    else if which == R_SEEINVIS { "see invisible" }
+    else if which == R_ADORN { "adornment" }
+    else if which == R_AGGR { "aggravate monster" }
+    else if which == R_ADDHIT { "dexterity" }
+    else if which == R_ADDDAM { "increase damage" }
+    else if which == R_REGEN { "regeneration" }
+    else if which == R_DIGEST { "slow digestion" }
+    else if which == R_TELEPORT { "teleportation" }
+    else if which == R_STEALTH { "stealth" }
+    else { "maintain armor" }
+}
+
+pub fn ring_worth(which: u8) -> i32 {
+    let tbl: [i32; 14] = [400, 400, 280, 420, 310, 10, 10, 440, 400, 460, 240, 30, 470, 380]
+    tbl[(which % 14).to_u64()]
+}
+
+pub fn ring_food_cost(which: u8) -> i32 {
+    let tbl: [i32; 14] = [1, 1, 1, -3, -5, 0, 0, -3, -3, 2, -2, 0, 1, 1]
+    tbl[(which % 14).to_u64()]
+}
+
+pub fn stick_name(which: u8) -> str {
+    if which == WS_LIGHT { "light" }
+    else if which == WS_INVIS { "invisibility" }
+    else if which == WS_ELECT { "lightning" }
+    else if which == WS_FIRE { "fire" }
+    else if which == WS_COLD { "cold" }
+    else if which == WS_POLYMORPH { "polymorph" }
+    else if which == WS_MISSILE { "magic missile" }
+    else if which == WS_HASTE_M { "haste monster" }
+    else if which == WS_SLOW_M { "slow monster" }
+    else if which == WS_DRAIN { "drain life" }
+    else if which == WS_NOP { "nothing" }
+    else if which == WS_TELAWAY { "teleport away" }
+    else if which == WS_TELTO { "teleport to" }
+    else { "cancellation" }
+}
+
+pub fn stick_worth(which: u8) -> i32 {
+    let tbl: [i32; 14] = [250, 5, 330, 330, 330, 310, 170, 5, 350, 300, 5, 340, 50, 280]
+    tbl[(which % 14).to_u64()]
+}
+
+pub fn potion_color_name(id: u8) -> str {
+    let i = id % 14
+    if i == 0 { "crimson" }
+    else if i == 1 { "vermilion" }
+    else if i == 2 { "amber" }
+    else if i == 3 { "bone-white" }
+    else if i == 4 { "ashen" }
+    else if i == 5 { "ochre" }
+    else if i == 6 { "obsidian" }
+    else if i == 7 { "violet" }
+    else if i == 8 { "bilious" }
+    else if i == 9 { "slate" }
+    else if i == 10 { "silver" }
+    else if i == 11 { "sanguine" }
+    else if i == 12 { "clear" }
+    else { "scarlet" }
+}
+
+pub fn scroll_gibberish_name(id: u8) -> str {
+    let i = id % 18
+    if i == 0 { "ELBERETH" }
+    else if i == 1 { "XER VOK" }
+    else if i == 2 { "KLAATU BARADA" }
+    else if i == 3 { "ZALGO MORN" }
+    else if i == 4 { "VELD NETH" }
+    else if i == 5 { "ASHEN KRA" }
+    else if i == 6 { "THAL VOR" }
+    else if i == 7 { "MOR DUL" }
+    else if i == 8 { "SANG VER" }
+    else if i == 9 { "KORTH AL" }
+    else if i == 10 { "VEX UL" }
+    else if i == 11 { "DRAK EN" }
+    else if i == 12 { "NUL RATH" }
+    else if i == 13 { "BONE KESH" }
+    else if i == 14 { "ORV TALA" }
+    else if i == 15 { "SOLM GRIN" }
+    else if i == 16 { "YEND OR" }
+    else { "CRUX MAL" }
+}
+
+pub fn ring_stone_name(id: u8) -> str {
+    let i = id % 14
+    if i == 0 { "ruby" }
+    else if i == 1 { "onyx" }
+    else if i == 2 { "bone-pearl" }
+    else if i == 3 { "garnet" }
+    else if i == 4 { "bloodstone" }
+    else if i == 5 { "obsidian" }
+    else if i == 6 { "amber" }
+    else if i == 7 { "quartz" }
+    else if i == 8 { "jet" }
+    else if i == 9 { "topaz" }
+    else if i == 10 { "agate" }
+    else if i == 11 { "opal" }
+    else if i == 12 { "jade" }
+    else { "diamond" }
+}
+
+pub fn stick_material_name(is_staff: u8, id: u8) -> str {
+    let i = id % 14
+    if is_staff != 0 {
+        if i == 0 { "charred oak" }
+        else if i == 1 { "ashen yew" }
+        else if i == 2 { "ebony" }
+        else if i == 3 { "bleached bone" }
+        else if i == 4 { "ironwood" }
+        else if i == 5 { "petrified cedar" }
+        else if i == 6 { "blackthorn" }
+        else if i == 7 { "pale birch" }
+        else if i == 8 { "deadwood" }
+        else if i == 9 { "cinder pine" }
+        else if i == 10 { "grave willow" }
+        else if i == 11 { "basalt-bound" }
+        else if i == 12 { "rib-carved" }
+        else { "smoked ash" }
+    } else {
+        if i == 0 { "oxidized iron" }
+        else if i == 1 { "blackened steel" }
+        else if i == 2 { "hammered gold" }
+        else if i == 3 { "tarnished silver" }
+        else if i == 4 { "lead" }
+        else if i == 5 { "pewter" }
+        else if i == 6 { "meteoric iron" }
+        else if i == 7 { "obsidian" }
+        else if i == 8 { "cobalt" }
+        else if i == 9 { "zinc" }
+        else if i == 10 { "platinum" }
+        else if i == 11 { "tin" }
+        else if i == 12 { "nickel" }
+        else { "chromium" }
+    }
+}
+
+pub fn trap_name(kind: u8) -> str {
+    if kind == TRAP_DOOR { "a trapdoor" }
+    else if kind == TRAP_ARROW { "an arrow trap" }
+    else if kind == TRAP_SLEEP { "a sleeping gas trap" }
+    else if kind == TRAP_BEAR { "a beartrap" }
+    else if kind == TRAP_TELEP { "a teleport trap" }
+    else { "a poison dart trap" }
+}
+
+pub fn str_hit_bonus(s: i32) -> i32 {
+    let tbl: [i32; 32] = [
+        -7, -6, -5, -4, -3, -2, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+         0,  1,  1,  1,  1,  2,  2, 2, 2, 2, 2, 2, 2, 2, 2, 3,
+    ]
+    let c = if s < 0 { 0 } else if s > 31 { 31 } else { s }
+    tbl[c.to_u64()]
+}
+
+pub fn str_dam_bonus(s: i32) -> i32 {
+    let tbl: [i32; 32] = [
+        -7, -6, -5, -4, -3, -2, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+         1,  1,  2,  3,  3,  4,  5, 5, 5, 5, 5, 5, 5, 5, 5, 6,
+    ]
+    let c = if s < 0 { 0 } else if s > 31 { 31 } else { s }
+    tbl[c.to_u64()]
+}
+
+pub fn exp_threshold(lvl: i32) -> i32 {
+    let tbl: [i32; 20] = [
+        10, 20, 40, 80, 160, 320, 640, 1300, 2600, 5200,
+        13000, 26000, 50000, 100000, 200000, 400000, 800000, 2000000, 4000000, 8000000,
+    ]
+    if lvl < 1 { return 10 }
+    if lvl > 20 { return 20000000 }
+    tbl[(lvl - 1).to_u64()]
+}
+
+pub fn exp_add_for_monster(lvl: i32, max_hp: i32) -> i32 {
+    let mod_v = if lvl == 1 { max_hp / 8 } else { max_hp / 6 }
+    if lvl > 9 { mod_v * 20 }
+    else if lvl > 6 { mod_v * 4 }
+    else { mod_v }
+}

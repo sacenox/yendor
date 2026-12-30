@@ -1,0 +1,230 @@
+namespace yendor
+
+pub fn RogueSim.effective_ac(g: RogueSim) -> i32 {
+    let ac: i32 = 10
+    if g.armor_slot >= 0 {
+        let a = g.pack[g.armor_slot.to_u64()]
+        if a.active != 0 && a.kind == ITEM_ARMOR {
+            ac = a.arm
+        }
+    }
+    if g.ring_left >= 0 {
+        let rl = g.pack[g.ring_left.to_u64()]
+        if rl.active != 0 && rl.kind == ITEM_RING && rl.which == R_PROTECT {
+            ac -= rl.arm
+        }
+    }
+    if g.ring_right >= 0 {
+        let rr = g.pack[g.ring_right.to_u64()]
+        if rr.active != 0 && rr.kind == ITEM_RING && rr.which == R_PROTECT {
+            ac -= rr.arm
+        }
+    }
+    ac
+}
+
+pub fn RogueSim.display_arm(g: RogueSim) -> i32 {
+    10 - g.effective_ac()
+}
+
+pub fn RogueSim.ring_bonus(g: RogueSim, ring_kind: u8) -> i32 {
+    let total: i32 = 0
+    if g.ring_left >= 0 {
+        let rl = g.pack[g.ring_left.to_u64()]
+        if rl.active != 0 && rl.kind == ITEM_RING && rl.which == ring_kind { total += rl.arm }
+    }
+    if g.ring_right >= 0 {
+        let rr = g.pack[g.ring_right.to_u64()]
+        if rr.active != 0 && rr.kind == ITEM_RING && rr.which == ring_kind { total += rr.arm }
+    }
+    total
+}
+
+pub fn RogueSim.chg_str(mut g: RogueSim, amt: i32) {
+    let n = g.str_cur + amt
+    g.str_cur = if n < 3 { 3 } else if n > 31 { 31 } else { n }
+    if g.str_cur > g.str_max {
+        g.str_max = g.str_cur
+    }
+}
+
+pub fn RogueSim.save_throw(mut g: RogueSim, which: i32) -> bool {
+    let need = 14 + which - g.exp_lvl / 2 - g.ring_bonus(R_PROTECT)
+    g.rng.roll(1, 20) >= need
+}
+
+pub fn RogueSim.swing_hits(mut g: RogueSim, at_lvl: i32, op_arm: i32, wplus: i32) -> bool {
+    let res = g.rng.rnd(20)
+    let need = (20 - at_lvl) - op_arm
+    (res + wplus) >= need
+}
+
+pub fn RogueSim.record_score(mut g: RogueSim, score: i32, end_kind: u8, killer: u8) {
+    let entry = RScoreEntry {
+        score: score,
+        level: g.level,
+        end_kind: end_kind,
+        killer_kind: killer,
+        active: 1,
+        pad0: 0,
+    }
+    let pos: i32 = -1
+    for i in 0u64..R_MAX_SCORES {
+        if g.scores[i].active == 0 || score > g.scores[i].score {
+            pos = i.to_i32()
+            break
+        }
+    }
+    if pos < 0 { return }
+    let j: u64 = R_MAX_SCORES - 1
+    while j > pos.to_u64() {
+        g.scores[j] = g.scores[j - 1]
+        j -= 1
+    }
+    g.scores[pos.to_u64()] = entry
+}
+
+pub fn RogueSim.kill_hero(mut g: RogueSim, killer: u8, reason: str) {
+    if g.end_state != END_ALIVE { return }
+    g.end_state = END_DEAD
+    g.killer_kind = killer
+    g.hp = 0
+    g.unmask_all_pack()
+    let kept_gold = g.gold - (g.gold / 10)
+    g.gold = kept_gold
+    g.final_score = kept_gold
+    g.record_score(g.final_score, END_DEAD, killer)
+    g.push_msg(reason)
+}
+
+pub fn RogueSim.win_game(mut g: RogueSim) {
+    if g.end_state != END_ALIVE { return }
+    g.end_state = END_VICTORY
+    g.unmask_all_pack()
+    let total = g.gold
+    for i in 0u64..R_MAXPACK {
+        total += g.item_liquidation_value(g.pack[i])
+    }
+    g.gold = total
+    g.final_score = total
+    g.record_score(g.final_score, END_VICTORY, 0)
+    g.push_msg("YOU MADE IT OUT WITH THE AMULET OF YENDOR! TOTAL WINNER!")
+}
+
+pub fn RogueSim.check_level_up(mut g: RogueSim) {
+    while g.exp_pts >= exp_threshold(g.exp_lvl) {
+        g.exp_lvl += 1
+        let add = g.rng.roll(1, 10)
+        g.max_hp += add
+        g.hp += add
+        g.push_msg("WELCOME TO EXPERIENCE LEVEL!")
+    }
+}
+
+pub fn RogueSim.raise_level(mut g: RogueSim) {
+    let need = exp_threshold(g.exp_lvl)
+    if g.exp_pts < need {
+        g.exp_pts = need
+    }
+    g.check_level_up()
+}
+
+pub fn RogueSim.kill_monster(mut g: RogueSim, mi: u64) {
+    let m = g.monsters[mi]
+    if m.active == 0 { return }
+    g.monsters[mi].active = 0
+    if m.kind == RM_FLYTRAP {
+        g.pflags = g.pflags & (0xffffffff ^ PF_HELD)
+        g.vf_hit = 0
+    }
+    g.exp_pts += m.exp_val
+    g.check_level_up()
+
+    if m.kind == RM_LEPRECHAUN {
+        let bonus = g.rng.rnd(50 + 10 * g.level) + 2
+        let amt = if g.rng.rnd(5) == 0 { bonus * 5 } else { bonus }
+        let gi = r_empty_item()
+        gi.active = 1
+        gi.kind = ITEM_GOLD
+        gi.count = amt
+        let _ = g.place_floor_item(gi, m.x, m.y)
+    } else if m.carry_item != 0 {
+        let drop = g.roll_random_item(false)
+        let _ = g.place_floor_item(drop, m.x, m.y)
+    }
+    g.push_msg("YOU HAVE DEFEATED THE MONSTER.")
+}
+
+pub fn RogueSim.hero_attack_monster(mut g: RogueSim, mi: u64, weapon_opt: RItem, thrown: bool) -> bool {
+    let m = g.monsters[mi]
+    if m.active == 0 { return false }
+    g.quiet = 0
+    g.monsters[mi].flags = m.flags | MF_RUN
+    g.monsters[mi].dest_x = g.px
+    g.monsters[mi].dest_y = g.py
+
+    if m.kind == RM_XEROC && m.disguise_kind != ITEM_NONE {
+        g.monsters[mi].disguise_kind = ITEM_NONE
+        g.push_msg("WAIT! THAT'S A XEROC!")
+        if !thrown { return false }
+    }
+
+    let w_n: i32 = 1
+    let w_s: i32 = 4
+    let hplus = str_hit_bonus(g.str_cur) + g.ring_bonus(R_ADDHIT)
+    let dplus = str_dam_bonus(g.str_cur) + g.ring_bonus(R_ADDDAM)
+
+    if weapon_opt.active != 0 && weapon_opt.kind == ITEM_WEAPON {
+        let wt = weapon_template(weapon_opt.which)
+        if thrown {
+            w_n = wt.t_n
+            w_s = wt.t_s
+            if wt.launcher >= 0 && g.weapon_slot >= 0 {
+                let held = g.pack[g.weapon_slot.to_u64()]
+                if held.active != 0 && held.kind == ITEM_WEAPON && held.which.to_i32() == wt.launcher {
+                    hplus += held.hplus
+                    dplus += held.dplus
+                }
+            }
+        } else {
+            w_n = wt.w_n
+            w_s = wt.w_s
+        }
+        hplus += weapon_opt.hplus
+        dplus += weapon_opt.dplus
+    }
+
+    let effective_arm = m.arm + (if (m.flags & MF_FLY) != 0 { -4 } else { 0 })
+    if !g.swing_hits(g.exp_lvl, effective_arm, hplus) {
+        g.push_msg("YOU MISS.")
+        return false
+    }
+
+    let dmg = g.rng.roll(w_n, w_s) + dplus
+    if dmg < 1 { dmg = 1 }
+    g.monsters[mi].hp -= dmg
+    if (g.pflags & PF_CANHUH) != 0 {
+        g.pflags = g.pflags & (0xffffffff ^ PF_CANHUH)
+        g.monsters[mi].flags = g.monsters[mi].flags | MF_HUH
+        g.push_msg("YOUR HANDS STOP GLOWING RED. THE MONSTER APPEARS CONFUSED!")
+    } else {
+        g.push_msg("YOU HIT THE MONSTER.")
+    }
+    if g.monsters[mi].hp <= 0 {
+        g.kill_monster(mi)
+    }
+    true
+}
+
+pub fn RogueSim.rust_worn_armor(mut g: RogueSim) -> bool {
+    if g.armor_slot < 0 { return false }
+    let a = g.pack[g.armor_slot.to_u64()]
+    if a.active == 0 || a.kind != ITEM_ARMOR { return false }
+    if a.which == A_LEATHER || (a.flags & IFLG_PROT) != 0 || g.is_wearing_ring(R_SUSTARM) {
+        return false
+    }
+    if a.arm >= 9 { return false }
+    g.pack[g.armor_slot.to_u64()].arm += 1
+    g.push_msg("YOUR ARMOR APPEARS TO BE WEAKER NOW. OH MY!")
+    true
+}
