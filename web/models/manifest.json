@@ -15,5 +15,17 @@
   {"id": 13, "name": "relics-ring", "path": "models/relics-ring.glb"},
   {"id": 14, "name": "hud-console", "path": "models/hud-console.glb"},
   {"id": 15, "name": "hud-ruby-well", "path": "models/hud-ruby-well.glb"},
-  {"id": 16, "name": "dungeon-floor-plain", "path": "models/dungeon-floor-plain.glb"}
+  {"id": 16, "name": "dungeon-floor-plain", "path": "models/dungeon-floor-plain.glb"},
+  {"id": 17, "name": "gear-amulet", "path": "models/gear-amulet.glb"},
+  {"id": 18, "name": "gear-weapon", "path": "models/gear-weapon.glb"},
+  {"id": 19, "name": "gear-armor", "path": "models/gear-armor.glb"},
+  {"id": 20, "name": "gear-wand", "path": "models/gear-wand.glb"},
+  {"id": 21, "name": "gear-food", "path": "models/gear-food.glb"},
+  {"id": 22, "name": "traps-trapdoor", "path": "models/traps-trapdoor.glb"},
+  {"id": 23, "name": "traps-arrow", "path": "models/traps-arrow.glb"},
+  {"id": 24, "name": "traps-sleep", "path": "models/traps-sleep.glb"},
+  {"id": 25, "name": "traps-beartrap", "path": "models/traps-beartrap.glb"},
+  {"id": 26, "name": "traps-teleport", "path": "models/traps-teleport.glb"},
+  {"id": 27, "name": "traps-dart", "path": "models/traps-dart.glb"},
+  {"id": 28, "name": "rip-monolith", "path": "models/rip-monolith.glb"}
 ]

@@ -54,6 +54,22 @@ priv struct HudLayoutFile {
     pub action_keys: HudActionKeys
 }
 
+@derive(std.Json)
+priv struct RipEpitaphSpec {
+    pub x0: f64
+    pub x1: f64
+    pub y0: f64
+    pub y1: f64
+    pub z: f64
+}
+
+@derive(std.Json)
+priv struct RipLayoutFile {
+    pub epitaph_face: RipEpitaphSpec
+    pub eclipse_center: Vec<f64>
+    pub relic_anchors: Vec<Vec<f64>>
+}
+
 priv fn fmt_f(v: f64) -> str {
     let neg = v < 0.0
     let a = if neg { -v } else { v }
@@ -110,10 +126,12 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         let w_text = std.sys.Fs.read_text("art/wanderer/rig.json")?
         let m_text = std.sys.Fs.read_text("art/monsters/rigs.json")?
         let h_text = std.sys.Fs.read_text("art/hud/layout.json")?
+        let r_text = std.sys.Fs.read_text("art/rip/layout.json")?
 
         let wanderer = std.json.decode<RigSpec>(w_text)?
         let monsters = std.json.decode<MonstersRigFile>(m_text)?
         let hud = std.json.decode<HudLayoutFile>(h_text)?
+        let rip = std.json.decode<RipLayoutFile>(r_text)?
 
         let manifest = "[\n"
         manifest.push("  {\"id\": 0, \"name\": \"dungeon-floor-lit\", \"path\": \"models/dungeon-floor-lit.glb\"},\n")
@@ -132,7 +150,19 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 13, \"name\": \"relics-ring\", \"path\": \"models/relics-ring.glb\"},\n")
         manifest.push("  {\"id\": 14, \"name\": \"hud-console\", \"path\": \"models/hud-console.glb\"},\n")
         manifest.push("  {\"id\": 15, \"name\": \"hud-ruby-well\", \"path\": \"models/hud-ruby-well.glb\"},\n")
-        manifest.push("  {\"id\": 16, \"name\": \"dungeon-floor-plain\", \"path\": \"models/dungeon-floor-plain.glb\"}\n")
+        manifest.push("  {\"id\": 16, \"name\": \"dungeon-floor-plain\", \"path\": \"models/dungeon-floor-plain.glb\"},\n")
+        manifest.push("  {\"id\": 17, \"name\": \"gear-amulet\", \"path\": \"models/gear-amulet.glb\"},\n")
+        manifest.push("  {\"id\": 18, \"name\": \"gear-weapon\", \"path\": \"models/gear-weapon.glb\"},\n")
+        manifest.push("  {\"id\": 19, \"name\": \"gear-armor\", \"path\": \"models/gear-armor.glb\"},\n")
+        manifest.push("  {\"id\": 20, \"name\": \"gear-wand\", \"path\": \"models/gear-wand.glb\"},\n")
+        manifest.push("  {\"id\": 21, \"name\": \"gear-food\", \"path\": \"models/gear-food.glb\"},\n")
+        manifest.push("  {\"id\": 22, \"name\": \"traps-trapdoor\", \"path\": \"models/traps-trapdoor.glb\"},\n")
+        manifest.push("  {\"id\": 23, \"name\": \"traps-arrow\", \"path\": \"models/traps-arrow.glb\"},\n")
+        manifest.push("  {\"id\": 24, \"name\": \"traps-sleep\", \"path\": \"models/traps-sleep.glb\"},\n")
+        manifest.push("  {\"id\": 25, \"name\": \"traps-beartrap\", \"path\": \"models/traps-beartrap.glb\"},\n")
+        manifest.push("  {\"id\": 26, \"name\": \"traps-teleport\", \"path\": \"models/traps-teleport.glb\"},\n")
+        manifest.push("  {\"id\": 27, \"name\": \"traps-dart\", \"path\": \"models/traps-dart.glb\"},\n")
+        manifest.push("  {\"id\": 28, \"name\": \"rip-monolith\", \"path\": \"models/rip-monolith.glb\"}\n")
         manifest.push("]\n")
         std.sys.write_text("web/models/manifest.json", manifest)?
 
@@ -153,7 +183,19 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("pub const ASSET_RELIC_RING: u32 = 13\n")
         out.push("pub const ASSET_HUD_CONSOLE: u32 = 14\n")
         out.push("pub const ASSET_HUD_RUBY_WELL: u32 = 15\n")
-        out.push("pub const ASSET_DUNGEON_FLOOR_PLAIN: u32 = 16\n\n")
+        out.push("pub const ASSET_DUNGEON_FLOOR_PLAIN: u32 = 16\n")
+        out.push("pub const ASSET_GEAR_AMULET: u32 = 17\n")
+        out.push("pub const ASSET_GEAR_WEAPON: u32 = 18\n")
+        out.push("pub const ASSET_GEAR_ARMOR: u32 = 19\n")
+        out.push("pub const ASSET_GEAR_WAND: u32 = 20\n")
+        out.push("pub const ASSET_GEAR_FOOD: u32 = 21\n")
+        out.push("pub const ASSET_TRAP_TRAPDOOR: u32 = 22\n")
+        out.push("pub const ASSET_TRAP_ARROW: u32 = 23\n")
+        out.push("pub const ASSET_TRAP_SLEEP: u32 = 24\n")
+        out.push("pub const ASSET_TRAP_BEARTRAP: u32 = 25\n")
+        out.push("pub const ASSET_TRAP_TELEPORT: u32 = 26\n")
+        out.push("pub const ASSET_TRAP_DART: u32 = 27\n")
+        out.push("pub const ASSET_RIP_MONOLITH: u32 = 28\n\n")
 
         out.push("@derive(Copy)\n")
         out.push("pub struct HudRect {\n")
@@ -162,6 +204,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("    pub y: f32,\n")
         out.push("    pub z0: f32,\n")
         out.push("    pub z1: f32,\n")
+        out.push("}\n\n")
+
+        out.push("@derive(Copy)\n")
+        out.push("pub struct RipFaceRect {\n")
+        out.push("    pub x0: f32,\n")
+        out.push("    pub x1: f32,\n")
+        out.push("    pub y0: f32,\n")
+        out.push("    pub y1: f32,\n")
+        out.push("    pub z: f32,\n")
         out.push("}\n\n")
 
         emit_rig(mut out, "WANDERER", "wanderer", wanderer)
@@ -188,6 +239,22 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         emit_rect(mut out, "hud_key_codex_label_rect", hud.action_keys.codex.label_bounds)
         emit_rect(mut out, "hud_key_search_label_rect", hud.action_keys.search.label_bounds)
         emit_rect(mut out, "hud_key_help_label_rect", hud.action_keys.help.label_bounds)
+
+        out.push("\npub fn rip_epitaph_face() -> RipFaceRect {\n")
+        out.push("    RipFaceRect { x0: ${fmt_f(rip.epitaph_face.x0)}, x1: ${fmt_f(rip.epitaph_face.x1)}, y0: ${fmt_f(rip.epitaph_face.y0)}, y1: ${fmt_f(rip.epitaph_face.y1)}, z: ${fmt_f(rip.epitaph_face.z)} }\n")
+        out.push("}\n")
+        out.push("pub fn rip_eclipse_center() -> Vec3 {\n")
+        out.push("    vec3(${fmt_f(rip.eclipse_center[0])}, ${fmt_f(rip.eclipse_center[1])}, ${fmt_f(rip.eclipse_center[2])})\n")
+        out.push("}\n")
+        out.push("pub fn rip_relic_anchor(idx: u64) -> Vec3 {\n")
+        out.push("    let tbl: [Vec3; 4] = [\n")
+        for i in 0u64..4u64 {
+            let a = rip.relic_anchors[i]
+            out.push("        vec3(${fmt_f(a[0])}, ${fmt_f(a[1])}, ${fmt_f(a[2])}),\n")
+        }
+        out.push("    ]\n")
+        out.push("    tbl[if idx < 4 { idx } else { 3 }]\n")
+        out.push("}\n")
 
         std.sys.write_text("game/generated_bindings.blood", out)?
         std.sys.Stdio.write_out("Generated web/models/manifest.json and game/generated_bindings.blood\n")?

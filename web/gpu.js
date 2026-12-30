@@ -929,7 +929,7 @@ function queryGlbUniforms(gl, prog) {
   return base;
 }
 
-export function createGpuShell(gl, canvas) {
+export function createGpuShell(gl, canvas, audio = null) {
   const hasHdrFbo = Boolean(gl.getExtension('EXT_color_buffer_float'));
 
   const shadowStatic = queryShadowUniforms(gl, linkProgram(gl, SHADOW_STATIC_VS, SHADOW_FS, 'shadowStatic'));
@@ -1731,7 +1731,15 @@ export function createGpuShell(gl, canvas) {
           setVao(uiVao);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
         }
-      } else if (op === CMD_AUDIO_EVENTS) {
+      } else if (op === CMD_AUDIO_EVENTS && argCount >= 2) {
+        const count = cmd[args];
+        const off = cmd[args + 1];
+        if (audio && count > 0 && off + count * 4 <= data.length) {
+          for (let k = 0; k < count; k++) {
+            const s = off + k * 4;
+            audio.play(data[s], data[s + 1], data[s + 2], data[s + 3]);
+          }
+        }
       } else if (op === CMD_DRAW_ASSET && argCount >= 6) {
         const assetId = cmd[args];
         const partMask = cmd[args + 1];

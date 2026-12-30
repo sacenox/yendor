@@ -1,0 +1,373 @@
+namespace sfx_gen
+
+priv const SR: f64 = 22050.0
+priv const TAU: f64 = 6.283185307179586
+
+priv fn push_u16_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255).to_u8())
+    out.push(((v >> 8) & 255).to_u8())
+}
+
+priv fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255).to_u8())
+    out.push(((v >> 8) & 255).to_u8())
+    out.push(((v >> 16) & 255).to_u8())
+    out.push(((v >> 24) & 255).to_u8())
+}
+
+priv fn push_tag(mut out: Vec<u8>, s: str) {
+    for i in 0u64..s.len() {
+        out.push(s.byte(i))
+    }
+}
+
+priv fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+priv fn next_noise(mut seed: u32) -> (u32, f64) {
+    let x = seed
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    let f = (x & 65535).to_f64() / 32768.0 - 1.0
+    (x, f)
+}
+
+priv fn encode_wav(samples: Vec<f64>) -> Vec<u8> {
+    let n = samples.len().to_u32()
+    let data_bytes = n * 2
+    let out = Vec.with_capacity<u8>((44 + data_bytes).to_u64())
+    push_tag(mut out, "RIFF")
+    push_u32_le(mut out, 36 + data_bytes)
+    push_tag(mut out, "WAVE")
+    push_tag(mut out, "fmt ")
+    push_u32_le(mut out, 16)
+    push_u16_le(mut out, 1)
+    push_u16_le(mut out, 1)
+    push_u32_le(mut out, 22050)
+    push_u32_le(mut out, 44100)
+    push_u16_le(mut out, 2)
+    push_u16_le(mut out, 16)
+    push_tag(mut out, "data")
+    push_u32_le(mut out, data_bytes)
+    for i in 0u64..samples.len() {
+        let s = clamp_f64(samples[i], -0.98, 0.98)
+        let iv = std.f64.round(s * 32767.0).to_i32()
+        let u: u32 = if iv < 0 { (65536 + iv).to_u32() } else { iv.to_u32() }
+        push_u16_le(mut out, u)
+    }
+    out
+}
+
+priv fn make_step() -> Vec<f64> {
+    let n: u64 = 2095
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 10139
+    let lp: f64 = 0.0
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env = std.f64.exp(-t * 44.0)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.72 + ns * 0.28
+        let freq = 135.0 * std.f64.exp(-t * 26.0) + 48.0
+        ph += TAU * freq / SR
+        out[i] = (std.f64.sin(ph) * 0.52 + lp * 0.58) * env * 0.85
+    }
+    out
+}
+
+priv fn make_swing() -> Vec<f64> {
+    let n: u64 = 3087
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 20297
+    let lp: f64 = 0.0
+    let bp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let u = i.to_f64() / n.to_f64()
+        let env = std.f64.sin(u * 3.14159265) * std.f64.exp(-t * 10.0)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        let alpha = 0.14 + 0.32 * (1.0 - u)
+        lp = lp + alpha * (ns - lp)
+        bp = lp - bp * 0.45
+        let ring = std.f64.sin(TAU * (640.0 - 260.0 * u) * t) * 0.16
+        out[i] = (bp * 0.72 + ring) * env * 0.90
+    }
+    out
+}
+
+priv fn make_hit() -> Vec<f64> {
+    let n: u64 = 3308
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 30403
+    let lp: f64 = 0.0
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env_sub = std.f64.exp(-t * 28.0)
+        let env_cr = std.f64.exp(-t * 52.0)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.55 + ns * 0.45
+        let freq = 210.0 * std.f64.exp(-t * 34.0) + 52.0
+        ph += TAU * freq / SR
+        let body = std.f64.tanh(std.f64.sin(ph) * 1.9) * env_sub * 0.68
+        let crack = lp * env_cr * 0.65
+        out[i] = (body + crack) * 0.90
+    }
+    out
+}
+
+priv fn make_hurt() -> Vec<f64> {
+    let n: u64 = 4190
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 40507
+    let lp: f64 = 0.0
+    let ph1: f64 = 0.0
+    let ph2: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env = std.f64.exp(-t * 17.0)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.78 + ns * 0.22
+        let f1 = 148.0 * std.f64.exp(-t * 16.0) + 42.0
+        let f2 = f1 * 1.414
+        ph1 += TAU * f1 / SR
+        ph2 += TAU * f2 / SR
+        let raw = std.f64.sin(ph1) * 0.62 + std.f64.sin(ph2) * 0.28 + lp * 0.42
+        out[i] = std.f64.tanh(raw * 1.6) * env * 0.88
+    }
+    out
+}
+
+priv fn make_kill() -> Vec<f64> {
+    let n: u64 = 6174
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 50621
+    let lp: f64 = 0.0
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env1 = std.f64.exp(-t * 14.0)
+        let env2 = std.f64.exp(-t * 8.5)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.42 + ns * 0.58
+        let f = 260.0 * std.f64.exp(-t * 8.0) + 64.0
+        ph += TAU * f / SR
+        let shatter = lp * env1 * 0.52
+        let chime = (std.f64.sin(TAU * 420.0 * t) * 0.24 + std.f64.sin(TAU * 630.0 * t) * 0.16) * env2
+        out[i] = (std.f64.sin(ph) * 0.45 * env1 + shatter + chime) * 0.86
+    }
+    out
+}
+
+priv fn make_gold() -> Vec<f64> {
+    let n: u64 = 4851
+    let out = Vec.filled<f64>(n, 0.0)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let e1 = std.f64.exp(-t * 22.0)
+        let s1 = (std.f64.sin(TAU * 1760.0 * t) * 0.52 + std.f64.sin(TAU * 2680.0 * t) * 0.28 + std.f64.sin(TAU * 4120.0 * t) * 0.14) * e1
+        let s2: f64 = 0.0
+        if t > 0.048 {
+            let t2 = t - 0.048
+            let e2 = std.f64.exp(-t2 * 18.0)
+            s2 = (std.f64.sin(TAU * 2093.0 * t2) * 0.52 + std.f64.sin(TAU * 3190.0 * t2) * 0.28) * e2
+        }
+        out[i] = (s1 + s2) * 0.65
+    }
+    out
+}
+
+priv fn make_pickup() -> Vec<f64> {
+    let n: u64 = 3308
+    let out = Vec.filled<f64>(n, 0.0)
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env = std.f64.exp(-t * 22.0)
+        let f = 310.0 + 380.0 * (1.0 - std.f64.exp(-t * 28.0))
+        ph += TAU * f / SR
+        let h = std.f64.sin(ph * 2.0) * 0.25
+        out[i] = (std.f64.sin(ph) * 0.65 + h) * env * 0.72
+    }
+    out
+}
+
+priv fn make_quaff() -> Vec<f64> {
+    let n: u64 = 6835
+    let out = Vec.filled<f64>(n, 0.0)
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let cycle = t * 11.0
+        let local = cycle - std.f64.floor(cycle)
+        let env = std.f64.sin(local * 3.14159265) * std.f64.exp(-t * 5.2)
+        let f = 240.0 + 460.0 * local * local
+        ph += TAU * f / SR
+        out[i] = (std.f64.sin(ph) * 0.72 + std.f64.sin(ph * 1.5) * 0.18) * env * 0.78
+    }
+    out
+}
+
+priv fn make_scroll() -> Vec<f64> {
+    let n: u64 = 7938
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 60719
+    let lp: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let atk = clamp_f64(t / 0.04, 0.0, 1.0)
+        let env = atk * std.f64.exp(-t * 6.8)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.80 + ns * 0.20
+        let chord = std.f64.sin(TAU * 220.0 * t) * 0.40
+            + std.f64.sin(TAU * 330.0 * t) * 0.30
+            + std.f64.sin(TAU * 528.0 * t) * 0.18
+        let scrape = lp * std.f64.exp(-t * 24.0) * 0.35
+        out[i] = (chord * env + scrape) * 0.78
+    }
+    out
+}
+
+priv fn make_zap() -> Vec<f64> {
+    let n: u64 = 6174
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 70823
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env = std.f64.exp(-t * 11.5)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        let f = 1420.0 * std.f64.exp(-t * 9.5) + 190.0
+        ph += TAU * f / SR
+        let saw = std.f64.tanh(std.f64.sin(ph) * 2.4)
+        let crackle = ns * (0.28 + 0.30 * std.f64.sin(TAU * 42.0 * t))
+        out[i] = (saw * 0.56 + crackle) * env * 0.82
+    }
+    out
+}
+
+priv fn make_trap() -> Vec<f64> {
+    let n: u64 = 4851
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 80929
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        let snap = ns * std.f64.exp(-t * 68.0) * 0.72
+        let clang = (std.f64.sin(TAU * 540.0 * t) * 0.42
+            + std.f64.sin(TAU * 890.0 * t) * 0.32
+            + std.f64.sin(TAU * 1380.0 * t) * 0.20) * std.f64.exp(-t * 18.0)
+        out[i] = std.f64.tanh((snap + clang) * 1.4) * 0.85
+    }
+    out
+}
+
+priv fn make_stairs() -> Vec<f64> {
+    let n: u64 = 9702
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 91033
+    let lp: f64 = 0.0
+    let ph: f64 = 0.0
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let atk = clamp_f64(t / 0.05, 0.0, 1.0)
+        let env = atk * std.f64.exp(-t * 4.5)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        lp = lp * 0.90 + ns * 0.10
+        let f = 115.0 * std.f64.exp(-t * 2.2) + 46.0
+        ph += TAU * f / SR
+        out[i] = (std.f64.sin(ph) * 0.56 + lp * 1.35) * env * 0.88
+    }
+    out
+}
+
+priv fn make_amulet() -> Vec<f64> {
+    let n: u64 = 16537
+    let out = Vec.filled<f64>(n, 0.0)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let atk = clamp_f64(t / 0.06, 0.0, 1.0)
+        let env = atk * std.f64.exp(-t * 2.8)
+        let shim = 0.85 + 0.15 * std.f64.sin(TAU * 5.5 * t)
+        let sig = std.f64.sin(TAU * 146.83 * t) * 0.42
+            + std.f64.sin(TAU * 220.0 * t) * 0.30
+            + std.f64.sin(TAU * 293.66 * t) * 0.24
+            + std.f64.sin(TAU * 349.23 * t) * 0.18
+            + std.f64.sin(TAU * 587.33 * t) * 0.14 * std.f64.exp(-t * 4.0)
+        out[i] = sig * env * shim * 0.80
+    }
+    out
+}
+
+priv fn make_death() -> Vec<f64> {
+    let n: u64 = 19845
+    let out = Vec.filled<f64>(n, 0.0)
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let atk = clamp_f64(t / 0.012, 0.0, 1.0)
+        let env = atk * std.f64.exp(-t * 2.3)
+        let bell = std.f64.sin(TAU * 110.0 * t) * 0.50
+            + std.f64.sin(TAU * 111.4 * t) * 0.28
+            + std.f64.sin(TAU * 264.0 * t) * 0.22 * std.f64.exp(-t * 3.5)
+            + std.f64.sin(TAU * 388.0 * t) * 0.14 * std.f64.exp(-t * 5.2)
+            + std.f64.sin(TAU * 55.0 * t) * 0.32
+        out[i] = std.f64.tanh(bell * 1.15) * env * 0.86
+    }
+    out
+}
+
+priv fn make_ui() -> Vec<f64> {
+    let n: u64 = 1433
+    let out = Vec.filled<f64>(n, 0.0)
+    let rng: u32 = 12347
+    for i in 0u64..n {
+        let t = i.to_f64() / SR
+        let env = std.f64.exp(-t * 72.0)
+        let (r2, ns) = next_noise(mut rng)
+        rng = r2
+        let tap = std.f64.sin(TAU * 920.0 * t) * 0.55 + std.f64.sin(TAU * 1540.0 * t) * 0.25 + ns * 0.24
+        out[i] = tap * env * 0.72
+    }
+    out
+}
+
+priv fn write_cue(name: str, samples: Vec<f64>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let wav = encode_wav(samples)
+    let path = "web/audio/${name}.wav"
+    std.sys.Fs.write(path, wav)?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all("web/audio")?
+        write_cue("step", make_step())?
+        write_cue("swing", make_swing())?
+        write_cue("hit", make_hit())?
+        write_cue("hurt", make_hurt())?
+        write_cue("kill", make_kill())?
+        write_cue("gold", make_gold())?
+        write_cue("pickup", make_pickup())?
+        write_cue("quaff", make_quaff())?
+        write_cue("scroll", make_scroll())?
+        write_cue("zap", make_zap())?
+        write_cue("trap", make_trap())?
+        write_cue("stairs", make_stairs())?
+        write_cue("amulet", make_amulet())?
+        write_cue("death", make_death())?
+        write_cue("ui", make_ui())?
+        std.sys.Stdio.write_out("Generated 15 Blood-Moon SFX WAV cues in web/audio/\n")?
+        0
+    }
+}

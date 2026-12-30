@@ -45,6 +45,22 @@ pub const ACT_DROP: u8 = 11
 pub const ACT_CALL: u8 = 12
 pub const ACT_IDENTIFY_TARGET: u8 = 13
 
+pub const SFX_STEP: u8 = 1
+pub const SFX_SWING: u8 = 2
+pub const SFX_HIT: u8 = 3
+pub const SFX_HURT: u8 = 4
+pub const SFX_KILL: u8 = 5
+pub const SFX_GOLD: u8 = 6
+pub const SFX_PICKUP: u8 = 7
+pub const SFX_QUAFF: u8 = 8
+pub const SFX_SCROLL: u8 = 9
+pub const SFX_ZAP: u8 = 10
+pub const SFX_TRAP: u8 = 11
+pub const SFX_STAIRS: u8 = 12
+pub const SFX_AMULET: u8 = 13
+pub const SFX_DEATH: u8 = 14
+pub const SFX_UI: u8 = 15
+
 @repr(C)
 @derive(Copy)
 pub struct InputState {
@@ -84,8 +100,12 @@ pub struct InputState {
     pub run_seed: u32,
     pub hover_rip_restart: u8,
     pub scores_dirty: u8,
-    pub pad0: u8,
+    pub muted: u8,
     pub pad1: u8,
+    pub sfx_count: u32,
+    pub sfx_id: [u8; 8],
+    pub sfx_vol: [f32; 8],
+    pub sfx_pitch: [f32; 8],
 }
 
 pub fn InputState.init(mut inp: InputState) {
@@ -120,8 +140,21 @@ pub fn InputState.init(mut inp: InputState) {
     inp.run_seed = 4207
     inp.hover_rip_restart = 0
     inp.scores_dirty = 0
-    inp.pad0 = 0
+    inp.muted = 0
     inp.pad1 = 0
+    inp.sfx_count = 0
+    inp.sfx_id = [0; 8]
+    inp.sfx_vol = [0.8; 8]
+    inp.sfx_pitch = [1.0; 8]
+}
+
+pub fn InputState.push_sfx(mut inp: InputState, id: u8, vol: f32, pitch: f32) {
+    if inp.muted != 0 || id == 0 || inp.sfx_count >= 8 { return }
+    let slot = inp.sfx_count.to_u64()
+    inp.sfx_id[slot] = id
+    inp.sfx_vol[slot] = vol
+    inp.sfx_pitch[slot] = pitch
+    inp.sfx_count += 1
 }
 
 pub fn InputState.enqueue_dir(mut inp: InputState, dx: i32, dy: i32) {
@@ -269,10 +302,10 @@ pub fn pick_hud_button(inv_hud_vp: Mat4, mx: f32, my: f32, width: f32, height: f
 
 pub fn execute_item_action(mut inp: InputState, mut sim: RogueSim, act: u8, slot: i32) {
     if act == ACT_EAT {
-        let _ = sim.act_eat(slot)
+        if sim.act_eat(slot) { inp.push_sfx(SFX_PICKUP, 0.72, 0.88) }
         inp.close_overlay()
     } else if act == ACT_QUAFF {
-        let _ = sim.act_quaff(slot)
+        if sim.act_quaff(slot) { inp.push_sfx(SFX_QUAFF, 0.82, 1.0) }
         inp.close_overlay()
     } else if act == ACT_READ {
         if slot >= 0 && slot < R_MAXPACK.to_i32() {
@@ -283,46 +316,49 @@ pub fn execute_item_action(mut inp: InputState, mut sim: RogueSim, act: u8, slot
                 inp.pending_scroll_slot = slot.to_i8()
                 inp.selected_row = 0
                 inp.scroll_offset = 0
+                inp.push_sfx(SFX_UI, 0.65, 1.0)
                 sim.push_msg("CHOOSE AN ITEM TO IDENTIFY.")
                 inp.sync_log_more(sim)
                 return
             }
         }
-        let _ = sim.act_read(slot, -1)
+        if sim.act_read(slot, -1) { inp.push_sfx(SFX_SCROLL, 0.84, 1.0) }
         inp.close_overlay()
     } else if act == ACT_IDENTIFY_TARGET {
         let sslot = inp.pending_scroll_slot.to_i32()
-        let _ = sim.act_read(sslot, slot)
+        if sim.act_read(sslot, slot) { inp.push_sfx(SFX_SCROLL, 0.86, 1.08) }
         inp.close_overlay()
     } else if act == ACT_WIELD {
-        let _ = sim.act_wield(slot)
+        if sim.act_wield(slot) { inp.push_sfx(SFX_PICKUP, 0.75, 0.92) }
         inp.close_overlay()
     } else if act == ACT_WEAR {
-        let _ = sim.act_wear(slot)
+        if sim.act_wear(slot) { inp.push_sfx(SFX_PICKUP, 0.78, 0.82) }
         inp.close_overlay()
     } else if act == ACT_TAKE_OFF {
-        let _ = sim.act_take_off()
+        if sim.act_take_off() { inp.push_sfx(SFX_PICKUP, 0.70, 0.78) }
         inp.close_overlay()
     } else if act == ACT_PUT_ON {
         let hand = if sim.ring_left < 0 { 0 } else { 1 }
-        let _ = sim.act_put_on(slot, hand)
+        if sim.act_put_on(slot, hand) { inp.push_sfx(SFX_GOLD, 0.72, 1.12) }
         inp.close_overlay()
     } else if act == ACT_REMOVE_RING {
         let hand = if slot == sim.ring_left { 0 } else { 1 }
-        let _ = sim.act_remove_ring(hand)
+        if sim.act_remove_ring(hand) { inp.push_sfx(SFX_PICKUP, 0.68, 1.05) }
         inp.close_overlay()
     } else if act == ACT_ZAP {
         inp.ui_mode = UI_PICK_DIR
         inp.pending_action = ACT_ZAP
         inp.pending_slot = slot.to_i8()
+        inp.push_sfx(SFX_UI, 0.62, 1.08)
         sim.push_msg("ZAP IN WHICH DIRECTION? (HJKLYUBN / CLICK TILE)")
     } else if act == ACT_THROW {
         inp.ui_mode = UI_PICK_DIR
         inp.pending_action = ACT_THROW
         inp.pending_slot = slot.to_i8()
+        inp.push_sfx(SFX_UI, 0.62, 0.96)
         sim.push_msg("THROW IN WHICH DIRECTION? (HJKLYUBN / CLICK TILE)")
     } else if act == ACT_DROP {
-        let _ = sim.act_drop(slot)
+        if sim.act_drop(slot) { inp.push_sfx(SFX_STEP, 0.68, 0.85) }
         inp.close_overlay()
     } else if act == ACT_CALL {
         inp.ui_mode = UI_CALL_INPUT
@@ -330,6 +366,7 @@ pub fn execute_item_action(mut inp: InputState, mut sim: RogueSim, act: u8, slot
         inp.pending_slot = slot.to_i8()
         inp.call_len = 0
         inp.call_buf = [0; 24]
+        inp.push_sfx(SFX_UI, 0.62, 1.0)
         sim.push_msg("TYPE A NAME FOR THIS RELIC AND PRESS ENTER.")
     }
     inp.sync_log_more(sim)
@@ -357,6 +394,7 @@ pub fn open_item_picker(mut inp: InputState, mut sim: RogueSim, act: u8, prompt:
 
 pub fn trigger_hud_action(mut inp: InputState, mut sim: RogueSim, btn: i32) {
     if sim.end_state != END_ALIVE { return }
+    inp.push_sfx(SFX_UI, 0.60, 1.0)
     if btn == HUD_BTN_PACK {
         inp.btn_flash[0] = 0.45
         if inp.ui_mode == UI_PACK {
@@ -493,9 +531,9 @@ pub fn handle_key_event(
             let slot = inp.pending_slot.to_i32()
             inp.close_overlay()
             if act == ACT_ZAP {
-                let _ = sim.act_zap(slot, dx, dy)
+                if sim.act_zap(slot, dx, dy) { inp.push_sfx(SFX_ZAP, 0.85, 1.0) }
             } else if act == ACT_THROW {
-                let _ = sim.act_throw(slot, dx, dy)
+                if sim.act_throw(slot, dx, dy) { inp.push_sfx(SFX_SWING, 0.78, 1.06) }
             }
             inp.sync_log_more(sim)
         }
@@ -605,6 +643,17 @@ pub fn handle_key_event(
         inp.zoom_target = clampf(inp.zoom_target - 0.25, 0.0, 1.0)
         return false
     }
+    if key_code == 109 || key_code == 77 {
+        inp.muted = if inp.muted != 0 { 0 } else { 1 }
+        if inp.muted != 0 {
+            sim.push_msg("AUDIO MUTED. PRESS [m] TO RESTORE.")
+        } else {
+            inp.push_sfx(SFX_UI, 0.65, 1.05)
+            sim.push_msg("AUDIO RESTORED.")
+        }
+        inp.sync_log_more(sim)
+        return false
+    }
     if key_code == 105 {
         trigger_hud_action(mut inp, mut sim, HUD_BTN_PACK)
         return false
@@ -629,7 +678,13 @@ pub fn handle_key_event(
     }
     if key_code == 44 {
         inp.cancel_auto()
-        if !sim.act_pickup() {
+        let g0 = sim.gold
+        let a0 = sim.has_amulet
+        if sim.act_pickup() {
+            if sim.has_amulet != 0 && a0 == 0 { inp.push_sfx(SFX_AMULET, 0.92, 1.0) }
+            else if sim.gold > g0 { inp.push_sfx(SFX_GOLD, 0.82, 1.0) }
+            else { inp.push_sfx(SFX_PICKUP, 0.78, 1.0) }
+        } else {
             sim.push_msg("NOTHING LIES ON THE BASALT HERE.")
         }
         inp.sync_log_more(sim)
@@ -638,12 +693,14 @@ pub fn handle_key_event(
     if key_code == 62 {
         inp.cancel_auto()
         let ok = sim.act_descend()
+        if ok { inp.push_sfx(SFX_STAIRS, 0.88, 0.95) }
         inp.sync_log_more(sim)
         return ok
     }
     if key_code == 60 {
         inp.cancel_auto()
         let ok = sim.act_ascend()
+        if ok { inp.push_sfx(SFX_STAIRS, 0.88, 1.08) }
         inp.sync_log_more(sim)
         return ok
     }

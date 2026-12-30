@@ -17,6 +17,18 @@ pub const ASSET_RELIC_RING: u32 = 13
 pub const ASSET_HUD_CONSOLE: u32 = 14
 pub const ASSET_HUD_RUBY_WELL: u32 = 15
 pub const ASSET_DUNGEON_FLOOR_PLAIN: u32 = 16
+pub const ASSET_GEAR_AMULET: u32 = 17
+pub const ASSET_GEAR_WEAPON: u32 = 18
+pub const ASSET_GEAR_ARMOR: u32 = 19
+pub const ASSET_GEAR_WAND: u32 = 20
+pub const ASSET_GEAR_FOOD: u32 = 21
+pub const ASSET_TRAP_TRAPDOOR: u32 = 22
+pub const ASSET_TRAP_ARROW: u32 = 23
+pub const ASSET_TRAP_SLEEP: u32 = 24
+pub const ASSET_TRAP_BEARTRAP: u32 = 25
+pub const ASSET_TRAP_TELEPORT: u32 = 26
+pub const ASSET_TRAP_DART: u32 = 27
+pub const ASSET_RIP_MONOLITH: u32 = 28
 
 @derive(Copy)
 pub struct HudRect {
@@ -25,6 +37,15 @@ pub struct HudRect {
     pub y: f32,
     pub z0: f32,
     pub z1: f32,
+}
+
+@derive(Copy)
+pub struct RipFaceRect {
+    pub x0: f32,
+    pub x1: f32,
+    pub y0: f32,
+    pub y1: f32,
+    pub z: f32,
 }
 
 pub const WANDERER_BONE_COUNT: u32 = 15
@@ -169,4 +190,20 @@ pub fn hud_key_search_label_rect() -> HudRect {
 }
 pub fn hud_key_help_label_rect() -> HudRect {
     HudRect { x0: 4.22000, x1: 4.80000, y: 0.44000, z0: 0.16000, z1: 0.47000 }
+}
+
+pub fn rip_epitaph_face() -> RipFaceRect {
+    RipFaceRect { x0: -0.62000, x1: 0.62000, y0: 1.24000, y1: 2.80000, z: 0.10400 }
+}
+pub fn rip_eclipse_center() -> Vec3 {
+    vec3(0.00000, 3.30000, -0.70000)
+}
+pub fn rip_relic_anchor(idx: u64) -> Vec3 {
+    let tbl: [Vec3; 4] = [
+        vec3(-0.90000, 0.45000, 0.54000),
+        vec3(-0.30000, 0.45000, 0.54000),
+        vec3(0.30000, 0.45000, 0.54000),
+        vec3(0.90000, 0.45000, 0.54000),
+    ]
+    tbl[if idx < 4 { idx } else { 3 }]
 }

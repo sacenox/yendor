@@ -1,5 +1,6 @@
 import { createGpuShell } from './gpu.js';
 import { loadGlb } from './glb.js';
+import { createAudioShell } from './audio.js';
 
 const SCORES_KEY = 'yendor_scores_v1';
 const SCORE_INTS = 50;
@@ -107,7 +108,8 @@ async function boot() {
     blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
   }
 
-  const gpu = createGpuShell(gl, canvas);
+  const audio = createAudioShell();
+  const gpu = createGpuShell(gl, canvas, audio);
 
   try {
     const [manifestResp, fontResp] = await Promise.all([
@@ -175,6 +177,7 @@ async function boot() {
   }
 
   window.addEventListener('keydown', e => {
+    audio.unlock();
     if (e.metaKey) return;
     const code = mapKeyCode(e.key);
     if (!code) return;
@@ -195,6 +198,7 @@ async function boot() {
   });
 
   canvas.addEventListener('pointerdown', e => {
+    audio.unlock();
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {}

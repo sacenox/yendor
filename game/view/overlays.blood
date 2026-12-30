@@ -382,7 +382,7 @@ priv fn emit_help_overlay(
     q += emit_text(mut w, mut data, "z  /  t            Zap Wand / Throw", rx, sy + step * 6.0, 12.5, 0.88, 0.86, 0.80, 0.95)
     q += emit_text(mut w, mut data, "d  /  c            Drop / Call Relic", rx, sy + step * 7.0, 12.5, 0.88, 0.86, 0.80, 0.95)
     q += emit_text(mut w, mut data, "SPACE / ENTER      Advance --MORE--", rx, sy + step * 8.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "ESC                Close / Cancel", rx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += emit_text(mut w, mut data, "m  /  ESC          Mute Audio / Cancel", rx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
 
     let goal = "DESCEND TO DEPTH 26, CLAIM THE AMULET OF YENDOR, AND ASCEND TO SURFACE."
     let gtw = text_width_str(goal, 12.0)

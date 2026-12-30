@@ -121,6 +121,18 @@ priv fn wall_corner_has_obelisk(sim: RogueSim, x: i32, y: i32) -> bool {
     is_nw || is_ne
 }
 
+priv fn wall_is_south_cutaway(sim: RogueSim, x: i32, y: i32) -> bool {
+    if !r_in_bounds(x, y - 1) { return false }
+    let north = sim.tiles[r_idx(x, y - 1)]
+    let north_floor = north == RT_FLOOR || north == RT_STAIRS
+    if !north_floor { return false }
+    if r_in_bounds(x, y + 1) {
+        let south = sim.tiles[r_idx(x, y + 1)]
+        if south == RT_FLOOR || south == RT_STAIRS { return false }
+    }
+    true
+}
+
 priv fn doorway_yaw(sim: RogueSim, x: i32, y: i32) -> f32 {
     let lw = r_in_bounds(x - 1, y) && (sim.tiles[r_idx(x - 1, y)] == RT_WALL || sim.tiles[r_idx(x - 1, y)] == RT_SECRET_DOOR)
     let rw = r_in_bounds(x + 1, y) && (sim.tiles[r_idx(x + 1, y)] == RT_WALL || sim.tiles[r_idx(x + 1, y)] == RT_SECRET_DOOR)
@@ -150,7 +162,8 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
             let idx = r_idx(x, y)
             if sim.vis[idx] == RV_UNEXPLORED { continue }
             let t = sim.tiles[idx]
-            let is_plain = (t == RT_FLOOR && !tile_has_rune_channel(sim, x, y)) || wall_corner_has_obelisk(sim, x, y)
+            let is_wall_cut = (t == RT_WALL || t == RT_SECRET_DOOR) && wall_is_south_cutaway(sim, x, y)
+            let is_plain = (t == RT_FLOOR && !tile_has_rune_channel(sim, x, y)) || wall_corner_has_obelisk(sim, x, y) || is_wall_cut
             if !is_plain { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
@@ -183,7 +196,8 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
             let t = sim.tiles[idx]
             if (t != RT_WALL && t != RT_SECRET_DOOR) || wall_corner_has_obelisk(sim, x, y) { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
-            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+            let sy: f32 = if wall_is_south_cutaway(sim, x, y) { 0.42 } else { 1.0 }
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, sy, 1.0, mat, tr, tg, tb, 0.0) {
                 wall_n += 1
             }
         }
@@ -297,32 +311,32 @@ priv fn item_visual(sim: RogueSim, it: RItem) -> (u32, f32, f32, f32, f32, f32) 
         else { kind = ITEM_FOOD }
     }
     if kind == ITEM_AMULET {
-        return (ASSET_RELIC_RING, 1.38, 1.0, 0.22, 0.20, 0.95)
+        return (ASSET_GEAR_AMULET, 1.24, 1.0, 1.0, 1.0, 0.0)
     }
     if kind == ITEM_POTION {
         let (r, g, b) = potion_tint(sim.pot_color[(it.which % 14).to_u64()])
-        return (ASSET_RELIC_POTION, 1.12, r, g, b, 0.18)
+        return (ASSET_RELIC_POTION, 1.12, r, g, b, 0.14)
     }
     if kind == ITEM_SCROLL {
         return (ASSET_RELIC_SCROLL, 1.12, 0.96, 0.93, 0.86, 0.0)
     }
     if kind == ITEM_GOLD {
-        return (ASSET_RELIC_GOLD, 1.14, 1.0, 0.92, 0.72, 0.06)
+        return (ASSET_RELIC_GOLD, 1.14, 1.0, 0.94, 0.80, 0.04)
     }
     if kind == ITEM_RING {
         let (r, g, b) = potion_tint(sim.ring_stone[(it.which % 14).to_u64()])
-        return (ASSET_RELIC_RING, 1.14, r, g, b, 0.14)
+        return (ASSET_RELIC_RING, 1.14, r, g, b, 0.10)
     }
     if kind == ITEM_STICK {
-        return (ASSET_RELIC_SCROLL, 1.18, 0.82, 0.68, 0.56, 0.08)
+        return (ASSET_GEAR_WAND, 1.14, 1.0, 1.0, 1.0, 0.0)
     }
     if kind == ITEM_WEAPON {
-        return (ASSET_RELIC_GOLD, 1.12, 0.76, 0.84, 0.96, 0.05)
+        return (ASSET_GEAR_WEAPON, 1.16, 1.0, 1.0, 1.0, 0.0)
     }
     if kind == ITEM_ARMOR {
-        return (ASSET_RELIC_GOLD, 1.20, 0.66, 0.72, 0.82, 0.04)
+        return (ASSET_GEAR_ARMOR, 1.18, 1.0, 1.0, 1.0, 0.0)
     }
-    (ASSET_RELIC_SCROLL, 1.02, 0.72, 0.80, 0.62, 0.02)
+    (ASSET_GEAR_FOOD, 1.14, 1.0, 1.0, 1.0, 0.0)
 }
 
 priv fn emit_actors(
@@ -453,11 +467,18 @@ priv fn emit_floor_items_and_traps(mut w: CmdWriter, mut cmd: [u32], mut data: [
         if trp.active == 0 || trp.revealed == 0 { continue }
         let idx = r_idx(trp.x, trp.y)
         if sim.vis[idx] == RV_UNEXPLORED { continue }
-        let tm = mat4_translation(trp.x.to_f32(), 0.0, trp.y.to_f32())
-        w.emit_draw_mesh(
-            mut cmd, mut data, MESH_TRAP_SIGIL, FLAG_ALPHA_BLEND, tm,
-            0.96, 0.22, 0.20, 0.90,
-            0.75, 0.10, 0.08, MAT_UNLIT,
+        let asset = if trp.kind == TRAP_DOOR { ASSET_TRAP_TRAPDOOR }
+            else if trp.kind == TRAP_ARROW { ASSET_TRAP_ARROW }
+            else if trp.kind == TRAP_SLEEP { ASSET_TRAP_SLEEP }
+            else if trp.kind == TRAP_BEAR { ASSET_TRAP_BEARTRAP }
+            else if trp.kind == TRAP_TELEP { ASSET_TRAP_TELEPORT }
+            else { ASSET_TRAP_DART }
+        let (mat, tr, tg, tb) = tile_mat_mood(sim, trp.x, trp.y)
+        let mdl = mat4_trs(vec3(trp.x.to_f32(), 0.0, trp.y.to_f32()), 0.0, vec3(1.0, 1.0, 1.0))
+        w.emit_draw_asset(
+            mut cmd, mut data, asset, 0xffffffff, 0, mdl,
+            maxf(tr, 0.94), maxf(tg, 0.94), maxf(tb, 0.94), 1.0,
+            0.0, 0.0, 0.0, mat,
         )
     }
 }
@@ -546,11 +567,11 @@ priv fn hunger_label_for(sim: RogueSim) -> str {
     else { "VITAL" }
 }
 
-priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, fw: f32) -> u32 {
+priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32) -> u32 {
     let q: u32 = 0
     let bx: f32 = 20.0
     let by: f32 = 16.0
-    let badges = [0u8; 8]
+    let badges = [0u8; 9]
     let n: u64 = 0
     if sim.has_amulet != 0 { badges[n] = 1; n += 1 }
     if (sim.pflags & PF_CONFUSED) != 0 { badges[n] = 2; n += 1 }
@@ -560,6 +581,7 @@ priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, fw:
     if (sim.pflags & PF_LEVIT) != 0 { badges[n] = 6; n += 1 }
     if (sim.pflags & PF_HELD) != 0 || sim.no_move > 0 { badges[n] = 7; n += 1 }
     if sim.can_see_invisible() { badges[n] = 8; n += 1 }
+    if inp.muted != 0 { badges[n] = 9; n += 1 }
 
     for i in 0u64..n {
         let id = badges[i]
@@ -570,7 +592,8 @@ priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, fw:
             else if id == 5 { "HASTE" }
             else if id == 6 { "LEVITATE" }
             else if id == 7 { "HELD" }
-            else { "SEE INVIS" }
+            else if id == 8 { "SEE INVIS" }
+            else { "MUTED [m]" }
         let hot = id == 1 || id == 2 || id == 3 || id == 4 || id == 7
         let tw = text_width_str(lbl, 11.0)
         let pw = tw + 18.0
@@ -681,7 +704,7 @@ pub fn emit_rogue_frame(
         build_shaft_mesh(mut w, mut cmd, mut data, mut idx)
         build_cursor_mesh(mut w, mut cmd, mut data, mut idx)
         build_hud_key_glow_mesh(mut w, mut cmd, mut data, mut idx)
-        build_rip_and_trap_meshes(mut w, mut cmd, mut data, mut idx)
+        build_rip_eclipse_meshes(mut w, mut cmd, mut data, mut idx)
     }
 
     if sim.end_state != END_ALIVE {
@@ -935,12 +958,13 @@ pub fn emit_rogue_frame(
         )
     }
 
-    q += emit_status_badges(mut w, mut data, sim, fw)
+    q += emit_status_badges(mut w, mut data, sim, inp, fw)
     if inp.ui_mode == UI_NONE {
         q += emit_world_labels(mut w, mut data, sim, inp, world_vp, zoom_t, fw, fh)
     }
     q += emit_active_overlay(mut w, mut data, sim, inp, fw, fh)
 
     w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
+    emit_queued_audio(mut w, mut cmd, mut data, inp)
     w.cmd_len.to_u32()
 }

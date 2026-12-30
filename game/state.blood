@@ -84,6 +84,8 @@ pub fn State.apply_preset(mut s: State, preset: u32, seed: u32) {
     } else if preset == 4 {
         s.input.zoom_target = 0.36
         s.input.ui_mode = UI_CODEX
+    } else if preset == 6 {
+        s.input.zoom_target = 0.14
     } else {
         s.input.zoom_target = 0.40
     }
@@ -102,6 +104,7 @@ pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, _repe
     }
     if end_before == END_ALIVE && s.sim.end_state != END_ALIVE {
         s.input.scores_dirty = 1
+        s.input.push_sfx(if s.sim.end_state == END_VICTORY { SFX_AMULET } else { SFX_DEATH }, 0.94, 1.0)
     }
 }
 
@@ -128,6 +131,7 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
     }
     if end_before == END_ALIVE && s.sim.end_state != END_ALIVE {
         s.input.scores_dirty = 1
+        s.input.push_sfx(if s.sim.end_state == END_VICTORY { SFX_AMULET } else { SFX_DEATH }, 0.94, 1.0)
     }
 }
 
@@ -136,8 +140,12 @@ priv fn State.execute_dir(mut s: State, dx: i32, dy: i32) -> i32 {
     let oy = s.sim.py
     let lvl0 = s.sim.level
     let hp0 = s.sim.hp
+    let gold0 = s.sim.gold
+    let amulet0 = s.sim.has_amulet
+    let pack0 = s.sim.pack_count()
     let end0 = s.sim.end_state
     let target_mon = s.sim.monster_at(ox + dx, oy + dy)
+    let mhp0 = if target_mon >= 0 { s.sim.monsters[target_mon.to_u64()].hp } else { 0 }
 
     s.w_from_x = s.wx
     s.w_from_z = s.wz
@@ -145,22 +153,48 @@ priv fn State.execute_dir(mut s: State, dx: i32, dy: i32) -> i32 {
     let acted = s.sim.act_move(dx, dy, true)
     s.input.sync_log_more(s.sim)
 
-    if s.sim.hp < hp0 { s.hit_t = 0.36 }
+    if s.sim.hp < hp0 {
+        s.hit_t = 0.36
+        s.input.push_sfx(SFX_HURT, 0.86, 1.0)
+    }
     if end0 == END_ALIVE && s.sim.end_state != END_ALIVE {
         s.input.scores_dirty = 1
+        s.input.push_sfx(if s.sim.end_state == END_VICTORY { SFX_AMULET } else { SFX_DEATH }, 0.94, 1.0)
     }
     if s.sim.level != lvl0 {
+        s.input.push_sfx(SFX_TRAP, 0.88, 0.86)
         s.snap_to_hero()
         return 3
     }
     if !acted { return 0 }
     if s.sim.px != ox || s.sim.py != oy {
         s.step_t = 0.11
+        let pitch = 0.94 + ((s.sim.turn % 3).to_f32() * 0.06)
+        s.input.push_sfx(SFX_STEP, 0.56, pitch)
+        if s.sim.has_amulet != 0 && amulet0 == 0 {
+            s.input.push_sfx(SFX_AMULET, 0.92, 1.0)
+        } else if s.sim.gold > gold0 {
+            s.input.push_sfx(SFX_GOLD, 0.80, 1.0)
+        } else if s.sim.pack_count() > pack0 {
+            s.input.push_sfx(SFX_PICKUP, 0.76, 1.0)
+        }
+        let ti = s.sim.trap_at(s.sim.px, s.sim.py)
+        if ti >= 0 && s.sim.traps[ti.to_u64()].revealed != 0 {
+            s.input.push_sfx(SFX_TRAP, 0.84, 1.0)
+        }
         return 1
     }
     if target_mon >= 0 {
         s.attack_t = 0.24
         s.step_t = 0.14
+        let m_after = s.sim.monsters[target_mon.to_u64()]
+        if m_after.active == 0 {
+            s.input.push_sfx(SFX_KILL, 0.88, 1.0)
+        } else if m_after.hp < mhp0 {
+            s.input.push_sfx(SFX_HIT, 0.84, 1.0)
+        } else {
+            s.input.push_sfx(SFX_SWING, 0.74, 1.0)
+        }
         return 2
     }
     0
@@ -279,6 +313,7 @@ pub fn State.step(
         mut data,
         mut idx,
     )
+    s.input.sfx_count = 0
     s.assets_uploaded = 1
     written
 }

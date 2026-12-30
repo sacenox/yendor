@@ -463,16 +463,28 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
                 let _ = g.spawn_monster(RM_BAT, kx, ky)
             }
             let px2 = rm.x + rm.w / 2 + 1
-            let py2 = rm.y + rm.h / 2
+            let py2 = rm.y + rm.h - 2
             if r_in_bounds(px2, py2) && g.floor_item_at(px2, py2) < 0 {
-                let gp = g.make_potion_item(P_HEALING)
-                let _ = g.place_floor_item(gp, px2, py2)
+                let gw = g.make_weapon_item(W_SWORD)
+                let _ = g.place_floor_item(gw, px2, py2)
             }
             let gx2 = rm.x + rm.w / 2 - 1
-            let gy2 = rm.y + rm.h / 2
+            let gy2 = rm.y + rm.h - 2
             if r_in_bounds(gx2, gy2) && g.floor_item_at(gx2, gy2) < 0 {
-                let gs = g.make_scroll_item(S_MAP)
-                let _ = g.place_floor_item(gs, gx2, gy2)
+                let ga = g.make_armor_item(A_SCALE)
+                let _ = g.place_floor_item(ga, gx2, gy2)
+            }
+            let wx2 = rm.x + rm.w / 2
+            let wy2 = rm.y + 1
+            if r_in_bounds(wx2, wy2) && g.floor_item_at(wx2, wy2) < 0 {
+                let wand = g.make_stick_item(WS_FIRE)
+                let _ = g.place_floor_item(wand, wx2, wy2)
+            }
+            if g.trap_count < 8 {
+                g.traps[g.trap_count.to_u64()] = RTrap { x: rm.x + 1, y: rm.y + rm.h - 2, kind: TRAP_TELEP, revealed: 1, active: 1, pad0: 0 }
+                g.trap_count += 1
+                g.traps[g.trap_count.to_u64()] = RTrap { x: rm.x + rm.w - 2, y: rm.y + rm.h - 2, kind: TRAP_BEAR, revealed: 1, active: 1, pad0: 0 }
+                g.trap_count += 1
             }
         }
         g.gold = 340
@@ -604,5 +616,72 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
         let _ = g.add_to_pack(am)
         g.hp = 0
         g.kill_hero(RM_DRAGON, "SLAIN BY A DRAGON.")
+        return
+    }
+
+    if preset == 6 {
+        g.init(s)
+        g.scores = saved_scores
+        for i in 0u64..R_MAP_SIZE {
+            g.tiles[i] = RT_VOID
+            g.vis[i] = RV_UNEXPLORED
+            g.room_of[i] = -1
+        }
+        for i in 0u64..9u64 { g.rooms[i].flags = RF_GONE }
+        for i in 0u64..R_MAXITEMS { g.floor_items[i] = r_empty_item() }
+        for i in 0u64..R_MAXMONS { g.monsters[i] = r_empty_monster() }
+        g.trap_count = 0
+
+        let rx: i32 = 10
+        let ry: i32 = 6
+        let rw: i32 = 11
+        let rh: i32 = 7
+        g.rooms[0] = RRoom { x: rx, y: ry, w: rw, h: rh, flags: 0, pad0: 0, pad1: 0, pad2: 0 }
+        for y in ry..(ry + rh) {
+            for x in rx..(rx + rw) {
+                let idx = r_idx(x, y)
+                let border = x == rx || x == rx + rw - 1 || y == ry || y == ry + rh - 1
+                g.tiles[idx] = if border { RT_WALL } else { RT_FLOOR }
+                g.room_of[idx] = 0
+                g.vis[idx] = RV_VISIBLE
+            }
+        }
+        g.tiles[r_idx(rx + rw - 1, ry + 3)] = RT_DOOR
+        for x in (rx + rw)..(rx + rw + 4) {
+            g.tiles[r_idx(x, ry + 3)] = RT_CORRIDOR
+            g.vis[r_idx(x, ry + 3)] = RV_EXPLORED
+        }
+        g.px = rx + 2
+        g.py = ry + 3
+        g.level = 26
+        g.max_level = 26
+        g.gold = 2410
+
+        let amu = r_empty_item()
+        amu.active = 1
+        amu.kind = ITEM_AMULET
+        amu.count = 1
+        let _ = g.place_floor_item(amu, rx + 5, ry + 2)
+        let _ = g.place_floor_item(g.make_weapon_item(W_SWORD), rx + 3, ry + 2)
+        let _ = g.place_floor_item(g.make_armor_item(A_PLATE), rx + 4, ry + 2)
+        let _ = g.place_floor_item(g.make_stick_item(WS_FIRE), rx + 6, ry + 2)
+        let mold = r_empty_item()
+        mold.active = 1
+        mold.kind = ITEM_FOOD
+        mold.which = FOOD_MOLD
+        mold.count = 1
+        mold.flags = IFLG_KNOW
+        let _ = g.place_floor_item(mold, rx + 7, ry + 2)
+
+        g.traps[0] = RTrap { x: rx + 2, y: ry + 4, kind: TRAP_DOOR, revealed: 1, active: 1, pad0: 0 }
+        g.traps[1] = RTrap { x: rx + 3, y: ry + 4, kind: TRAP_ARROW, revealed: 1, active: 1, pad0: 0 }
+        g.traps[2] = RTrap { x: rx + 4, y: ry + 4, kind: TRAP_SLEEP, revealed: 1, active: 1, pad0: 0 }
+        g.traps[3] = RTrap { x: rx + 5, y: ry + 4, kind: TRAP_BEAR, revealed: 1, active: 1, pad0: 0 }
+        g.traps[4] = RTrap { x: rx + 6, y: ry + 4, kind: TRAP_TELEP, revealed: 1, active: 1, pad0: 0 }
+        g.traps[5] = RTrap { x: rx + 7, y: ry + 4, kind: TRAP_DART, revealed: 1, active: 1, pad0: 0 }
+        g.trap_count = 6
+
+        g.update_fov()
+        g.push_msg("DEPTH 26 SANCTUM: THE AMULET OF YENDOR AND ALL SIX TRAPS.")
     }
 }

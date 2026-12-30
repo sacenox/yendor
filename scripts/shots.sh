@@ -37,29 +37,19 @@ trap cleanup EXIT INT TERM
 tab set viewport 1280 720 >/dev/null
 tab open "${BASE_URL}/?shot=1&seed=4207" >/dev/null
 sleep 1.8
-tab screenshot "build/gate3-gameplay.png" >/dev/null
-echo "gate3-gameplay: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
+tab screenshot "build/gate4w1-gameplay.png" >/dev/null
+echo "gate4w1-gameplay: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
 tab errors
 
-tab eval 'window.__yendor.preset(2, 4207); "dark"' >/dev/null
-sleep 0.8
-tab screenshot "build/gate3-dark-room.png" >/dev/null
-echo "gate3-dark-room: ok"
-
-tab eval 'window.__yendor.preset(3, 4207); "pack"' >/dev/null
-sleep 0.7
-tab screenshot "build/gate3-pack.png" >/dev/null
-echo "gate3-pack: ok"
-
-tab eval 'window.__yendor.preset(4, 4207); "codex"' >/dev/null
-sleep 0.7
-tab screenshot "build/gate3-codex.png" >/dev/null
-echo "gate3-codex: ok"
+tab eval 'window.__yendor.preset(6, 4207); "traps-amulet"' >/dev/null
+sleep 0.9
+tab screenshot "build/gate4w1-traps-amulet.png" >/dev/null
+echo "gate4w1-traps-amulet: ok"
 
 tab eval 'window.__yendor.preset(5, 4207); "rip"' >/dev/null
-sleep 0.8
-tab screenshot "build/gate3-rip.png" >/dev/null
-echo "gate3-rip: ok"
+sleep 0.9
+tab screenshot "build/gate4w1-rip.png" >/dev/null
+echo "gate4w1-rip: ok"
 tab errors
 
 tab eval 'window.__yendor.preset(1, 4207); "bench"' >/dev/null
