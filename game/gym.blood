@@ -26,6 +26,7 @@ pub const VIS_VISIBLE: u8 = 2
 
 pub const MESH_DUNGEON: u32 = 0
 pub const MESH_RETICLE: u32 = 1
+pub const MESH_SHADOW: u32 = 2
 
 pub const MON_BAT: u8 = 0
 pub const MON_HOBGOBLIN: u8 = 1
@@ -314,17 +315,17 @@ priv fn hud_key_x(i: u64) -> f32 {
 
 priv fn hp_fill_for_stage(stage: u8) -> f32 {
     match stage {
-        1 => 0.65,
-        2 => 0.28,
-        _ => 1.00,
+        1 => 0.58,
+        2 => 0.30,
+        _ => 0.86,
     }
 }
 
 priv fn food_fill_for_stage(stage: u8) -> f32 {
     match stage {
-        1 => 0.55,
-        2 => 0.20,
-        _ => 1.00,
+        1 => 0.48,
+        2 => 0.22,
+        _ => 0.84,
     }
 }
 
@@ -1692,6 +1693,18 @@ priv fn upload_static_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], 
     ret.add_box(mut w, mut data, mut idx, 0.34, y_r, 0.45, 0.14, 0.015, 0.035, r_c, g_c, b_c, MAT_EMISSIVE)
     ret.add_box(mut w, mut data, mut idx, 0.45, y_r, 0.34, 0.035, 0.015, 0.14, r_c, g_c, b_c, MAT_EMISSIVE)
     ret.finish(mut w, mut cmd, MESH_RETICLE)
+
+    let sh = MeshBuilder.begin(w)
+    sh.quad(
+        mut w, mut data, mut idx,
+        vec3(-0.5, 0.0, -0.5),
+        vec3(-0.5, 0.0, 0.5),
+        vec3(0.5, 0.0, 0.5),
+        vec3(0.5, 0.0, -0.5),
+        vec3(0.0, 1.0, 0.0),
+        1.0, 1.0, 1.0, MAT_SHADOW,
+    )
+    sh.finish(mut w, mut cmd, MESH_SHADOW)
 }
 
 pub fn State.tile_is_rendered_wall(s: State, x: i32, y: i32) -> bool {
@@ -1715,6 +1728,22 @@ pub fn State.tile_is_rendered_wall(s: State, x: i32, y: i32) -> bool {
     false
 }
 
+priv fn State.tile_wall_height(s: State, x: i32, y: i32, room_wall_h: f32) -> f32 {
+    if !in_bounds(x, y) { return 0.0 }
+    let ti = tile_idx(x, y)
+    if s.room_of[ti] >= 0 { return room_wall_h }
+    room_wall_h * 0.64
+}
+
+priv fn State.floor_wall_ao(s: State, x: i32, y: i32) -> f32 {
+    let walls: i32 = 0
+    if s.tile_is_rendered_wall(x - 1, y) { walls += 1 }
+    if s.tile_is_rendered_wall(x + 1, y) { walls += 1 }
+    if s.tile_is_rendered_wall(x, y - 1) { walls += 1 }
+    if s.tile_is_rendered_wall(x, y + 1) { walls += 1 }
+    if walls >= 2 { 0.80 } else if walls == 1 { 0.90 } else { 1.0 }
+}
+
 priv fn State.upload_dungeon_mesh(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
     let mb = MeshBuilder.begin(w)
     let wall_h = wall_height_for_preset(s.wall_preset)
@@ -1731,34 +1760,67 @@ priv fn State.upload_dungeon_mesh(s: State, mut w: CmdWriter, mut cmd: [u32], mu
             let fz = y.to_f32()
             let is_vis = v == VIS_VISIBLE
             let mat = if is_vis { MAT_LIT } else { MAT_EXPLORED }
-            let jitter = (((x * 37 + y * 17) & 7) - 3).to_f32() * 0.012
+            let jitter = (((x * 37 + y * 17) & 7) - 3).to_f32() * 0.011
 
             if t == TILE_FLOOR {
-                let r = (if is_vis { 0.64 } else { 0.34 }) + jitter
-                let g = (if is_vis { 0.51 } else { 0.43 }) + jitter
-                let b = (if is_vis { 0.36 } else { 0.55 }) + jitter
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, 0.0, fz, 0.50, 0.045, 0.075, r, g, b, 0.56, mat)
+                let ao = s.floor_wall_ao(x, y)
+                let r = ((if is_vis { 0.68 } else { 0.36 }) + jitter) * ao
+                let g = ((if is_vis { 0.54 } else { 0.44 }) + jitter) * ao
+                let b = ((if is_vis { 0.36 } else { 0.54 }) + jitter) * ao
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, 0.0, fz, 0.50, 0.040, 0.075, r, g, b, 0.54, mat)
             } else if t == TILE_CORRIDOR {
-                let r = (if is_vis { 0.53 } else { 0.31 }) + jitter
-                let g = (if is_vis { 0.45 } else { 0.40 }) + jitter
-                let b = (if is_vis { 0.35 } else { 0.51 }) + jitter
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.04, fz, 0.50, 0.048, 0.075, r, g, b, 0.54, mat)
+                let ao = s.floor_wall_ao(x, y)
+                let r = ((if is_vis { 0.56 } else { 0.33 }) + jitter) * ao
+                let g = ((if is_vis { 0.48 } else { 0.41 }) + jitter) * ao
+                let b = ((if is_vis { 0.38 } else { 0.51 }) + jitter) * ao
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.04, fz, 0.50, 0.042, 0.075, r, g, b, 0.52, mat)
             } else if t == TILE_WALL {
                 if !s.tile_is_rendered_wall(x, y) { continue }
-                let r = (if is_vis { 0.48 } else { 0.37 }) + jitter
-                let g = (if is_vis { 0.50 } else { 0.47 }) + jitter
-                let b = (if is_vis { 0.54 } else { 0.59 }) + jitter
+                let h_here = s.tile_wall_height(x, y, wall_h)
+                let is_room_wall = s.room_of[ti] >= 0
+                let cap_mat = if is_vis && is_room_wall { MAT_EXPLORED } else { mat }
+                let top_r = (if is_vis { 0.44 } else { 0.38 }) + jitter
+                let top_g = (if is_vis { 0.49 } else { 0.46 }) + jitter
+                let top_b = (if is_vis { 0.56 } else { 0.56 }) + jitter
+                let side_r = (if is_vis { 0.56 } else { 0.38 }) + jitter
+                let side_g = (if is_vis { 0.53 } else { 0.46 }) + jitter
+                let side_b = (if is_vis { 0.49 } else { 0.56 }) + jitter
                 let mask: u32 = 0
-                if !s.tile_is_rendered_wall(x, y - 1) { mask = mask | 1 }
-                if !s.tile_is_rendered_wall(x, y + 1) { mask = mask | 2 }
-                if !s.tile_is_rendered_wall(x - 1, y) { mask = mask | 4 }
-                if !s.tile_is_rendered_wall(x + 1, y) { mask = mask | 8 }
-                mb.add_beveled_block(mut w, mut data, mut idx, fx, -0.06, fz, 0.50, wall_h + 0.06, 0.16, 0.058, r, g, b, mask, mat)
+                if !s.tile_is_rendered_wall(x, y - 1) || s.tile_wall_height(x, y - 1, wall_h) < h_here - 0.05 { mask = mask | 1 }
+                if !s.tile_is_rendered_wall(x, y + 1) || s.tile_wall_height(x, y + 1, wall_h) < h_here - 0.05 { mask = mask | 2 }
+                if !s.tile_is_rendered_wall(x - 1, y) || s.tile_wall_height(x - 1, y, wall_h) < h_here - 0.05 { mask = mask | 4 }
+                if !s.tile_is_rendered_wall(x + 1, y) || s.tile_wall_height(x + 1, y, wall_h) < h_here - 0.05 { mask = mask | 8 }
+                let top_y = h_here
+                let cap_h: f32 = 0.14
+                let mid_y = top_y - cap_h
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, top_y, fz, 0.50, 0.052, cap_h, top_r * 1.04, top_g * 1.04, top_b * 1.04, 0.72, cap_mat)
+                let x0 = fx - 0.50
+                let x1 = fx + 0.50
+                let z0 = fz - 0.50
+                let z1 = fz + 0.50
+                let rb = side_r * 0.58
+                let gb = side_g * 0.58
+                let bb = side_b * 0.58
+                let rt = side_r * 0.94
+                let gt = side_g * 0.94
+                let bt = side_b * 0.94
+                if (mask & 1) != 0 {
+                    mb.quad_shaded(mut w, mut data, mut idx, vec3(x1, -0.06, z0), vec3(x0, -0.06, z0), vec3(x0, mid_y, z0), vec3(x1, mid_y, z0), vec3(0.0, 0.0, -1.0), rb, gb, bb, rt, gt, bt, mat)
+                }
+                if (mask & 2) != 0 {
+                    mb.quad_shaded(mut w, mut data, mut idx, vec3(x0, -0.06, z1), vec3(x1, -0.06, z1), vec3(x1, mid_y, z1), vec3(x0, mid_y, z1), vec3(0.0, 0.0, 1.0), rb * 1.05, gb * 1.05, bb * 1.05, rt * 1.04, gt * 1.04, bt * 1.04, mat)
+                }
+                if (mask & 4) != 0 {
+                    mb.quad_shaded(mut w, mut data, mut idx, vec3(x0, -0.06, z0), vec3(x0, -0.06, z1), vec3(x0, mid_y, z1), vec3(x0, mid_y, z0), vec3(-1.0, 0.0, 0.0), rb * 0.94, gb * 0.94, bb * 0.94, rt * 0.94, gt * 0.94, bt * 0.94, mat)
+                }
+                if (mask & 8) != 0 {
+                    mb.quad_shaded(mut w, mut data, mut idx, vec3(x1, -0.06, z1), vec3(x1, -0.06, z0), vec3(x1, mid_y, z0), vec3(x1, mid_y, z1), vec3(1.0, 0.0, 0.0), rb * 1.02, gb * 1.02, bb * 1.02, rt * 1.02, gt * 1.02, bt * 1.02, mat)
+                }
             } else if t == TILE_DOOR {
-                let fr = (if is_vis { 0.56 } else { 0.32 }) + jitter
-                let fg = (if is_vis { 0.46 } else { 0.41 }) + jitter
-                let fb = (if is_vis { 0.34 } else { 0.52 }) + jitter
-                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.02, fz, 0.50, 0.042, 0.065, fr, fg, fb, 0.58, mat)
+                let fr = (if is_vis { 0.58 } else { 0.33 }) + jitter
+                let fg = (if is_vis { 0.47 } else { 0.41 }) + jitter
+                let fb = (if is_vis { 0.34 } else { 0.51 }) + jitter
+                mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.02, fz, 0.50, 0.040, 0.065, fr, fg, fb, 0.56, mat)
             }
         }
     }
@@ -1955,41 +2017,55 @@ priv fn State.emit_actors(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: 
     }
 }
 
-priv fn push_bevel_panel(
-    mut w: CmdWriter,
-    mut data: [f32],
-    x: f32, y: f32, bw: f32, bh: f32,
-    border: f32,
-    r: f32, g: f32, b: f32, a: f32,
-    br: f32, bg: f32, bb: f32,
-) -> u32 {
-    let q: u32 = 0
-    q += w.push_solid_quad(mut data, x + 2.0, y + 3.0, bw, bh, 0.02, 0.02, 0.03, 0.70)
-    q += w.push_solid_quad(mut data, x, y, bw, bh, br, bg, bb, a)
-    q += w.push_solid_quad(mut data, x + border, y + border, bw - border * 2.0, bh - border * 2.0, r, g, b, a)
-    q += w.push_solid_quad(mut data, x + border, y + border, bw - border * 2.0, maxf(1.0, border * 0.5), r + 0.09, g + 0.09, b + 0.09, a)
-    q
+priv fn State.emit_contact_shadows(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let sh_off = w.data_len.to_u32()
+    let sh_cnt: u32 = 0
+
+    let rod_s = 0.72 - clampf(s.rodney_y * 0.6, 0.0, 0.16)
+    if w.push_instance(mut data, s.rodney_x + 0.04, 0.008, s.rodney_z + 0.04, 0.0, rod_s, 1.0, rod_s, MAT_SHADOW, 1.0, 1.0, 1.0, 0.0) {
+        sh_cnt += 1
+    }
+
+    for i in 0u32..s.monster_count {
+        let m = s.monsters[i.to_u64()]
+        if m.alive == 0 { continue }
+        if s.vis[tile_idx(m.x, m.y)] != VIS_VISIBLE { continue }
+        let sc: f32 = if m.kind == MON_DRAGON { 1.18 } else if m.kind == MON_HOBGOBLIN { 0.86 } else { 0.56 }
+        if w.push_instance(mut data, m.x.to_f32() + 0.05, 0.008, m.y.to_f32() + 0.05, 0.0, sc, 1.0, sc, MAT_SHADOW, 1.0, 1.0, 1.0, 0.0) {
+            sh_cnt += 1
+        }
+    }
+
+    for i in 0u32..s.item_count {
+        let it = s.items[i.to_u64()]
+        if it.active == 0 { continue }
+        if it.kind == ITEM_TRAP_BEAR || it.kind == ITEM_TRAP_TELEPORT { continue }
+        if s.vis[tile_idx(it.x, it.y)] != VIS_VISIBLE { continue }
+        let sc: f32 = if it.kind == ITEM_GOLD || it.kind == ITEM_FOOD { 0.58 } else { 0.48 }
+        if w.push_instance(mut data, it.x.to_f32() + 0.03, 0.006, it.y.to_f32() + 0.03, 0.0, sc, 1.0, sc, MAT_SHADOW, 1.0, 1.0, 1.0, 0.0) {
+            sh_cnt += 1
+        }
+    }
+
+    if sh_cnt > 0 {
+        w.emit_draw_instanced(mut cmd, MESH_SHADOW, sh_cnt, FLAG_ALPHA_BLEND | FLAG_DOUBLE_SIDED, sh_off)
+    }
 }
 
-priv fn push_brass_corners(mut w: CmdWriter, mut data: [f32], x: f32, y: f32, bw: f32, bh: f32, cs: f32) -> u32 {
-    let q: u32 = 0
-    let r: f32 = 0.66
-    let g: f32 = 0.50
-    let b: f32 = 0.24
-    let rv_r: f32 = 0.88
-    let rv_g: f32 = 0.72
-    let rv_b: f32 = 0.40
-    let rs = maxf(2.0, floorf(cs * 0.34))
-    let ro = floorf((cs - rs) * 0.5)
-    q += w.push_solid_quad(mut data, x - 1.0, y - 1.0, cs, cs, r, g, b, 1.0)
-    q += w.push_solid_quad(mut data, x - 1.0 + ro, y - 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
-    q += w.push_solid_quad(mut data, x + bw - cs + 1.0, y - 1.0, cs, cs, r, g, b, 1.0)
-    q += w.push_solid_quad(mut data, x + bw - cs + 1.0 + ro, y - 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
-    q += w.push_solid_quad(mut data, x - 1.0, y + bh - cs + 1.0, cs, cs, r, g, b, 1.0)
-    q += w.push_solid_quad(mut data, x - 1.0 + ro, y + bh - cs + 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
-    q += w.push_solid_quad(mut data, x + bw - cs + 1.0, y + bh - cs + 1.0, cs, cs, r, g, b, 1.0)
-    q += w.push_solid_quad(mut data, x + bw - cs + 1.0 + ro, y + bh - cs + 1.0 + ro, rs, rs, rv_r, rv_g, rv_b, 1.0)
-    q
+priv fn compute_ledger_model(width: u32, height: u32) -> Mat4 {
+    let wf = maxf(width.to_f32(), 1.0)
+    let hf = maxf(height.to_f32(), 1.0)
+    let aspect = wf / hf
+    let base_tan = tanf(30.5 * 0.5 * DEG_TO_RAD)
+    let tan_y = if aspect < 1.7777 { base_tan * (1.7777 / maxf(aspect, 0.5)) } else { base_tan }
+    let dist: f32 = 16.38
+    let half_h = dist * tan_y
+    let half_w = half_h * aspect
+    let lx = -half_w + 2.95
+    let up_off = half_h - 1.06
+    let wy = 4.02 + up_off * 0.9158
+    let wz = -0.20 - up_off * 0.4017
+    mat4_mul(mat4_translation(lx, wy, wz), mat4_rotation_x(1.158))
 }
 
 priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
@@ -1998,48 +2074,69 @@ priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: 
     let (_, hud_eye) = compute_hud_camera(s.width, s.height)
 
     w.emit_clear_depth(mut cmd)
-    let hud_key = vec3(-0.45, 0.82, 0.35).normalize()
-    w.emit_camera(mut cmd, mut data, s.hud_vp, hud_eye, s.elapsed, hud_key, 0.48, hf * 0.75, 0.0, 1.15)
+    let hud_key = vec3(-0.42, 0.80, 0.42).normalize()
+    w.emit_camera(mut cmd, mut data, s.hud_vp, hud_eye, s.elapsed, hud_key, 0.36, hf * 0.75, 0.0, 1.12)
 
     let hp_pulse = sinf(s.elapsed * (if s.hp_stage == 2 { 6.0 } else { 2.4 })) * 0.10
     let fd_pulse = sinf(s.elapsed * 2.1 + 1.1) * 0.08
     let light_off = w.data_len.to_u32()
     let lcnt: u32 = 0
-    if w.push_light(mut data, 0.0, 5.2, 2.5, 18.0, 1.0, 0.92, 0.78, 1.75) { lcnt += 1 }
-    if w.push_light(mut data, HUD_GLOBE_L_X, 1.15, 0.55, 3.6, 1.0, 0.12, 0.10, 1.15 + hp_pulse) { lcnt += 1 }
-    if w.push_light(mut data, HUD_GLOBE_R_X, 1.15, 0.55, 3.6, 1.0, 0.56, 0.08, 1.10 + fd_pulse) { lcnt += 1 }
-    if w.push_light(mut data, 0.0, 2.4, 1.4, 9.5, 1.0, 0.86, 0.62, 1.25) { lcnt += 1 }
+    if w.push_light(mut data, -2.0, 6.0, 3.5, 22.0, 1.0, 0.92, 0.78, 1.35) { lcnt += 1 }
+    if w.push_light(mut data, HUD_GLOBE_L_X, 1.20, 0.65, 3.8, 1.0, 0.10, 0.08, 1.10 + hp_pulse) { lcnt += 1 }
+    if w.push_light(mut data, HUD_GLOBE_R_X, 1.20, 0.65, 3.8, 1.0, 0.58, 0.08, 1.05 + fd_pulse) { lcnt += 1 }
+    if w.push_light(mut data, hud_socket_x(3), 0.72, HUD_SOCKET_Z, 1.4, 0.95, 0.08, 0.16, 1.15) { lcnt += 1 }
     w.emit_lights(mut cmd, lcnt, light_off)
 
     w.emit_draw_asset(mut cmd, mut data, ASSET_HUD_CONSOLE, PART_ALL, 0, mat4_identity(), 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0)
 
-    let hp_raw = hp_fill_for_stage(s.hp_stage)
-    let hp_vis = clampf(0.30 + 0.68 * hp_raw + sinf(s.elapsed * 2.3) * 0.012, 0.30, 0.98)
-    let hp_liq_m = mat4_mul(
-        mat4_translation(HUD_GLOBE_L_X, 0.26 + 0.86 * hp_vis, HUD_GLOBE_Z),
-        mat4_scale(1.0, hp_vis, 1.0),
-    )
-    let hp_em_boost: f32 = if s.hp_stage == 2 { 0.14 + sinf(s.elapsed * 6.0) * 0.06 } else { 0.0 }
+    let ledger_m = compute_ledger_model(s.width, s.height)
+    w.emit_draw_asset(mut cmd, mut data, ASSET_HUD_LEDGER, PART_ALL, 0, ledger_m, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0)
+
+    let hp_fill = clampf(hp_fill_for_stage(s.hp_stage) + sinf(s.elapsed * 2.1) * 0.010, 0.12, 0.94)
+    let hp_em_boost: f32 = if s.hp_stage == 2 { 0.16 + sinf(s.elapsed * 6.0) * 0.06 } else { 0.0 }
+    let hp_globe_m = mat4_translation(HUD_GLOBE_L_X, HUD_GLOBE_Y, HUD_GLOBE_Z)
     w.emit_draw_asset(
         mut cmd, mut data,
-        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, 0,
-        hp_liq_m,
-        0.72, 0.03, 0.04, 1.0,
-        0.28 + hp_em_boost, 0.01, 0.01, -1.0,
+        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, FLAG_DOUBLE_SIDED,
+        hp_globe_m,
+        0.84, 0.04, 0.05, hp_fill,
+        0.30 + hp_em_boost, 0.002, 0.002, MAT_LIQUID,
+    )
+    let hp_fy = lerpf(-0.78, 0.66, hp_fill)
+    let hp_rm = sqrtf(maxf(0.04, 0.858 * 0.858 - hp_fy * hp_fy))
+    let hp_men_m = mat4_mul(
+        mat4_translation(HUD_GLOBE_L_X, HUD_GLOBE_Y + hp_fy, HUD_GLOBE_Z),
+        mat4_scale(hp_rm, 1.0, hp_rm),
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_MENISCUS, PART_ALL, FLAG_DOUBLE_SIDED,
+        hp_men_m,
+        0.86, 0.05, 0.06, 1.0,
+        0.28 + hp_em_boost, 0.003, 0.003, MAT_MENISCUS,
     )
 
-    let fd_raw = food_fill_for_stage(s.food_stage)
-    let fd_vis = clampf(0.30 + 0.68 * fd_raw + sinf(s.elapsed * 2.0 + 1.4) * 0.012, 0.30, 0.98)
-    let fd_liq_m = mat4_mul(
-        mat4_translation(HUD_GLOBE_R_X, 0.26 + 0.86 * fd_vis, HUD_GLOBE_Z),
-        mat4_scale(1.0, fd_vis, 1.0),
+    let fd_fill = clampf(food_fill_for_stage(s.food_stage) + sinf(s.elapsed * 1.9 + 1.4) * 0.010, 0.12, 0.94)
+    let fd_globe_m = mat4_translation(HUD_GLOBE_R_X, HUD_GLOBE_Y, HUD_GLOBE_Z)
+    w.emit_draw_asset(
+        mut cmd, mut data,
+        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, FLAG_DOUBLE_SIDED,
+        fd_globe_m,
+        0.92, 0.44, 0.04, fd_fill,
+        0.30, 0.075, 0.002, MAT_LIQUID,
+    )
+    let fd_fy = lerpf(-0.78, 0.66, fd_fill)
+    let fd_rm = sqrtf(maxf(0.04, 0.858 * 0.858 - fd_fy * fd_fy))
+    let fd_men_m = mat4_mul(
+        mat4_translation(HUD_GLOBE_R_X, HUD_GLOBE_Y + fd_fy, HUD_GLOBE_Z),
+        mat4_scale(fd_rm, 1.0, fd_rm),
     )
     w.emit_draw_asset(
         mut cmd, mut data,
-        ASSET_HUD_GLOBE, PART_GLOBE_LIQUID, 0,
-        fd_liq_m,
-        0.86, 0.42, 0.03, 1.0,
-        0.26, 0.11, 0.01, -1.0,
+        ASSET_HUD_MENISCUS, PART_ALL, FLAG_DOUBLE_SIDED,
+        fd_men_m,
+        0.95, 0.48, 0.05, 1.0,
+        0.28, 0.075, 0.002, MAT_MENISCUS,
     )
 
     let mace_hov: f32 = if s.hover_socket == 0 { 0.16 } else { 0.0 }
@@ -2078,7 +2175,7 @@ priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: 
     )
     w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_BAND, 0, r1_m, 1.0, 1.0, 1.0, 1.0, r1_hov, r1_hov * 0.75, 0.02, -1.0)
 
-    let curse_pulse = 0.18 + sinf(s.elapsed * 3.8) * 0.06 + (if s.hover_socket == 3 { 0.14 } else { 0.0 })
+    let curse_pulse = 0.05 + sinf(s.elapsed * 3.8) * 0.02 + (if s.hover_socket == 3 { 0.12 } else { 0.0 })
     let r2_m = mat4_mul(
         mat4_translation(hud_socket_x(3), 0.44, HUD_SOCKET_Z),
         mat4_mul(
@@ -2089,7 +2186,7 @@ priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: 
             ),
         ),
     )
-    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_FULL, 0, r2_m, 1.0, 1.0, 1.0, 1.0, curse_pulse, 0.02, 0.08, -1.0)
+    w.emit_draw_asset(mut cmd, mut data, ASSET_ITEM_RING, PART_RING_FULL, 0, r2_m, 1.0, 1.0, 1.0, 1.0, curse_pulse, 0.01, curse_pulse * 0.45, -1.0)
 
     if s.has_amulet != 0 {
         let am_glow = 0.24 + sinf(s.elapsed * 3.6) * 0.07 + (if s.hover_socket == 4 { 0.14 } else { 0.0 })
@@ -2119,22 +2216,22 @@ priv fn State.emit_hud_3d(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: 
         w.emit_draw_asset(mut cmd, mut data, ASSET_HUD_KEY, PART_ALL, 0, km, 1.0, 1.0, 1.0, 1.0, em_r, em_g, em_b, -1.0)
     }
 
-    let hp_glass_hov: f32 = if s.hover_socket == 10 { 0.08 } else { 0.0 }
+    let hp_glass_hov: f32 = if s.hover_socket == 10 { 0.10 } else { 0.0 }
     w.emit_draw_asset(
         mut cmd, mut data,
         ASSET_HUD_GLOBE, PART_GLOBE_GLASS, FLAG_ALPHA_BLEND,
-        mat4_translation(HUD_GLOBE_L_X, HUD_GLOBE_Y, HUD_GLOBE_Z),
+        hp_globe_m,
         1.0, 1.0, 1.0, 1.0,
-        hp_glass_hov, hp_glass_hov * 0.4, hp_glass_hov * 0.4, MAT_GLOSSY,
+        0.22 + hp_glass_hov, 0.03 + hp_glass_hov * 0.3, 0.03 + hp_glass_hov * 0.3, -1.0,
     )
 
-    let fd_glass_hov: f32 = if s.hover_socket == 11 { 0.08 } else { 0.0 }
+    let fd_glass_hov: f32 = if s.hover_socket == 11 { 0.10 } else { 0.0 }
     w.emit_draw_asset(
         mut cmd, mut data,
         ASSET_HUD_GLOBE, PART_GLOBE_GLASS, FLAG_ALPHA_BLEND,
-        mat4_translation(HUD_GLOBE_R_X, HUD_GLOBE_Y, HUD_GLOBE_Z),
+        fd_globe_m,
         1.0, 1.0, 1.0, 1.0,
-        fd_glass_hov, fd_glass_hov * 0.7, fd_glass_hov * 0.3, MAT_GLOSSY,
+        0.22 + fd_glass_hov, 0.11 + fd_glass_hov * 0.5, 0.02 + fd_glass_hov * 0.2, -1.0,
     )
 
     let _ = wf
@@ -2148,19 +2245,18 @@ priv fn emit_centered_text(
     hf: f32,
     p: Vec3,
     label: str,
-    scale: f32,
+    size_px: f32,
     r: f32, g: f32, b: f32,
     engraved: bool,
 ) -> u32 {
     let (sx, sy) = project_screen(vp, p, wf, hf)
-    let tw = text_width(label.len(), scale)
-    let th = floorf(8.0 * scale + 0.5)
+    let tw = text_width_str(label, size_px)
     let tx = sx - tw * 0.5
-    let ty = sy - th * 0.5
+    let ty = sy - size_px * 0.36
     if engraved {
-        emit_text_engraved(mut w, mut data, label, tx, ty, scale, r, g, b, 1.0)
+        emit_text_engraved(mut w, mut data, label, tx, ty, size_px, r, g, b, 1.0)
     } else {
-        emit_text(mut w, mut data, label, tx, ty, scale, r, g, b, 1.0)
+        emit_text(mut w, mut data, label, tx, ty, size_px, r, g, b, 1.0)
     }
 }
 
@@ -2171,50 +2267,32 @@ priv fn State.emit_hud_overlay(s: State, mut w: CmdWriter, mut cmd: [u32], mut d
     let start_off = w.data_len.to_u32()
     let q: u32 = 0
 
-    let ts: f32 = if s.height >= 960 { 2.0 } else { 1.0 }
-    let ts_key: f32 = if s.height >= 960 { 1.5 } else { 1.0 }
-    let ts_plate: f32 = if s.height >= 960 { 1.5 } else { 1.0 }
-    let line_h = floorf(11.0 * ts)
+    let sz_log = 15.0 * sc
+    let sz_meta = 12.0 * sc
+    let sz_key = 13.5 * sc
+    let sz_plate = 14.5 * sc
+    let sz_lamp = 12.5 * sc
+    let sz_name = 15.0 * sc
 
-    let lx = floorf(14.0 * sc)
-    let ly = floorf(12.0 * sc)
-    let pad_x = floorf(12.0 * sc)
-    let want_lw = text_width(54, ts) + pad_x * 2.0
-    let lw = floorf(clampf(want_lw, 380.0, wf - 28.0 * sc))
-    let top_pad = floorf(10.0 * sc)
-    let div_y = ly + top_pad + line_h * 3.0 + floorf(3.0 * sc)
-    let metric_y = div_y + floorf(5.0 * sc)
-    let lh = floorf((metric_y - ly) + 8.0 * ts + 10.0 * sc)
-    q += push_bevel_panel(mut w, mut data, lx, ly, lw, lh, maxf(2.0, 3.0 * sc), 0.11, 0.13, 0.16, 0.94, 0.36, 0.38, 0.42)
-    q += push_brass_corners(mut w, mut data, lx, ly, lw, lh, floorf(8.0 * sc))
+    let ledger_m = compute_ledger_model(s.width, s.height)
+    let p_tl = mat4_transform_point(ledger_m, vec3(-2.18, 0.02, -0.49))
+    let p_br = mat4_transform_point(ledger_m, vec3(2.22, 0.02, 0.54))
+    let (lx0, ly0) = project_screen(s.hud_vp, p_tl, wf, hf)
+    let (lx1, ly1) = project_screen(s.hud_vp, p_br, wf, hf)
+    let inner_h = maxf(40.0, ly1 - ly0)
+    let line_h = inner_h * 0.265
 
     for i in 0u64..LOG_LINES {
         let ln = s.log_lines[i]
-        let bright = if i == 2 { 0.96 } else if i == 1 { 0.80 } else { 0.64 }
-        let gr = if i == 2 { 0.90 } else { bright * 0.95 }
-        let gb = if i == 2 { 0.72 } else { bright * 0.88 }
-        q += emit_text_bytes(mut w, mut data, ln.buf, ln.len.to_u64(), lx + 12.0 * sc, ly + top_pad + i.to_f32() * line_h, ts, bright, gr, gb, 1.0)
+        let bright = if i == 2 { 0.96 } else if i == 1 { 0.84 } else { 0.68 }
+        let gr = if i == 2 { 0.93 } else { bright * 0.96 }
+        let gb = if i == 2 { 0.84 } else { bright * 0.92 }
+        q += emit_text_bytes(mut w, mut data, ln.buf, ln.len.to_u64(), lx0, ly0 + i.to_f32() * line_h, sz_log, bright, gr, gb, 1.0)
     }
-
-    q += w.push_solid_quad(mut data, lx + 10.0 * sc, div_y, lw - 20.0 * sc, maxf(1.0, sc), 0.56, 0.44, 0.24, 0.78)
 
     let metric_buf = [0u8; 64]
     let ma: u64 = 0
-    ma = push_str_buf(mut metric_buf, ma, "W:")
-    if s.wall_preset == 0 { ma = push_str_buf(mut metric_buf, ma, "1.15") }
-    else if s.wall_preset == 2 { ma = push_str_buf(mut metric_buf, ma, "1.60") }
-    else { ma = push_str_buf(mut metric_buf, ma, "1.35") }
-    ma = push_str_buf(mut metric_buf, ma, " S:")
-    if s.speed_preset == 0 { ma = push_str_buf(mut metric_buf, ma, "70ms") }
-    else if s.speed_preset == 2 { ma = push_str_buf(mut metric_buf, ma, "140ms") }
-    else { ma = push_str_buf(mut metric_buf, ma, "100ms") }
-    ma = push_str_buf(mut metric_buf, ma, " ")
     if s.hover_tile_x >= 0 && s.hover_tile_y >= 0 {
-        ma = push_str_buf(mut metric_buf, ma, "(")
-        ma = push_u32_buf(mut metric_buf, ma, s.hover_tile_x.to_u32())
-        ma = push_str_buf(mut metric_buf, ma, ",")
-        ma = push_u32_buf(mut metric_buf, ma, s.hover_tile_y.to_u32())
-        ma = push_str_buf(mut metric_buf, ma, ") ")
         let ti = tile_idx(s.hover_tile_x, s.hover_tile_y)
         let ht = s.tiles[ti]
         let hv = s.vis[ti]
@@ -2222,69 +2300,52 @@ priv fn State.emit_hud_overlay(s: State, mut w: CmdWriter, mut cmd: [u32], mut d
         let hi = s.item_at(s.hover_tile_x, s.hover_tile_y)
         if hv == VIS_VISIBLE && hm >= 0 {
             let mk = s.monsters[hm.to_u64()].kind
-            if mk == MON_BAT { ma = push_str_buf(mut metric_buf, ma, "BAT") }
-            else if mk == MON_DRAGON { ma = push_str_buf(mut metric_buf, ma, "DRAGON") }
-            else { ma = push_str_buf(mut metric_buf, ma, "HOBGOBLIN") }
+            if mk == MON_BAT { ma = push_str_buf(mut metric_buf, ma, "Bat (B) - hovering dark-violet cavern bat") }
+            else if mk == MON_DRAGON { ma = push_str_buf(mut metric_buf, ma, "Dragon (D) - crimson fire-breathing dragon") }
+            else { ma = push_str_buf(mut metric_buf, ma, "Hobgoblin (H) - club-wielding brute") }
         } else if hi >= 0 {
             ma = push_str_buf(mut metric_buf, ma, item_hover_label(s.items[hi.to_u64()].kind))
-        } else if ht == TILE_DOOR { ma = push_str_buf(mut metric_buf, ma, "DOOR") }
-        else if ht == TILE_STAIRS { ma = push_str_buf(mut metric_buf, ma, "STAIRS DOWN") }
-        else if ht == TILE_WALL { ma = push_str_buf(mut metric_buf, ma, "STONE WALL") }
-        else if ht == TILE_CORRIDOR { ma = push_str_buf(mut metric_buf, ma, "CORRIDOR") }
-        else if hv == VIS_VISIBLE { ma = push_str_buf(mut metric_buf, ma, "LIT FLOOR") }
-        else { ma = push_str_buf(mut metric_buf, ma, "EXPLORED") }
+        } else if ht == TILE_DOOR { ma = push_str_buf(mut metric_buf, ma, "Arched Oak Doorway") }
+        else if ht == TILE_STAIRS { ma = push_str_buf(mut metric_buf, ma, "Sunken Stone Staircase Down (%)") }
+        else if ht == TILE_WALL { ma = push_str_buf(mut metric_buf, ma, "Beveled Dungeon Stone Wall") }
+        else if ht == TILE_CORRIDOR { ma = push_str_buf(mut metric_buf, ma, "Stone Passage") }
+        else if hv == VIS_VISIBLE { ma = push_str_buf(mut metric_buf, ma, "Torch-lit Flagstone Floor") }
+        else { ma = push_str_buf(mut metric_buf, ma, "Explored Memory Tile") }
     } else if s.hover_socket >= 0 {
-        if s.hover_socket == 0 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: +1 SPIKED MACE") }
-        else if s.hover_socket == 1 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: CHAIN MAIL") }
-        else if s.hover_socket == 2 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: GOLD RING") }
-        else if s.hover_socket == 3 { ma = push_str_buf(mut metric_buf, ma, "EQUIP: AMETHYST RING (CURSED)") }
-        else if s.hover_socket == 4 { ma = push_str_buf(mut metric_buf, ma, "CLICK: TOGGLE AMULET OF YENDOR") }
-        else if s.hover_socket == 10 { ma = push_str_buf(mut metric_buf, ma, "CLICK: CYCLE HP GLOBE") }
-        else if s.hover_socket == 11 { ma = push_str_buf(mut metric_buf, ma, "CLICK: CYCLE FOOD GLOBE") }
+        if s.hover_socket == 0 { ma = push_str_buf(mut metric_buf, ma, "+1 Spiked Mace (equipped weapon)") }
+        else if s.hover_socket == 1 { ma = push_str_buf(mut metric_buf, ma, "Chain Mail (AC 5, worn armor)") }
+        else if s.hover_socket == 2 { ma = push_str_buf(mut metric_buf, ma, "Plain Gold Ring (left hand)") }
+        else if s.hover_socket == 3 { ma = push_str_buf(mut metric_buf, ma, "Amethyst Ring (right hand, cursed!)") }
+        else if s.hover_socket == 4 { ma = push_str_buf(mut metric_buf, ma, "Amulet Socket - click to toggle Amulet") }
+        else if s.hover_socket == 10 { ma = push_str_buf(mut metric_buf, ma, "Health Globe - click to cycle HP level") }
+        else if s.hover_socket == 11 { ma = push_str_buf(mut metric_buf, ma, "Provisions Globe - click to cycle Food") }
     } else {
-        ma = push_str_buf(mut metric_buf, ma, "POS(")
-        ma = push_u32_buf(mut metric_buf, ma, s.px.to_u32())
-        ma = push_str_buf(mut metric_buf, ma, ",")
-        ma = push_u32_buf(mut metric_buf, ma, s.py.to_u32())
-        ma = push_str_buf(mut metric_buf, ma, ") AMULET:")
-        if s.has_amulet != 0 { ma = push_str_buf(mut metric_buf, ma, "ON") }
-        else { ma = push_str_buf(mut metric_buf, ma, "OFF") }
+        ma = push_str_buf(mut metric_buf, ma, "--More--  Keys: hjklyubn, f:swing, a:amulet, z:zoom")
     }
-    q += emit_text_bytes(mut w, mut data, metric_buf, ma, lx + 12.0 * sc, metric_y, ts, 0.94, 0.74, 0.36, 1.0)
+    q += emit_text_bytes(mut w, mut data, metric_buf, ma, lx0, ly0 + line_h * 3.15, sz_meta, 0.90, 0.65, 0.29, 1.0)
+    let _ = lx1
 
-    let (l0a_x, l0a_y) = project_screen(s.hud_vp, vec3(HUD_LAMP0_X - 0.44, HUD_PLATE_Y, HUD_PLATE_Z - 0.19), wf, hf)
-    let (l0b_x, l0b_y) = project_screen(s.hud_vp, vec3(HUD_LAMP0_X + 0.44, HUD_PLATE_Y, HUD_PLATE_Z + 0.19), wf, hf)
-    let l0_hot = s.zoom_target > 0.5 || s.hover_btn == BTN_ZOOM
-    q += w.push_solid_quad(
-        mut data, l0a_x, l0a_y, maxf(1.0, l0b_x - l0a_x), maxf(1.0, l0b_y - l0a_y),
-        if l0_hot { 0.96 } else { 0.76 },
-        if l0_hot { 0.64 } else { 0.46 },
-        if l0_hot { 0.16 } else { 0.12 },
-        if l0_hot { 0.78 } else { 0.55 },
-    )
-
-    let (l1a_x, l1a_y) = project_screen(s.hud_vp, vec3(HUD_LAMP1_X - 0.44, HUD_PLATE_Y, HUD_PLATE_Z - 0.19), wf, hf)
-    let (l1b_x, l1b_y) = project_screen(s.hud_vp, vec3(HUD_LAMP1_X + 0.44, HUD_PLATE_Y, HUD_PLATE_Z + 0.19), wf, hf)
-    let l1_hot = s.wall_preset != 1 || s.hover_btn == BTN_WALL
-    q += w.push_solid_quad(
-        mut data, l1a_x, l1a_y, maxf(1.0, l1b_x - l1a_x), maxf(1.0, l1b_y - l1a_y),
-        if l1_hot { 0.96 } else { 0.76 },
-        if l1_hot { 0.64 } else { 0.46 },
-        if l1_hot { 0.16 } else { 0.12 },
-        if l1_hot { 0.78 } else { 0.55 },
-    )
+    let (c0x, c0y) = project_screen(s.hud_vp, vec3(hud_socket_x(3) - 0.48, 0.50, HUD_SOCKET_Z - 0.48), wf, hf)
+    let (c1x, c1y) = project_screen(s.hud_vp, vec3(hud_socket_x(3) + 0.48, 0.50, HUD_SOCKET_Z + 0.48), wf, hf)
+    let cb = maxf(2.0, 2.2 * sc)
+    let ca = 0.48 + sinf(s.elapsed * 3.8) * 0.14
+    q += w.push_solid_quad(mut data, c0x, c0y, maxf(1.0, c1x - c0x), maxf(1.0, c1y - c0y), 0.72, 0.05, 0.09, ca * 0.24)
+    q += w.push_solid_quad(mut data, c0x, c0y, maxf(1.0, c1x - c0x), cb, 0.90, 0.10, 0.14, ca)
+    q += w.push_solid_quad(mut data, c0x, c1y - cb, maxf(1.0, c1x - c0x), cb, 0.90, 0.10, 0.14, ca)
+    q += w.push_solid_quad(mut data, c0x, c0y, cb, maxf(1.0, c1y - c0y), 0.90, 0.10, 0.14, ca)
+    q += w.push_solid_quad(mut data, c1x - cb, c0y, cb, maxf(1.0, c1y - c0y), 0.90, 0.10, 0.14, ca)
 
     let hp_label = if s.hp_stage == 0 { "HP 12(12)" } else if s.hp_stage == 1 { "HP 8(12)" } else { "HP 3(12)" }
-    let hp_r: f32 = if s.hp_stage == 2 { 1.0 } else { 0.98 }
-    let hp_g: f32 = if s.hp_stage == 2 { 0.28 } else { 0.88 }
-    let hp_b: f32 = if s.hp_stage == 2 { 0.24 } else { 0.62 }
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_L_X, 0.27, 1.35), hp_label, ts_plate, hp_r, hp_g, hp_b, false)
+    let hp_r: f32 = if s.hp_stage == 2 { 1.0 } else { 0.96 }
+    let hp_g: f32 = if s.hp_stage == 2 { 0.28 } else { 0.86 }
+    let hp_b: f32 = if s.hp_stage == 2 { 0.26 } else { 0.60 }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_L_X, 0.27, 1.35), hp_label, sz_name, hp_r, hp_g, hp_b, false)
 
     let food_label = if s.food_stage == 0 { "FOOD" } else if s.food_stage == 1 { "HUNGRY" } else { "FAINT!" }
-    let fd_r: f32 = if s.food_stage == 2 { 1.0 } else { 0.98 }
-    let fd_g: f32 = if s.food_stage == 2 { 0.46 } else { 0.88 }
-    let fd_b: f32 = if s.food_stage == 2 { 0.20 } else { 0.62 }
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_R_X, 0.27, 1.35), food_label, ts_plate, fd_r, fd_g, fd_b, false)
+    let fd_r: f32 = if s.food_stage == 2 { 1.0 } else { 0.96 }
+    let fd_g: f32 = if s.food_stage == 2 { 0.48 } else { 0.86 }
+    let fd_b: f32 = if s.food_stage == 2 { 0.18 } else { 0.60 }
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_GLOBE_R_X, 0.27, 1.35), food_label, sz_name, fd_r, fd_g, fd_b, false)
 
     for bi in 0u64..3u64 {
         let drop: f32 = if s.btn_press[bi] > 0.0 { 0.08 } else { 0.0 }
@@ -2292,20 +2353,25 @@ priv fn State.emit_hud_overlay(s: State, mut w: CmdWriter, mut cmd: [u32], mut d
         let ky = 0.66 - drop
         let l1 = if bi == 0 { "[i]" } else if bi == 1 { "[D]" } else { "[?]" }
         let l2 = if bi == 0 { "PACK" } else if bi == 1 { "KNOWN" } else { "HELP" }
-        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z - 0.14), l1, ts_key, 0.14, 0.09, 0.05, true)
-        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z + 0.14), l2, ts_key, 0.14, 0.09, 0.05, true)
+        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z - 0.15), l1, sz_key, 0.14, 0.09, 0.04, true)
+        q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(kx, ky, HUD_KEY_Z + 0.15), l2, sz_key * 0.92, 0.14, 0.09, 0.04, true)
     }
 
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-4.24, HUD_PLATE_Y, HUD_PLATE_Z), "LVL 1", ts_plate, 0.14, 0.10, 0.06, true)
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-2.78, HUD_PLATE_Y, HUD_PLATE_Z), "GOLD 518", ts_plate, 0.14, 0.10, 0.06, true)
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-0.54, HUD_PLATE_Y, HUD_PLATE_Z), "STR 16", ts_plate, 0.14, 0.10, 0.06, true)
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(0.78, HUD_PLATE_Y, HUD_PLATE_Z), "ARM 5", ts_plate, 0.14, 0.10, 0.06, true)
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(2.04, HUD_PLATE_Y, HUD_PLATE_Z), "EXP 1/10", ts_plate, 0.14, 0.10, 0.06, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-4.39, HUD_PLATE_Y, HUD_PLATE_Z), "LVL", sz_plate * 0.84, 0.20, 0.14, 0.08, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-3.98, HUD_PLATE_Y, HUD_PLATE_Z), "1", sz_plate, 0.10, 0.07, 0.04, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-3.20, HUD_PLATE_Y, HUD_PLATE_Z), "GOLD", sz_plate * 0.84, 0.20, 0.14, 0.08, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-2.42, HUD_PLATE_Y, HUD_PLATE_Z), "518", sz_plate, 0.10, 0.07, 0.04, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-0.98, HUD_PLATE_Y, HUD_PLATE_Z), "STR", sz_plate * 0.84, 0.20, 0.14, 0.08, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(-0.30, HUD_PLATE_Y, HUD_PLATE_Z), "16(16)", sz_plate * 0.92, 0.10, 0.07, 0.04, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(0.62, HUD_PLATE_Y, HUD_PLATE_Z), "ARM", sz_plate * 0.84, 0.20, 0.14, 0.08, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(1.01, HUD_PLATE_Y, HUD_PLATE_Z), "5", sz_plate, 0.10, 0.07, 0.04, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(1.66, HUD_PLATE_Y, HUD_PLATE_Z), "EXP", sz_plate * 0.84, 0.20, 0.14, 0.08, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(2.26, HUD_PLATE_Y, HUD_PLATE_Z), "1/10", sz_plate * 0.92, 0.10, 0.07, 0.04, true)
 
     let zoom_lbl = if s.zoom_target > 0.5 { "OVRVW" } else { "ZOOM" }
     let wall_lbl = if s.wall_preset == 0 { "W 1.15" } else if s.wall_preset == 2 { "W 1.60" } else { "W 1.35" }
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP0_X, HUD_PLATE_Y, HUD_PLATE_Z), zoom_lbl, ts_plate, 0.12, 0.07, 0.03, true)
-    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP1_X, HUD_PLATE_Y, HUD_PLATE_Z), wall_lbl, ts_plate, 0.12, 0.07, 0.03, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP0_X, HUD_PLATE_Y, HUD_PLATE_Z), zoom_lbl, sz_lamp, 0.12, 0.06, 0.02, true)
+    q += emit_centered_text(mut w, mut data, s.hud_vp, wf, hf, vec3(HUD_LAMP1_X, HUD_PLATE_Y, HUD_PLATE_Z), wall_lbl, sz_lamp, 0.12, 0.06, 0.02, true)
 
     w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, start_off)
 }
@@ -2330,10 +2396,9 @@ pub fn State.step(
     s.update_hover()
 
     let w = CmdWriter.new()
-    w.emit_clear(mut cmd, mut data, 0.015, 0.018, 0.025, 1.0)
+    w.emit_clear(mut cmd, mut data, 0.0, 0.0, 0.0, 1.0)
 
     if s.assets_uploaded == 0 {
-        upload_font_atlas(mut w, mut cmd, mut data)
         upload_static_meshes(mut w, mut cmd, mut data, mut idx)
         s.assets_uploaded = 1
         s.dungeon_dirty = 1
@@ -2344,33 +2409,34 @@ pub fn State.step(
         s.dungeon_dirty = 0
     }
 
-    let key_dir = vec3(-0.35, 0.85, 0.38).normalize()
+    let key_dir = vec3(-0.38, 0.84, 0.38).normalize()
     let split_y = floorf(s.height.to_f32() * 0.75)
-    w.emit_camera(mut cmd, mut data, s.view_proj, cam_pos, s.elapsed, key_dir, 0.24, split_y, 0.004, 1.08)
+    w.emit_camera(mut cmd, mut data, s.view_proj, cam_pos, s.elapsed, key_dir, 0.20, split_y, 0.004, 1.08)
 
     let light_off = w.data_len.to_u32()
     let light_count: u32 = 0
     let flicker = sinf(s.elapsed * 7.4) * 0.07 + sinf(s.elapsed * 13.1) * 0.04
     let in_dark = s.room_of[tile_idx(s.px, s.py)] >= 0 && s.rooms[s.room_of[tile_idx(s.px, s.py)].to_u64()].dark != 0
-    let lantern_rad: f32 = if in_dark { 3.8 } else { 6.4 }
-    if w.push_light(mut data, s.rodney_x, 1.15 + s.rodney_y, s.rodney_z, lantern_rad, 1.0, 0.76, 0.38, 1.90 + flicker) {
+    let lantern_rad: f32 = if in_dark { 3.6 } else { 6.2 }
+    if w.push_light(mut data, s.rodney_x, 1.15 + s.rodney_y, s.rodney_z, lantern_rad, 1.0, 0.74, 0.36, 1.95 + flicker) {
         light_count += 1
     }
-    let torch_ly = clampf(wall_height_for_preset(s.wall_preset) * 0.88, 1.05, 1.45)
+    let torch_ly = clampf(wall_height_for_preset(s.wall_preset) * 0.86, 1.02, 1.42)
     for i in 0u32..s.torch_count {
         if light_count >= 16 { break }
         let tc = s.torches[i.to_u64()]
         if !in_bounds(tc.wall_x, tc.wall_y) || s.tiles[tile_idx(tc.wall_x, tc.wall_y)] != TILE_WALL { continue }
         let r = s.rooms[tc.room.to_u64()]
         if s.vis[tile_idx(r.x + 1, r.y + 1)] != VIS_VISIBLE { continue }
-        let fl = sinf(s.elapsed * 6.8 + i.to_f32() * 1.9) * 0.11
-        if w.push_light(mut data, tc.x, torch_ly, tc.z + 0.20, 7.8, 1.0, 0.66, 0.28, 1.60 + fl) {
+        let fl = sinf(s.elapsed * 6.8 + i.to_f32() * 1.9) * 0.12
+        if w.push_light(mut data, tc.x, torch_ly, tc.z + 0.20, 7.6, 1.0, 0.64, 0.24, 1.65 + fl) {
             light_count += 1
         }
     }
     w.emit_lights(mut cmd, light_count, light_off)
 
     w.emit_draw_mesh(mut cmd, mut data, MESH_DUNGEON, 0, mat4_identity(), 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, -1.0)
+    s.emit_contact_shadows(mut w, mut cmd, mut data)
     s.emit_dungeon_props(mut w, mut cmd, mut data)
     s.emit_floor_items(mut w, mut cmd, mut data)
     s.emit_actors(mut w, mut cmd, mut data)

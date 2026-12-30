@@ -225,10 +225,11 @@ test "frame 1 uploads font and dungeon meshes and emits stage 3 glb assets and 3
     assert has_depth_only_clear(cmd, len1)
     assert count_opcode(cmd, len1, CMD_CAMERA) == 2
     assert count_opcode(cmd, len1, CMD_LIGHTS) == 2
-    assert count_opcode(cmd, len1, CMD_UPLOAD_TEXTURE) == 1
-    assert count_opcode(cmd, len1, CMD_UPLOAD_MESH) == 2
+    assert count_opcode(cmd, len1, CMD_UPLOAD_TEXTURE) == 0
+    assert count_opcode(cmd, len1, CMD_UPLOAD_MESH) == 3
     assert count_opcode(cmd, len1, CMD_DRAW_MESH) >= 1
-    assert count_opcode(cmd, len1, CMD_DRAW_ASSET) >= 35
+    assert count_opcode(cmd, len1, CMD_DRAW_INSTANCED) >= 1
+    assert count_opcode(cmd, len1, CMD_DRAW_ASSET) >= 38
     assert count_opcode(cmd, len1, CMD_UI_QUADS) == 1
 
     assert count_skinned_draws(cmd, len1, ASSET_HERO_RODNEY, RODNEY_JOINT_COUNT) == 1
@@ -241,6 +242,8 @@ test "frame 1 uploads font and dungeon meshes and emits stage 3 glb assets and 3
     assert count_asset_draws(cmd, len1, ASSET_TRAP_BEAR) >= 1
     assert count_asset_draws(cmd, len1, ASSET_TRAP_TELEPORT) >= 1
     assert count_asset_draws(cmd, len1, ASSET_HUD_CONSOLE) == 1
+    assert count_asset_draws(cmd, len1, ASSET_HUD_LEDGER) == 1
+    assert count_asset_draws(cmd, len1, ASSET_HUD_MENISCUS) == 2
     assert count_asset_draws(cmd, len1, ASSET_HUD_GLOBE) == 4
     assert count_asset_draws(cmd, len1, ASSET_HUD_KEY) == 3
     assert count_asset_draws(cmd, len1, ASSET_ITEM_AMULET) == 1
@@ -418,7 +421,7 @@ test "shift run stops at doorway and audio events flush cleanly" {
     assert count_opcode(cmd, idle_n, CMD_AUDIO_EVENTS) == 0
 }
 
-test "font atlas encodes glyphs and full dungeon fits wire capacities" {
+test "sdf font metrics and full dungeon fit wire capacities" {
     let s = new_test_state()
     for i in 0u64..MAP_SIZE {
         if s.tiles[i] != TILE_VOID {
@@ -431,21 +434,18 @@ test "font atlas encodes glyphs and full dungeon fits wire capacities" {
     let n = s.step(0.016, 1920, 1080, mut cmd, mut data, mut idx)
     assert n > 0
     assert n < CMD_CAPACITY
-    assert count_opcode(cmd, n, CMD_UPLOAD_TEXTURE) == 1
-    assert count_opcode(cmd, n, CMD_UPLOAD_MESH) == 2
+    assert count_opcode(cmd, n, CMD_UPLOAD_TEXTURE) == 0
+    assert count_opcode(cmd, n, CMD_UPLOAD_MESH) == 3
 
     let i: u64 = 0
     let limit = n.to_u64()
-    let tex_off: u64 = 0
     let max_data_end: u64 = 0
     let max_idx_end: u64 = 0
     while i + 2 <= limit {
         let op = cmd[i]
         let argc = cmd[i + 1].to_u64()
         if i + 2 + argc > limit { break }
-        if op == CMD_UPLOAD_TEXTURE && argc == 5 {
-            tex_off = cmd[i + 6].to_u64()
-        } else if op == CMD_UPLOAD_MESH && argc == 5 {
+        if op == CMD_UPLOAD_MESH && argc == 5 {
             let vc = cmd[i + 3].to_u64()
             let ic = cmd[i + 4].to_u64()
             let doff = cmd[i + 5].to_u64()
@@ -470,17 +470,9 @@ test "font atlas encodes glyphs and full dungeon fits wire capacities" {
     assert max_idx_end > 10000
     assert max_idx_end < IDX_CAPACITY.to_u64()
 
-    let a_cell_x: u64 = 1 * 8
-    let a_cell_y: u64 = 2 * 8
-    let lit_px: u32 = 0
-    for py in 0u64..8u64 {
-        for px in 0u64..8u64 {
-            if data[tex_off + (a_cell_y + py) * 128 + (a_cell_x + px)] > 0.5 {
-                lit_px += 1
-            }
-        }
-    }
-    assert lit_px >= 16
+    assert glyph_advance_em(65) > 0.55
+    assert glyph_advance_em(73) < glyph_advance_em(87)
+    assert text_width_str("HP 12(12)", 16.0) > 40.0
 }
 
 priv fn project_tile(vp: Mat4, tx: i32, ty: i32, w: f32, h: f32) -> (f32, f32) {

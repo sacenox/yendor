@@ -22,6 +22,8 @@ pub const ASSET_ITEM_AMULET: u32 = 18
 pub const ASSET_HUD_CONSOLE: u32 = 19
 pub const ASSET_HUD_GLOBE: u32 = 20
 pub const ASSET_HUD_KEY: u32 = 21
+pub const ASSET_HUD_LEDGER: u32 = 22
+pub const ASSET_HUD_MENISCUS: u32 = 23
 
 pub const PART_ALL: u32 = 0xFFFFFFFF
 pub const PART_TORCH_UNLIT: u32 = 7
