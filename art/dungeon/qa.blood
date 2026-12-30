@@ -1,0 +1,99 @@
+use baku;
+
+fn near_f(v: f32, target: f32, tol: f32) -> bool {
+    std.f32.abs(v - target) <= tol
+}
+
+pub fn check_dungeon_glb(s: baku.Scene, piece: str, path: str) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let _ = s.import_glb(path)?
+    let objs = s.scene_objects()?
+    let min_x = 1e9f32
+    let max_x = -1e9f32
+    let min_y = 1e9f32
+    let max_y = -1e9f32
+    let min_z = 1e9f32
+    let max_z = -1e9f32
+    let total_tris = 0u64
+    let total_verts = 0u64
+    let mesh_count = 0u64
+    let mat_slots = 0u64
+    let first_mesh: Vec<baku.Obj> = []
+
+    for o in objs {
+        if o.kind()? == .Mesh {
+            mesh_count = mesh_count + 1u64
+            first_mesh.push(o)
+            let b = o.bounds()?
+            if b.min[0] < min_x { min_x = b.min[0] }
+            if b.max[0] > max_x { max_x = b.max[0] }
+            if b.min[1] < min_y { min_y = b.min[1] }
+            if b.max[1] > max_y { max_y = b.max[1] }
+            if b.min[2] < min_z { min_z = b.min[2] }
+            if b.max[2] > max_z { max_z = b.max[2] }
+            let mc = o.mesh_counts()?
+            total_tris = total_tris + mc.tris
+            total_verts = total_verts + mc.verts
+            let sl = o.material_slots()?
+            mat_slots = mat_slots + sl.len()
+        }
+    }
+
+    let sx = max_x - min_x
+    let sy = max_y - min_y
+    let sz = max_z - min_z
+    let mats = s.materials()?
+
+    let door_clear = true
+    if piece == "doorway" && first_mesh.len() > 0u64 {
+        let probe = s.box("_DoorwayClearProbe", 0.56, 1.20, 1.02)?
+            .at(0.0, 0.0, 0.515)?
+        let hits = s.overlaps([first_mesh[0], probe])?
+        if hits.len() > 0u64 {
+            door_clear = false
+        }
+        let _ = probe.delete()?
+    }
+
+    let report = "${piece}: meshes=${mesh_count} tris=${total_tris} verts=${total_verts} mats=${mats.len()} slots=${mat_slots} x=[${min_x},${max_x}] z_depth=[${min_y},${max_y}] y_up=[${min_z},${max_z}] size=(${sx},${sz},${sy}) door_clear=${door_clear}\n"
+    let _ = try { std.sys.write_text("build/qa_${piece}.txt", report)? } catch { _ => () }
+
+    if mesh_count == 0u64 || mats.len() == 0u64 || mat_slots == 0u64 {
+        let _ = s.object("QA_FAIL_${piece}_MISSING_MESH_OR_MAT")?
+    }
+
+    let max_tris = if piece == "doorway" || piece == "stairs" { 1400u64 } else { 1000u64 }
+    if total_tris == 0u64 || total_tris > max_tris {
+        let _ = s.object("QA_FAIL_${piece}_TRIS_${total_tris}_LIMIT_${max_tris}")?
+    }
+
+    let tol = 0.004f32
+    if piece == "obelisk" {
+        if !near_f(min_x, -0.275, tol) || !near_f(max_x, 0.275, tol) || !near_f(min_y, -0.275, tol) || !near_f(max_y, 0.275, tol) {
+            let _ = s.object("QA_FAIL_OBELISK_FOOTPRINT")?
+        }
+        if !near_f(min_z, 0.0, tol) || !near_f(max_z, 1.45, tol) {
+            let _ = s.object("QA_FAIL_OBELISK_HEIGHT")?
+        }
+    } else {
+        if !near_f(min_x, -0.5, tol) || !near_f(max_x, 0.5, tol) || !near_f(min_y, -0.5, tol) || !near_f(max_y, 0.5, tol) {
+            let _ = s.object("QA_FAIL_${piece}_FOOTPRINT")?
+        }
+        if !near_f(min_z, -0.85, tol) {
+            let _ = s.object("QA_FAIL_${piece}_MIN_Y_${min_z}")?
+        }
+        let exp_top = if piece == "wall" {
+            1.25f32
+        } else if piece == "doorway" {
+            1.35f32
+        } else {
+            0.0f32
+        }
+        if !near_f(max_z, exp_top, tol) {
+            let _ = s.object("QA_FAIL_${piece}_MAX_Y_${max_z}_EXP_${exp_top}")?
+        }
+    }
+
+    if piece == "doorway" && !door_clear {
+        let _ = s.object("QA_FAIL_DOORWAY_PASSAGE_OBSTRUCTED")?
+    }
+}

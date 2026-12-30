@@ -1,0 +1,289 @@
+use baku;
+
+pub fn build_stairs(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt_mat = make_stone_mat(s, StoneMatSpec {
+        name: "StairsBasaltMat",
+        base_col: col_basalt_dark(),
+        var_col: col_basalt_light(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.70,
+        rough_max: 0.90,
+        ao_dist: 0.26,
+        ao_strength: 0.95,
+        edge_radius: 0.016,
+        edge_strength: 0.52,
+        noise_scale: 11.5,
+        bump_strength: 0.26,
+        bump_dist: 0.005,
+        abyss_fade: true,
+    })?
+
+    let abyss_mat = make_stone_mat(s, StoneMatSpec {
+        name: "StairsAbyssMat",
+        base_col: col_ink_deep(),
+        var_col: col_ink(),
+        edge_col: col_basalt_dark(),
+        ink_col: col_ink_deep(),
+        metallic: 0.02,
+        rough_min: 0.88,
+        rough_max: 0.98,
+        ao_dist: 0.20,
+        ao_strength: 0.98,
+        edge_radius: 0.010,
+        edge_strength: 0.12,
+        noise_scale: 14.0,
+        bump_strength: 0.18,
+        bump_dist: 0.004,
+        abyss_fade: true,
+    })?
+
+    let root = make_beveled_block(s, "DungeonStairs", basalt_mat.mat, 1.00, 0.14, 0.18, 0.0, 0.43, -0.09, 0.014)?
+    let parts: Vec<baku.Obj> = []
+
+    parts.push(make_beveled_block(s, "ST_RimS", basalt_mat.mat, 1.00, 0.14, 0.18, 0.0, -0.43, -0.09, 0.014)?)
+    parts.push(make_beveled_block(s, "ST_RimW", basalt_mat.mat, 0.14, 0.72, 0.18, -0.43, 0.0, -0.09, 0.014)?)
+    parts.push(make_beveled_block(s, "ST_RimE", basalt_mat.mat, 0.14, 0.72, 0.18, 0.43, 0.0, -0.09, 0.014)?)
+
+    parts.push(make_beveled_block(s, "ST_WallN", basalt_mat.mat, 0.84, 0.06, 0.54, 0.0, 0.39, -0.44, 0.008)?)
+    parts.push(make_beveled_block(s, "ST_WallS", basalt_mat.mat, 0.84, 0.06, 0.54, 0.0, -0.39, -0.44, 0.008)?)
+    parts.push(make_beveled_block(s, "ST_WallW", basalt_mat.mat, 0.06, 0.72, 0.54, -0.39, 0.0, -0.44, 0.008)?)
+    parts.push(make_beveled_block(s, "ST_WallE", basalt_mat.mat, 0.06, 0.72, 0.54, 0.39, 0.0, -0.44, 0.008)?)
+
+    for i in 0u64..7u64 {
+        let fi = i.to_f32()
+        let z_top = -0.085f32 * (fi + 1.0f32)
+        let y_front = 0.36f32 - 0.085f32 * (fi + 1.0f32)
+        let step_d = 0.110f32
+        let step_h = 0.110f32
+        let py = y_front + 0.5f32 * step_d
+        let pz = z_top - 0.5f32 * step_h
+        parts.push(make_beveled_block(s, "ST_Step_${i}", basalt_mat.mat, 0.74, step_d, step_h, 0.0, py, pz, 0.010)?)
+    }
+
+    parts.push(make_tapered_prism(s, "ST_PitFloor", abyss_mat.mat, 0.0, 0.0, -0.77, -0.68, 0.62, 0.62, 0.82, 0.82, 0.010)?)
+
+    parts.push(make_tapered_prism(s, "ST_CragNW", basalt_mat.mat, -0.425, 0.22, -0.48, -0.17, 0.08, 0.36, 0.12, 0.50, 0.012)?)
+    parts.push(make_tapered_prism(s, "ST_CragSE", basalt_mat.mat, 0.425, -0.20, -0.52, -0.17, 0.08, 0.38, 0.12, 0.52, 0.012)?)
+    parts.push(make_tapered_prism(s, "ST_CragSW", basalt_mat.mat, -0.20, -0.425, -0.44, -0.17, 0.36, 0.08, 0.52, 0.12, 0.012)?)
+    parts.push(make_tapered_prism(s, "ST_CragNE", basalt_mat.mat, 0.22, 0.425, -0.56, -0.17, 0.36, 0.08, 0.50, 0.12, 0.012)?)
+    parts.push(make_tapered_prism(s, "ST_Keel1", basalt_mat.mat, -0.06, 0.04, -0.85, -0.72, 0.18, 0.20, 0.42, 0.44, 0.014)?)
+    parts.push(make_tapered_prism(s, "ST_Keel2", basalt_mat.mat, 0.16, -0.14, -0.82, -0.71, 0.14, 0.14, 0.30, 0.30, 0.012)?)
+
+    let _ = root.join(parts)?
+    let _ = root.flat()?.recalc_normals(false)?
+
+    bake_dungeon_maps(s, root, [basalt_mat, abyss_mat], "stairs", false)?
+}
+
+fn obelisk_rune_sdf(u: f32, v: f32) -> f32 {
+    let d = 10.0f32
+
+    d = min_f(d, dist_seg(u, v, 0.17, 0.05, 0.17, 0.95) * 1.30f32)
+    d = min_f(d, dist_seg(u, v, 0.83, 0.05, 0.83, 0.95) * 1.30f32)
+    d = min_f(d, dist_seg(u, v, 0.17, 0.95, 0.83, 0.95) * 1.30f32)
+    d = min_f(d, dist_seg(u, v, 0.17, 0.05, 0.83, 0.05) * 1.30f32)
+
+    d = min_f(d, dist_seg(u, v, 0.50, 0.90, 0.67, 0.80))
+    d = min_f(d, dist_seg(u, v, 0.67, 0.80, 0.50, 0.70))
+    d = min_f(d, dist_seg(u, v, 0.50, 0.70, 0.33, 0.80))
+    d = min_f(d, dist_seg(u, v, 0.33, 0.80, 0.50, 0.90))
+    d = min_f(d, dist_seg(u, v, 0.50, 0.85, 0.50, 0.75))
+
+    d = min_f(d, dist_seg(u, v, 0.50, 0.66, 0.50, 0.48))
+    d = min_f(d, dist_seg(u, v, 0.32, 0.60, 0.50, 0.66))
+    d = min_f(d, dist_seg(u, v, 0.68, 0.60, 0.50, 0.66))
+    d = min_f(d, dist_seg(u, v, 0.34, 0.54, 0.66, 0.54))
+
+    d = min_f(d, dist_seg(u, v, 0.34, 0.42, 0.66, 0.31))
+    d = min_f(d, dist_seg(u, v, 0.66, 0.42, 0.34, 0.31))
+    d = min_f(d, dist_seg(u, v, 0.50, 0.44, 0.50, 0.29))
+
+    d = min_f(d, dist_seg(u, v, 0.32, 0.22, 0.68, 0.22))
+    d = min_f(d, dist_seg(u, v, 0.32, 0.22, 0.50, 0.10))
+    d = min_f(d, dist_seg(u, v, 0.68, 0.22, 0.50, 0.10))
+    d = min_f(d, dist_seg(u, v, 0.42, 0.17, 0.58, 0.17))
+
+    d
+}
+
+fn make_obelisk_rune_mask(s: baku.Scene) -> baku.Image needs { baku.Baku } fails { baku.BaError } {
+    let w = 512u32
+    let h = 512u32
+    let pixels: Vec<u8> = []
+    for yi in 0u32..h {
+        let v = (yi.to_f32() + 0.5f32) / h.to_f32()
+        for xi in 0u32..w {
+            let u = (xi.to_f32() + 0.5f32) / w.to_f32()
+            let dr = obelisk_rune_sdf(u, v)
+
+            let ink_f = 1.0f32 - smoothstep(0.014f32, 0.028f32, dr)
+            let groove = 1.0f32 - smoothstep(0.008f32, 0.026f32, dr)
+            let lip = smoothstep(0.022f32, 0.036f32, dr) * (1.0f32 - smoothstep(0.036f32, 0.058f32, dr))
+            let height_f = clamp01(0.50f32 - 0.45f32 * groove + 0.30f32 * lip)
+
+            pixels.push(to_u8_clamped(lip))
+            pixels.push(to_u8_clamped(height_f))
+            pixels.push(to_u8_clamped(ink_f))
+            pixels.push(255u8)
+        }
+    }
+    let img = s.image_from_rgba8("ObeliskRuneMask", w, h, pixels, baku.ColorSpace { space: "Non-Color" })?
+    let _ = s.image_pack(img)?
+    img
+}
+
+fn make_obelisk_mat(s: baku.Scene, rune_img: baku.Image) -> RichMat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("ObeliskBasaltMat")?
+    let tc = g.tex_coord()?
+    let n1 = g.noise(13.0, 7.0, 0.65)?.input("Vector", tc, "Object")?
+    let n2 = g.voronoi(9.5, "F1")?.input("Vector", tc, "Object")?
+    let n3 = g.noise(30.0, 5.0, 0.60)?.input("Vector", tc, "Object")?
+
+    let surf_mix = g.mix_color("MIX", 0.56)?
+        .vec("A", col_basalt_dark())?
+        .vec("B", col_basalt_light())?
+        .input("Factor", n1, "Fac")?
+
+    let ao = g.ao(0.18, 16)?
+    let ao_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.16, color: [0.018, 0.018, 0.024, 1.0] },
+        baku.RampStop { pos: 0.52, color: [0.66, 0.68, 0.74, 1.0] },
+        baku.RampStop { pos: 0.85, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", ao, "AO")?
+
+    let ao_dark = g.mix_color("MULTIPLY", 0.94)?
+        .input("A", surf_mix, "Result")?
+        .input("B", ao_ramp, "Color")?
+
+    let geom = g.geometry()?
+    let bev = g.bevel_node(0.015, 4)?
+    let edge_dist = g.vector_math("DISTANCE")?
+        .input("Vector", bev, "Normal")?
+        .input("Vector_001", geom, "Normal")?
+    let edge_ramp = g.color_ramp([
+        baku.RampStop { pos: 0.05, color: [0.0, 0.0, 0.0, 1.0] },
+        baku.RampStop { pos: 0.34, color: [1.0, 1.0, 1.0, 1.0] },
+    ])?.input("Fac", edge_dist, "Value")?
+
+    let sep_pos = g.node("separate_xyz")?.input("Vector", tc, "Object")?
+    let sep_nrm = g.node("separate_xyz")?.input("Vector", geom, "Normal")?
+    let abs_nx = g.math("ABSOLUTE")?.input("Value", sep_nrm, "X")?
+    let abs_ny = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Y")?
+    let abs_nz = g.math("ABSOLUTE")?.input("Value", sep_nrm, "Z")?
+
+    let side_n = g.map_range(0.55, 0.25, 0.0, 1.0, true)?.input("Value", abs_nz, "Value")?
+    let z_lo = g.map_range(0.28, 0.32, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+    let z_hi = g.map_range(1.16, 1.12, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+    let z_band = g.math("MULTIPLY")?.input("Value", z_lo, "Result")?.input("Value_001", z_hi, "Result")?
+    let shaft_mask = g.math("MULTIPLY")?.input("Value", side_n, "Result")?.input("Value_001", z_band, "Value")?
+
+    let is_xface = g.math("GREATER_THAN")?
+        .input("Value", abs_nx, "Value")?
+        .input("Value_001", abs_ny, "Value")?
+    let u_x = g.map_range(-0.145, 0.145, 0.0, 1.0, true)?.input("Value", sep_pos, "X")?
+    let u_y = g.map_range(-0.145, 0.145, 0.0, 1.0, true)?.input("Value", sep_pos, "Y")?
+    let u_sel = g.mix_color("MIX", 1.0)?
+        .input("Factor", is_xface, "Value")?
+        .input("A", u_x, "Result")?
+        .input("B", u_y, "Result")?
+    let u_sep = g.node("separate_color")?.input("Color", u_sel, "Result")?
+    let v_z = g.map_range(0.30, 1.14, 0.0, 1.0, true)?.input("Value", sep_pos, "Z")?
+
+    let comb_uv = g.node("combine_xyz")?
+        .input("X", u_sep, "Red")?
+        .input("Y", v_z, "Result")?
+        .float("Z", 0.0)?
+    let rune_tex = g.image_tex_id(rune_img, "Non-Color")?.input("Vector", comb_uv, "Vector")?
+    let rune_rgb = g.node("separate_color")?.input("Color", rune_tex, "Color")?
+
+    let lip_shaft = g.math("MULTIPLY")?
+        .input("Value", rune_rgb, "Red")?
+        .input("Value_001", shaft_mask, "Value")?
+    let ink_shaft = g.math("MULTIPLY")?
+        .input("Value", rune_rgb, "Blue")?
+        .input("Value_001", shaft_mask, "Value")?
+    let h_delta = g.math("SUBTRACT")?
+        .input("Value", rune_rgb, "Green")?
+        .float("Value_001", 0.50)?
+    let h_shaft = g.math("MULTIPLY")?
+        .input("Value", h_delta, "Value")?
+        .input("Value_001", shaft_mask, "Value")?
+
+    let edge_comb = g.math("MAXIMUM")?
+        .input("Value", edge_ramp, "Color")?
+        .input("Value_001", lip_shaft, "Value")?
+    let edge_fac = g.math("MULTIPLY")?
+        .input("Value", edge_comb, "Value")?
+        .float("Value_001", 0.52)?
+
+    let col_edge = g.mix_color("MIX", 1.0)?
+        .input("Factor", edge_fac, "Value")?
+        .input("A", ao_dark, "Result")?
+        .vec("B", col_slate_light())?
+
+    let final_col = g.mix_color("MIX", 1.0)?
+        .input("Factor", ink_shaft, "Value")?
+        .input("A", col_edge, "Result")?
+        .vec("B", col_ink_deep())?
+
+    let rough_val = g.map_range(0.22, 0.78, 0.68, 0.90, true)?.input("Value", n1, "Fac")?
+
+    let h_a = g.math("ADD")?.input("Value", n1, "Fac")?.input("Value_001", n2, "Distance")?
+    let h_b = g.math("MULTIPLY")?.input("Value", n3, "Fac")?.float("Value_001", 0.35)?
+    let h_grain = g.math("ADD")?.input("Value", h_a, "Value")?.input("Value_001", h_b, "Value")?
+    let grain_bump = g.bump(0.26, 0.004)?.input("Height", h_grain, "Value")?.input("Normal", bev, "Normal")?
+    let rune_bump = g.bump(0.88, 0.015)?.input("Height", h_shaft, "Value")?.input("Normal", grain_bump, "Normal")?
+
+    let bsdf = g.bsdf()
+        .input("Base Color", final_col, "Result")?
+        .float("Metallic", 0.05)?
+        .input("Roughness", rough_val, "Result")?
+        .input("Normal", rune_bump, "Normal")?
+    let _ = g.output("surface", bsdf, "BSDF")?
+
+    let zero_em = g.mix_color("MIX", 0.0)?.vec("A", [0.0, 0.0, 0.0])?.vec("B", [0.0, 0.0, 0.0])?
+
+    RichMat {
+        graph: g,
+        mat: g.mat,
+        albedo_node: final_col,
+        albedo_out: "Result",
+        metallic: 0.05,
+        has_emit: false,
+        emit_node: zero_em,
+        emit_out: "Result",
+    }
+}
+
+pub fn build_obelisk(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let rune_img = make_obelisk_rune_mask(s)?
+    let mat = make_obelisk_mat(s, rune_img)?
+
+    let plinth1 = make_beveled_block(s, "DungeonObelisk", mat.mat, 0.55, 0.55, 0.11, 0.0, 0.0, 0.055, 0.014)?
+    let plinth2 = make_tapered_prism(s, "OB_Plinth2", mat.mat, 0.0, 0.0, 0.10, 0.21, 0.45, 0.45, 0.41, 0.41, 0.014)?
+    let collar_b = make_tapered_prism(s, "OB_CollarB", mat.mat, 0.0, 0.0, 0.20, 0.28, 0.35, 0.35, 0.33, 0.33, 0.010)?
+
+    let shaft = make_tapered_prism(s, "OB_Shaft", mat.mat, 0.0, 0.0, 0.27, 1.18, 0.31, 0.31, 0.21, 0.21, 0.015)?
+    let c1 = s.box("OB_Chip1", 0.09, 0.09, 0.08)?.rot(0.35, 0.52, 0.40)?.at(-0.148, -0.142, 0.62)?
+    let c2 = s.box("OB_Chip2", 0.08, 0.08, 0.09)?.rot(-0.40, -0.45, 0.30)?.at(0.132, 0.128, 0.94)?
+    let _ = shaft.boolean("difference", c1)?
+    let _ = shaft.boolean("difference", c2)?
+    let _ = c1.delete()?
+    let _ = c2.delete()?
+    let _ = shaft.apply_modifiers()?.flat()?.recalc_normals(false)?
+
+    let collar_t = make_tapered_prism(s, "OB_CollarT", mat.mat, 0.0, 0.0, 1.16, 1.21, 0.23, 0.23, 0.22, 0.22, 0.008)?
+
+    let cap = make_tapered_prism(s, "OB_Cap", mat.mat, 0.0, 0.0, 1.20, 1.45, 0.215, 0.215, 0.014, 0.014, 0.005)?
+    let c3 = s.box("OB_Chip3", 0.08, 0.08, 0.07)?.rot(0.28, -0.60, 0.35)?.at(0.088, -0.082, 1.31)?
+    let _ = cap.boolean("difference", c3)?
+    let _ = c3.delete()?
+    let _ = cap.apply_modifiers()?.flat()?.recalc_normals(false)?
+
+    let _ = plinth1.join([plinth2, collar_b, shaft, collar_t, cap])?
+    let _ = plinth1.flat()?.recalc_normals(false)?
+
+    bake_dungeon_maps(s, plinth1, [mat], "obelisk", false)?
+}

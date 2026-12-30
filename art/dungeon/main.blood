@@ -1,0 +1,37 @@
+use baku;
+
+pub fn run(s: baku.Scene) needs { baku.Baku, std.sys.Fs } fails { baku.BaError } {
+    let task = baku.arg_str("task", "bake")
+    let piece = baku.arg_str("piece", "floor-lit")
+    if task == "bake" {
+        if piece == "floor-lit" {
+            build_floor_lit(s)?
+        } else if piece == "floor-corridor" {
+            build_floor_corridor(s)?
+        } else if piece == "wall" {
+            build_wall(s)?
+        } else if piece == "doorway" {
+            build_doorway(s)?
+        } else if piece == "stairs" {
+            build_stairs(s)?
+        } else if piece == "obelisk" {
+            build_obelisk(s)?
+        } else {
+            let _ = s.object("UNKNOWN_PIECE_${piece}")?
+        }
+    } else if task == "export" {
+        if piece == "floor-lit" {
+            pack_and_export_glb(s, "floor-lit", true, 1.85)?
+        } else {
+            pack_and_export_glb(s, piece, false, 0.0)?
+        }
+    } else if task == "qa" {
+        check_dungeon_glb(s, piece, "web/models/dungeon-${piece}.glb")?
+    } else if task == "hero" {
+        render_cycles_hero(s)?
+    } else if task == "game" {
+        render_game_glb(s)?
+    } else {
+        let _ = s.object("UNKNOWN_TASK_${task}")?
+    }
+}
