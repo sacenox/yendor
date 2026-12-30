@@ -229,9 +229,9 @@ pub struct State {
 
 pub fn wall_height_for_preset(preset: u8) -> f32 {
     match preset {
-        0 => 0.65,
-        2 => 1.00,
-        _ => 0.80,
+        0 => 1.15,
+        2 => 1.60,
+        _ => 1.35,
     }
 }
 
@@ -797,11 +797,11 @@ pub fn State.cycle_wall_height(mut s: State, dir: i32) {
     s.dungeon_dirty = 1
     s.btn_press[BTN_WALL.to_u64()] = 0.18
     if s.wall_preset == 0 {
-        s.push_log("Wall height set to 0.65 tiles (low).")
+        s.push_log("Wall height set to 1.15 tiles (low).")
     } else if s.wall_preset == 2 {
-        s.push_log("Wall height set to 1.00 tiles (tall).")
+        s.push_log("Wall height set to 1.60 tiles (tall).")
     } else {
-        s.push_log("Wall height set to 0.80 tiles (default).")
+        s.push_log("Wall height set to 1.35 tiles (default).")
     }
     s.emit_audio(AUDIO_CLICK, 0.6, 1.0, 0.0)
 }
@@ -1015,7 +1015,7 @@ pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32
     s.mouse_x = x
     s.mouse_y = y
     if kind == PTR_WHEEL {
-        let step_z: f32 = if wheel > 0.0 { 0.25 } else if wheel < 0.0 { -0.25 } else { 0.0 }
+        let step_z: f32 = if wheel > 0.0 { 0.20 } else if wheel < 0.0 { -0.20 } else { 0.0 }
         if step_z != 0.0 {
             s.zoom_target = clampf(s.zoom_target + step_z, 0.0, 1.0)
             if s.zoom_target >= 0.99 {
@@ -1098,7 +1098,7 @@ pub fn State.init(mut s: State) {
     s.rodney_z = 11.0
     s.rodney_yaw = 0.35
     s.rodney_target_yaw = 0.35
-    s.cam_x = 26.0
+    s.cam_x = 15.5
     s.cam_z = 10.5
     s.zoom_t = 0.0
     s.zoom_target = 0.0
@@ -1134,8 +1134,8 @@ priv fn State.update_camera(mut s: State, dt: f32) -> (Vec3, Vec3) {
     let z_rate = 1.0 - expf(-9.0 * dt)
     s.zoom_t = lerpf(s.zoom_t, s.zoom_target, z_rate)
 
-    let tac_x = clampf(s.rodney_x + 12.0, 20.0, 58.0)
-    let tac_z = clampf(s.rodney_z, 7.5, 13.5)
+    let tac_x = clampf(s.rodney_x + 3.5, 13.0, 66.0)
+    let tac_z = clampf(s.rodney_z - 0.5, 6.5, 15.0)
     let ov_x: f32 = 39.5
     let ov_z: f32 = 10.5
     let goal_x = lerpf(tac_x, ov_x, s.zoom_t)
@@ -1146,13 +1146,13 @@ priv fn State.update_camera(mut s: State, dt: f32) -> (Vec3, Vec3) {
 
     let aspect = maxf(s.width.to_f32(), 1.0) / maxf(s.height.to_f32(), 1.0)
     let fovy = 36.0 * DEG_TO_RAD
-    let pitch = 54.0 * DEG_TO_RAD
+    let pitch = 57.0 * DEG_TO_RAD
     let half_tan = tanf(fovy * 0.5)
     let ov_dist = maxf(52.0, 42.5 / maxf(aspect * half_tan, 0.35))
-    let tac_dist = maxf(30.0, 23.0 / maxf(aspect * half_tan, 0.35))
+    let tac_dist = maxf(18.5, 13.2 / maxf(aspect * half_tan, 0.35))
     let dist = lerpf(tac_dist, ov_dist, s.zoom_t)
 
-    let shift_south = dist * 0.145
+    let shift_south = dist * 0.135
     let target = vec3(s.cam_x, 0.0, s.cam_z + shift_south)
     let eye = vec3(target.x, dist * sinf(pitch), target.z + dist * cosf(pitch))
     let proj = mat4_perspective(fovy, aspect, 1.0, 240.0)
@@ -1233,86 +1233,86 @@ priv fn State.update_sim(mut s: State, dt: f32) {
 
 priv fn upload_static_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
     let mb = MeshBuilder.begin(w)
-    mb.add_box(mut w, mut data, mut idx, -0.11, 0.07, 0.0, 0.08, 0.07, 0.11, 0.28, 0.18, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.11, 0.07, 0.0, 0.08, 0.07, 0.11, 0.28, 0.18, 0.11, MAT_LIT)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.14, 0.0, 0.24, 0.21, 0.40, 10, 0.46, 0.50, 0.56, MAT_GLOSSY)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.26, 0.0, 0.25, 0.25, 0.07, 10, 0.34, 0.21, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.0, 0.37, -0.22, 0.19, 0.19, 0.11, 0.46, 0.28, 0.14, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.70, 0.0, 0.20, 0.20, 0.20, 6, 10, 0.90, 0.70, 0.54, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.76, -0.02, 0.21, 0.15, 0.21, 4, 10, 0.36, 0.21, 0.11, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, -0.07, 0.71, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
-    mb.add_box(mut w, mut data, mut idx, 0.07, 0.71, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
-    mb.add_cylinder(mut w, mut data, mut idx, 0.29, 0.28, 0.14, 0.035, 0.035, 0.36, 6, 0.42, 0.26, 0.14, MAT_LIT)
-    mb.add_dome(mut w, mut data, mut idx, 0.29, 0.67, 0.14, 0.11, 0.11, 0.11, 5, 8, 0.74, 0.78, 0.84, MAT_GLOSSY)
-    mb.add_box(mut w, mut data, mut idx, -0.28, 0.36, 0.16, 0.07, 0.09, 0.07, 1.0, 0.78, 0.32, MAT_EMISSIVE)
+    mb.add_box(mut w, mut data, mut idx, -0.11, 0.07, 0.0, 0.085, 0.07, 0.115, 0.28, 0.18, 0.11, MAT_LIT)
+    mb.add_box(mut w, mut data, mut idx, 0.11, 0.07, 0.0, 0.085, 0.07, 0.115, 0.28, 0.18, 0.11, MAT_LIT)
+    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.14, 0.0, 0.25, 0.22, 0.38, 10, 0.46, 0.50, 0.56, MAT_GLOSSY)
+    mb.add_cylinder(mut w, mut data, mut idx, 0.0, 0.25, 0.0, 0.26, 0.26, 0.07, 10, 0.34, 0.21, 0.11, MAT_LIT)
+    mb.add_box(mut w, mut data, mut idx, 0.0, 0.35, -0.22, 0.20, 0.18, 0.12, 0.46, 0.28, 0.14, MAT_LIT)
+    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.67, 0.0, 0.20, 0.19, 0.20, 6, 10, 0.90, 0.70, 0.54, MAT_LIT)
+    mb.add_dome(mut w, mut data, mut idx, 0.0, 0.73, -0.02, 0.21, 0.15, 0.21, 4, 10, 0.36, 0.21, 0.11, MAT_LIT)
+    mb.add_box(mut w, mut data, mut idx, -0.07, 0.68, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
+    mb.add_box(mut w, mut data, mut idx, 0.07, 0.68, 0.18, 0.03, 0.035, 0.02, 0.10, 0.08, 0.07, MAT_LIT)
+    mb.add_cylinder(mut w, mut data, mut idx, 0.30, 0.26, 0.14, 0.038, 0.038, 0.35, 6, 0.42, 0.26, 0.14, MAT_LIT)
+    mb.add_dome(mut w, mut data, mut idx, 0.30, 0.64, 0.14, 0.115, 0.115, 0.115, 5, 8, 0.74, 0.78, 0.84, MAT_GLOSSY)
+    mb.add_box(mut w, mut data, mut idx, -0.29, 0.35, 0.16, 0.075, 0.09, 0.075, 1.0, 0.78, 0.32, MAT_EMISSIVE)
     mb.finish(mut w, mut cmd, MESH_RODNEY)
 
     let bat = MeshBuilder.begin(w)
-    bat.add_dome(mut w, mut data, mut idx, 0.0, 0.56, 0.0, 0.16, 0.13, 0.14, 5, 8, 0.54, 0.26, 0.64, MAT_LIT)
-    bat.add_cone(mut w, mut data, mut idx, -0.08, 0.65, 0.02, 0.05, 0.13, 5, 0.46, 0.20, 0.56, MAT_LIT)
-    bat.add_cone(mut w, mut data, mut idx, 0.08, 0.65, 0.02, 0.05, 0.13, 5, 0.46, 0.20, 0.56, MAT_LIT)
-    bat.add_box(mut w, mut data, mut idx, -0.05, 0.58, 0.13, 0.025, 0.025, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
-    bat.add_box(mut w, mut data, mut idx, 0.05, 0.58, 0.13, 0.025, 0.025, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
-    bat.add_box(mut w, mut data, mut idx, -0.32, 0.60, -0.02, 0.22, 0.035, 0.12, 0.36, 0.17, 0.46, MAT_LIT)
-    bat.add_box(mut w, mut data, mut idx, 0.32, 0.60, -0.02, 0.22, 0.035, 0.12, 0.36, 0.17, 0.46, MAT_LIT)
+    bat.add_dome(mut w, mut data, mut idx, 0.0, 0.65, 0.0, 0.17, 0.14, 0.15, 5, 8, 0.54, 0.26, 0.64, MAT_LIT)
+    bat.add_cone(mut w, mut data, mut idx, -0.09, 0.75, 0.02, 0.055, 0.14, 5, 0.46, 0.20, 0.56, MAT_LIT)
+    bat.add_cone(mut w, mut data, mut idx, 0.09, 0.75, 0.02, 0.055, 0.14, 5, 0.46, 0.20, 0.56, MAT_LIT)
+    bat.add_box(mut w, mut data, mut idx, -0.055, 0.67, 0.14, 0.028, 0.028, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
+    bat.add_box(mut w, mut data, mut idx, 0.055, 0.67, 0.14, 0.028, 0.028, 0.02, 1.0, 0.82, 0.22, MAT_EMISSIVE)
+    bat.add_box(mut w, mut data, mut idx, -0.35, 0.69, -0.02, 0.25, 0.04, 0.14, 0.36, 0.17, 0.46, MAT_LIT)
+    bat.add_box(mut w, mut data, mut idx, 0.35, 0.69, -0.02, 0.25, 0.04, 0.14, 0.36, 0.17, 0.46, MAT_LIT)
     bat.finish(mut w, mut cmd, MESH_BAT)
 
     let hob = MeshBuilder.begin(w)
-    hob.add_box(mut w, mut data, mut idx, -0.14, 0.10, 0.0, 0.10, 0.10, 0.11, 0.28, 0.46, 0.20, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, 0.14, 0.10, 0.0, 0.10, 0.10, 0.11, 0.28, 0.46, 0.20, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.18, 0.0, 0.30, 0.26, 0.46, 10, 0.35, 0.64, 0.25, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.22, 0.0, 0.31, 0.31, 0.11, 10, 0.40, 0.24, 0.12, MAT_LIT)
-    hob.add_dome(mut w, mut data, mut idx, 0.0, 0.78, 0.04, 0.22, 0.20, 0.20, 6, 10, 0.38, 0.68, 0.28, MAT_LIT)
-    hob.add_cone(mut w, mut data, mut idx, -0.22, 0.77, 0.02, 0.06, 0.14, 5, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_cone(mut w, mut data, mut idx, 0.22, 0.77, 0.02, 0.06, 0.14, 5, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, -0.08, 0.80, 0.22, 0.035, 0.03, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
-    hob.add_box(mut w, mut data, mut idx, 0.08, 0.80, 0.22, 0.035, 0.03, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
-    hob.add_box(mut w, mut data, mut idx, -0.34, 0.46, 0.06, 0.09, 0.20, 0.09, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_box(mut w, mut data, mut idx, 0.34, 0.46, 0.06, 0.09, 0.20, 0.09, 0.34, 0.60, 0.24, MAT_LIT)
-    hob.add_cylinder(mut w, mut data, mut idx, 0.36, 0.38, 0.22, 0.05, 0.08, 0.38, 6, 0.44, 0.28, 0.14, MAT_LIT)
+    hob.add_box(mut w, mut data, mut idx, -0.15, 0.10, 0.0, 0.11, 0.10, 0.12, 0.28, 0.46, 0.20, MAT_LIT)
+    hob.add_box(mut w, mut data, mut idx, 0.15, 0.10, 0.0, 0.11, 0.10, 0.12, 0.28, 0.46, 0.20, MAT_LIT)
+    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.19, 0.0, 0.32, 0.28, 0.48, 10, 0.35, 0.64, 0.25, MAT_LIT)
+    hob.add_cylinder(mut w, mut data, mut idx, 0.0, 0.23, 0.0, 0.33, 0.33, 0.12, 10, 0.40, 0.24, 0.12, MAT_LIT)
+    hob.add_dome(mut w, mut data, mut idx, 0.0, 0.84, 0.04, 0.23, 0.21, 0.21, 6, 10, 0.38, 0.68, 0.28, MAT_LIT)
+    hob.add_cone(mut w, mut data, mut idx, -0.23, 0.83, 0.02, 0.065, 0.15, 5, 0.34, 0.60, 0.24, MAT_LIT)
+    hob.add_cone(mut w, mut data, mut idx, 0.23, 0.83, 0.02, 0.065, 0.15, 5, 0.34, 0.60, 0.24, MAT_LIT)
+    hob.add_box(mut w, mut data, mut idx, -0.08, 0.86, 0.23, 0.038, 0.032, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
+    hob.add_box(mut w, mut data, mut idx, 0.08, 0.86, 0.23, 0.038, 0.032, 0.02, 1.0, 0.86, 0.20, MAT_EMISSIVE)
+    hob.add_box(mut w, mut data, mut idx, -0.36, 0.49, 0.06, 0.10, 0.21, 0.10, 0.34, 0.60, 0.24, MAT_LIT)
+    hob.add_box(mut w, mut data, mut idx, 0.36, 0.49, 0.06, 0.10, 0.21, 0.10, 0.34, 0.60, 0.24, MAT_LIT)
+    hob.add_cylinder(mut w, mut data, mut idx, 0.38, 0.40, 0.22, 0.055, 0.09, 0.42, 6, 0.44, 0.28, 0.14, MAT_LIT)
     hob.finish(mut w, mut cmd, MESH_HOBGOBLIN)
 
     let drg = MeshBuilder.begin(w)
-    drg.add_dome(mut w, mut data, mut idx, 0.0, 0.42, 0.0, 0.38, 0.30, 0.50, 6, 10, 0.80, 0.18, 0.16, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.22, 0.04, 0.24, 0.08, 0.36, 0.88, 0.70, 0.32, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, -0.26, 0.16, 0.26, 0.11, 0.16, 0.12, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.26, 0.16, 0.26, 0.11, 0.16, 0.12, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, -0.26, 0.16, -0.28, 0.11, 0.16, 0.12, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.26, 0.16, -0.28, 0.11, 0.16, 0.12, 0.68, 0.15, 0.14, MAT_LIT)
-    drg.add_cylinder(mut w, mut data, mut idx, 0.0, 0.55, 0.34, 0.17, 0.13, 0.36, 8, 0.82, 0.19, 0.16, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.94, 0.44, 0.18, 0.14, 0.26, 0.84, 0.20, 0.17, MAT_LIT)
-    drg.add_cone(mut w, mut data, mut idx, -0.13, 1.06, 0.34, 0.05, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
-    drg.add_cone(mut w, mut data, mut idx, 0.13, 1.06, 0.34, 0.05, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
-    drg.add_box(mut w, mut data, mut idx, -0.10, 0.98, 0.68, 0.04, 0.035, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
-    drg.add_box(mut w, mut data, mut idx, 0.10, 0.98, 0.68, 0.04, 0.035, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
-    drg.add_box(mut w, mut data, mut idx, -0.56, 0.76, -0.05, 0.38, 0.05, 0.28, 0.72, 0.16, 0.15, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.56, 0.76, -0.05, 0.38, 0.05, 0.28, 0.72, 0.16, 0.15, MAT_LIT)
-    drg.add_box(mut w, mut data, mut idx, 0.0, 0.32, -0.62, 0.11, 0.09, 0.26, 0.74, 0.17, 0.15, MAT_LIT)
+    drg.add_dome(mut w, mut data, mut idx, 0.0, 0.44, 0.0, 0.40, 0.31, 0.52, 6, 10, 0.80, 0.18, 0.16, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.0, 0.23, 0.04, 0.25, 0.08, 0.38, 0.88, 0.70, 0.32, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, -0.27, 0.17, 0.27, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.27, 0.17, 0.27, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, -0.27, 0.17, -0.29, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.27, 0.17, -0.29, 0.12, 0.17, 0.13, 0.68, 0.15, 0.14, MAT_LIT)
+    drg.add_cylinder(mut w, mut data, mut idx, 0.0, 0.56, 0.34, 0.18, 0.14, 0.36, 8, 0.82, 0.19, 0.16, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.0, 0.95, 0.45, 0.19, 0.14, 0.27, 0.84, 0.20, 0.17, MAT_LIT)
+    drg.add_cone(mut w, mut data, mut idx, -0.14, 1.06, 0.35, 0.055, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
+    drg.add_cone(mut w, mut data, mut idx, 0.14, 1.06, 0.35, 0.055, 0.22, 5, 0.90, 0.78, 0.42, MAT_GLOSSY)
+    drg.add_box(mut w, mut data, mut idx, -0.10, 0.99, 0.70, 0.045, 0.038, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
+    drg.add_box(mut w, mut data, mut idx, 0.10, 0.99, 0.70, 0.045, 0.038, 0.02, 1.0, 0.84, 0.22, MAT_EMISSIVE)
+    drg.add_box(mut w, mut data, mut idx, -0.58, 0.78, -0.05, 0.40, 0.055, 0.30, 0.72, 0.16, 0.15, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.58, 0.78, -0.05, 0.40, 0.055, 0.30, 0.72, 0.16, 0.15, MAT_LIT)
+    drg.add_box(mut w, mut data, mut idx, 0.0, 0.34, -0.64, 0.12, 0.10, 0.28, 0.74, 0.17, 0.15, MAT_LIT)
     drg.finish(mut w, mut cmd, MESH_DRAGON)
 
     let gld = MeshBuilder.begin(w)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.0, 0.0, 0.0, 0.18, 0.16, 0.12, 10, 0.96, 0.78, 0.20, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, -0.15, 0.0, 0.11, 0.12, 0.11, 0.07, 8, 0.92, 0.72, 0.18, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.14, 0.0, 0.10, 0.11, 0.10, 0.09, 8, 0.98, 0.82, 0.26, MAT_GLOSSY)
-    gld.add_cylinder(mut w, mut data, mut idx, 0.05, 0.0, -0.13, 0.11, 0.10, 0.06, 8, 0.90, 0.70, 0.16, MAT_GLOSSY)
+    gld.add_cylinder(mut w, mut data, mut idx, 0.0, 0.0, 0.0, 0.22, 0.19, 0.15, 10, 0.96, 0.78, 0.20, MAT_GLOSSY)
+    gld.add_cylinder(mut w, mut data, mut idx, -0.18, 0.0, 0.13, 0.15, 0.135, 0.09, 8, 0.92, 0.72, 0.18, MAT_GLOSSY)
+    gld.add_cylinder(mut w, mut data, mut idx, 0.17, 0.0, 0.12, 0.14, 0.125, 0.11, 8, 0.98, 0.82, 0.26, MAT_GLOSSY)
+    gld.add_cylinder(mut w, mut data, mut idx, 0.06, 0.0, -0.16, 0.14, 0.125, 0.08, 8, 0.90, 0.70, 0.16, MAT_GLOSSY)
     gld.finish(mut w, mut cmd, MESH_GOLD)
 
     let pot = MeshBuilder.begin(w)
-    pot.add_dome(mut w, mut data, mut idx, 0.0, 0.16, 0.0, 0.16, 0.16, 0.16, 6, 10, 0.90, 0.15, 0.22, MAT_GLOSSY)
-    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.28, 0.0, 0.065, 0.075, 0.11, 8, 0.78, 0.84, 0.90, MAT_GLOSSY)
-    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.39, 0.0, 0.055, 0.05, 0.06, 8, 0.62, 0.42, 0.22, MAT_LIT)
+    pot.add_dome(mut w, mut data, mut idx, 0.0, 0.20, 0.0, 0.20, 0.20, 0.20, 6, 10, 0.90, 0.15, 0.22, MAT_GLOSSY)
+    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.34, 0.0, 0.08, 0.095, 0.13, 8, 0.78, 0.84, 0.90, MAT_GLOSSY)
+    pot.add_cylinder(mut w, mut data, mut idx, 0.0, 0.47, 0.0, 0.068, 0.06, 0.075, 8, 0.62, 0.42, 0.22, MAT_LIT)
     pot.finish(mut w, mut cmd, MESH_POTION)
 
     let scr = MeshBuilder.begin(w)
-    scr.add_box(mut w, mut data, mut idx, 0.0, 0.09, 0.0, 0.24, 0.08, 0.11, 0.92, 0.84, 0.64, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, 0.0, 0.09, 0.0, 0.05, 0.09, 0.12, 0.80, 0.18, 0.18, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, -0.25, 0.09, 0.0, 0.03, 0.07, 0.09, 0.76, 0.66, 0.46, MAT_LIT)
-    scr.add_box(mut w, mut data, mut idx, 0.25, 0.09, 0.0, 0.03, 0.07, 0.09, 0.76, 0.66, 0.46, MAT_LIT)
+    scr.add_box(mut w, mut data, mut idx, 0.0, 0.11, 0.0, 0.29, 0.10, 0.135, 0.92, 0.84, 0.64, MAT_LIT)
+    scr.add_box(mut w, mut data, mut idx, 0.0, 0.11, 0.0, 0.065, 0.11, 0.145, 0.80, 0.18, 0.18, MAT_LIT)
+    scr.add_box(mut w, mut data, mut idx, -0.30, 0.11, 0.0, 0.04, 0.085, 0.11, 0.76, 0.66, 0.46, MAT_LIT)
+    scr.add_box(mut w, mut data, mut idx, 0.30, 0.11, 0.0, 0.04, 0.085, 0.11, 0.76, 0.66, 0.46, MAT_LIT)
     scr.finish(mut w, mut cmd, MESH_SCROLL)
 
     let trp = MeshBuilder.begin(w)
-    trp.add_box(mut w, mut data, mut idx, 0.0, 0.02, 0.0, 0.36, 0.02, 0.36, 0.25, 0.27, 0.32, MAT_GLOSSY)
-    trp.add_box(mut w, mut data, mut idx, 0.0, 0.045, 0.0, 0.25, 0.015, 0.25, 0.64, 0.44, 0.18, MAT_LIT)
+    trp.add_box(mut w, mut data, mut idx, 0.0, 0.025, 0.0, 0.42, 0.025, 0.42, 0.25, 0.27, 0.32, MAT_GLOSSY)
+    trp.add_box(mut w, mut data, mut idx, 0.0, 0.055, 0.0, 0.30, 0.02, 0.30, 0.66, 0.46, 0.18, MAT_LIT)
     trp.finish(mut w, mut cmd, MESH_TRAP)
 
     let ret = MeshBuilder.begin(w)
@@ -1390,26 +1390,38 @@ priv fn State.upload_dungeon_mesh(s: State, mut w: CmdWriter, mut cmd: [u32], mu
                 if !s.tile_is_rendered_wall(x, y + 1) { mask = mask | 2 }
                 if !s.tile_is_rendered_wall(x - 1, y) { mask = mask | 4 }
                 if !s.tile_is_rendered_wall(x + 1, y) { mask = mask | 8 }
-                mb.add_beveled_block(mut w, mut data, mut idx, fx, -0.06, fz, 0.50, wall_h + 0.06, 0.13, 0.055, r, g, b, mask, mat)
+                mb.add_beveled_block(mut w, mut data, mut idx, fx, -0.06, fz, 0.50, wall_h + 0.06, 0.16, 0.055, r, g, b, mask, mat)
             } else if t == TILE_DOOR {
                 let fr = if is_vis { 0.55 } else { 0.31 }
                 let fg = if is_vis { 0.45 } else { 0.40 }
                 let fb = if is_vis { 0.33 } else { 0.51 }
                 mb.add_beveled_tile(mut w, mut data, mut idx, fx, -0.02, fz, 0.50, 0.04, 0.06, fr, fg, fb, 0.60, mat)
-                let wr = if is_vis { 0.48 } else { 0.30 }
-                let wg = if is_vis { 0.29 } else { 0.30 }
-                let wb = if is_vis { 0.14 } else { 0.34 }
+                let wr = if is_vis { 0.50 } else { 0.30 }
+                let wg = if is_vis { 0.30 } else { 0.31 }
+                let wb = if is_vis { 0.14 } else { 0.35 }
+                let ir = if is_vis { 0.26 } else { 0.20 }
+                let ig = if is_vis { 0.26 } else { 0.24 }
+                let ib = if is_vis { 0.28 } else { 0.30 }
+                let open_h = minf(1.08, wall_h - 0.16)
+                let hdr_h = maxf(0.16, wall_h - open_h)
+                let hdr_cy = open_h + hdr_h * 0.5
+                let panel_h = open_h - 0.12
+                let arch_cy = panel_h + 0.06
                 let ns_wall = s.tile_is_rendered_wall(x - 1, y) || s.tile_is_rendered_wall(x + 1, y)
                 if ns_wall {
-                    mb.add_box(mut w, mut data, mut idx, fx - 0.42, wall_h * 0.5, fz, 0.08, wall_h * 0.5, 0.16, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx + 0.42, wall_h * 0.5, fz, 0.08, wall_h * 0.5, 0.16, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h - 0.07, fz, 0.48, 0.09, 0.18, fr * 1.05, fg * 1.05, fb * 1.05, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.36, fz, 0.34, wall_h * 0.36, 0.06, wr, wg, wb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx - 0.41, wall_h * 0.5, fz, 0.09, wall_h * 0.5, 0.22, fr, fg, fb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx + 0.41, wall_h * 0.5, fz, 0.09, wall_h * 0.5, 0.22, fr, fg, fb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, hdr_cy, fz, 0.50, hdr_h * 0.5, 0.24, fr * 1.05, fg * 1.05, fb * 1.05, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, panel_h * 0.5, fz, 0.33, panel_h * 0.5, 0.07, wr, wg, wb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, arch_cy, fz, 0.23, 0.06, 0.07, wr * 0.96, wg * 0.96, wb * 0.96, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, open_h * 0.46, fz, 0.33, 0.035, 0.085, ir, ig, ib, mat)
                 } else {
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz - 0.42, 0.16, wall_h * 0.5, 0.08, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz + 0.42, 0.16, wall_h * 0.5, 0.08, fr, fg, fb, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h - 0.07, fz, 0.18, 0.09, 0.48, fr * 1.05, fg * 1.05, fb * 1.05, mat)
-                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.36, fz, 0.06, wall_h * 0.36, 0.34, wr, wg, wb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz - 0.41, 0.22, wall_h * 0.5, 0.09, fr, fg, fb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, wall_h * 0.5, fz + 0.41, 0.22, wall_h * 0.5, 0.09, fr, fg, fb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, hdr_cy, fz, 0.24, hdr_h * 0.5, 0.50, fr * 1.05, fg * 1.05, fb * 1.05, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, panel_h * 0.5, fz, 0.07, panel_h * 0.5, 0.33, wr, wg, wb, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, arch_cy, fz, 0.07, 0.06, 0.23, wr * 0.96, wg * 0.96, wb * 0.96, mat)
+                    mb.add_box(mut w, mut data, mut idx, fx, open_h * 0.46, fz, 0.085, 0.035, 0.33, ir, ig, ib, mat)
                 }
             } else if t == TILE_STAIRS {
                 let sr = if is_vis { 0.48 } else { 0.28 }
@@ -1437,11 +1449,11 @@ priv fn State.upload_dungeon_mesh(s: State, mut w: CmdWriter, mut cmd: [u32], mu
         if vis_room == VIS_UNEXPLORED { continue }
         let is_vis = vis_room == VIS_VISIBLE
         let mat = if is_vis { MAT_LIT } else { MAT_EXPLORED }
-        let ty = minf(wall_h * 0.72, 0.58)
-        mb.add_box(mut w, mut data, mut idx, tc.x, ty, tc.z - 0.08, 0.05, 0.05, 0.10, 0.24, 0.22, 0.24, mat)
-        mb.add_cylinder(mut w, mut data, mut idx, tc.x, ty - 0.04, tc.z, 0.035, 0.05, 0.20, 6, 0.42, 0.26, 0.13, mat)
+        let ty = clampf(wall_h * 0.68, 0.82, 1.08)
+        mb.add_box(mut w, mut data, mut idx, tc.x, ty, tc.z - 0.08, 0.055, 0.055, 0.11, 0.24, 0.22, 0.24, mat)
+        mb.add_cylinder(mut w, mut data, mut idx, tc.x, ty - 0.05, tc.z, 0.04, 0.055, 0.22, 6, 0.42, 0.26, 0.13, mat)
         if is_vis {
-            mb.add_cone(mut w, mut data, mut idx, tc.x, ty + 0.15, tc.z, 0.075, 0.18, 6, 1.0, 0.72, 0.22, MAT_EMISSIVE)
+            mb.add_cone(mut w, mut data, mut idx, tc.x, ty + 0.16, tc.z, 0.085, 0.21, 6, 1.0, 0.72, 0.22, MAT_EMISSIVE)
         }
     }
 
@@ -1542,9 +1554,9 @@ priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f3
     let metric_buf = [0u8; 64]
     let ma: u64 = 0
     ma = push_str_buf(mut metric_buf, ma, "W:")
-    if s.wall_preset == 0 { ma = push_str_buf(mut metric_buf, ma, "0.65") }
-    else if s.wall_preset == 2 { ma = push_str_buf(mut metric_buf, ma, "1.00") }
-    else { ma = push_str_buf(mut metric_buf, ma, "0.80") }
+    if s.wall_preset == 0 { ma = push_str_buf(mut metric_buf, ma, "1.15") }
+    else if s.wall_preset == 2 { ma = push_str_buf(mut metric_buf, ma, "1.60") }
+    else { ma = push_str_buf(mut metric_buf, ma, "1.35") }
     ma = push_str_buf(mut metric_buf, ma, " S:")
     if s.speed_preset == 0 { ma = push_str_buf(mut metric_buf, ma, "70ms") }
     else if s.speed_preset == 2 { ma = push_str_buf(mut metric_buf, ma, "140ms") }
@@ -1572,7 +1584,7 @@ priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f3
         else if hv == VIS_VISIBLE { ma = push_str_buf(mut metric_buf, ma, "LIT FLOOR") }
         else { ma = push_str_buf(mut metric_buf, ma, "MEMORY") }
     } else {
-        ma = push_str_buf(mut metric_buf, ma, "P:54d POS(")
+        ma = push_str_buf(mut metric_buf, ma, "P:57d POS(")
         ma = push_u32_buf(mut metric_buf, ma, s.px.to_u32())
         ma = push_str_buf(mut metric_buf, ma, ",")
         ma = push_u32_buf(mut metric_buf, ma, s.py.to_u32())
@@ -1682,7 +1694,7 @@ priv fn State.emit_hud(s: State, mut w: CmdWriter, mut cmd: [u32], mut data: [f3
         let lbl = if ti == 3 {
             if s.zoom_target > 0.5 { "OVERVIEW" } else { "ZOOM" }
         } else {
-            if s.wall_preset == 0 { "WALL .65" } else if s.wall_preset == 2 { "WALL 1.0" } else { "WALL .80" }
+            if s.wall_preset == 0 { "WALL 1.15" } else if s.wall_preset == 2 { "WALL 1.60" } else { "WALL 1.35" }
         }
         let tw = text_width(lbl.len(), ts_sm)
         q += emit_text(mut w, mut data, lbl, tr.x + maxf(3.0, (tr.w - tw) * 0.5), tr.y + press + (tr.h - 8.0 * ts_sm) * 0.5, ts_sm, 0.16, 0.10, 0.05, 1.0)
@@ -1737,13 +1749,14 @@ pub fn State.step(
     if w.push_light(mut data, s.rodney_x, 1.15 + s.rodney_y, s.rodney_z, lantern_rad, 1.0, 0.76, 0.38, 1.85 + flicker) {
         light_count += 1
     }
+    let torch_ly = clampf(wall_height_for_preset(s.wall_preset) * 0.88, 1.05, 1.45)
     for i in 0u32..s.torch_count {
         if light_count >= 16 { break }
         let tc = s.torches[i.to_u64()]
         let r = s.rooms[tc.room.to_u64()]
         if s.vis[tile_idx(r.x + 1, r.y + 1)] != VIS_VISIBLE { continue }
         let fl = sinf(s.elapsed * 6.8 + i.to_f32() * 1.9) * 0.11
-        if w.push_light(mut data, tc.x, 1.05, tc.z + 0.15, 7.5, 1.0, 0.66, 0.28, 1.55 + fl) {
+        if w.push_light(mut data, tc.x, torch_ly, tc.z + 0.15, 7.5, 1.0, 0.66, 0.28, 1.55 + fl) {
             light_count += 1
         }
     }

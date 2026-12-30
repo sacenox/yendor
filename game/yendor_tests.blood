@@ -28,7 +28,7 @@ priv fn new_test_state() -> State {
         rodney_z: 11.0,
         rodney_yaw: 0.35,
         rodney_target_yaw: 0.35,
-        cam_x: 26.0,
+        cam_x: 15.5,
         cam_z: 10.5,
         zoom_t: 0.0,
         zoom_target: 0.0,
@@ -191,6 +191,9 @@ test "step queue bump wall preset and step speed controls" {
 
     s.handle_key(50, 0, 1, 0)
     assert s.wall_preset == 2
+    assert absf(wall_height_for_preset(0) - 1.15) < 0.001
+    assert absf(wall_height_for_preset(1) - 1.35) < 0.001
+    assert absf(wall_height_for_preset(2) - 1.60) < 0.001
     assert s.dungeon_dirty == 1
     let len_remesh = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
     assert count_opcode(cmd, len_remesh, CMD_UPLOAD_MESH) == 1
