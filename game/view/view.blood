@@ -1,44 +1,556 @@
 namespace yendor
 
-pub fn emit_stub_frame(
+pub const MESH_SHAFT: u32 = 1
+pub const MESH_CURSOR: u32 = 2
+
+priv fn build_shaft_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = MeshBuilder.begin(w)
+    let segs: u32 = 16
+    let r_bot: f32 = 1.95
+    let r_top: f32 = 0.85
+    let h: f32 = 1.0
+    for i in 0u32..segs {
+        let a0 = TAU * i.to_f32() / segs.to_f32()
+        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
+        let c0 = cosf(a0)
+        let s0 = sinf(a0)
+        let c1 = cosf(a1)
+        let s1 = sinf(a1)
+        let n0 = vec3(c0, 0.0, s0)
+        let n1 = vec3(c1, 0.0, s1)
+        let v0 = mb.vert(mut w, mut data, vec3(c0 * r_bot, 0.0, s0 * r_bot), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v1 = mb.vert(mut w, mut data, vec3(c1 * r_bot, 0.0, s1 * r_bot), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v2 = mb.vert(mut w, mut data, vec3(c1 * r_top, h, s1 * r_top), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v3 = mb.vert(mut w, mut data, vec3(c0 * r_top, h, s0 * r_top), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
+        mb.tri(mut w, mut idx, v0, v1, v2)
+        mb.tri(mut w, mut idx, v0, v2, v3)
+    }
+    mb.finish(mut w, mut cmd, MESH_SHAFT)
+}
+
+priv fn build_cursor_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = MeshBuilder.begin(w)
+    let o: f32 = 0.48
+    let i_in: f32 = 0.41
+    let y: f32 = 0.018
+    let up = vec3(0.0, 1.0, 0.0)
+    mb.quad(mut w, mut data, mut idx, vec3(-o, y, -o), vec3(-o, y, -i_in), vec3(o, y, -i_in), vec3(o, y, -o), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, vec3(-o, y, i_in), vec3(-o, y, o), vec3(o, y, o), vec3(o, y, i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, vec3(-o, y, -i_in), vec3(-o, y, i_in), vec3(-i_in, y, i_in), vec3(-i_in, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, vec3(i_in, y, -i_in), vec3(i_in, y, i_in), vec3(o, y, i_in), vec3(o, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.finish(mut w, mut cmd, MESH_CURSOR)
+}
+
+priv fn tile_mat_mood(sim: SimState, x: i32, y: i32) -> (f32, f32, f32, f32) {
+    let idx = sim_idx(x, y)
+    let vis = sim.vis[idx]
+    let rm_i = sim.room_of[idx].to_i32()
+    if rm_i >= 0 {
+        let rm = sim.rooms[rm_i.to_u64()]
+        if rm.dark != 0 {
+            return (MAT_DARK, 0.92, 0.95, 1.0)
+        }
+        let dim: f32 = if vis == VIS_VISIBLE { 1.0 } else { 0.78 }
+        if rm.mood == ROOM_CRIMSON {
+            return (MAT_LIT_CRIMSON, dim, dim, dim)
+        }
+        return (MAT_LIT_BONE, dim, dim, dim)
+    }
+    if vis == VIS_VISIBLE {
+        return (MAT_DARK, 1.0, 1.0, 1.0)
+    }
+    (MAT_EXPLORED, 0.92, 0.96, 1.04)
+}
+
+priv fn doorway_yaw(sim: SimState, x: i32, y: i32) -> f32 {
+    let left_wall = sim_in_bounds(x - 1, y) && sim.tiles[sim_idx(x - 1, y)] == TILE_WALL
+    let right_wall = sim_in_bounds(x + 1, y) && sim.tiles[sim_idx(x + 1, y)] == TILE_WALL
+    if left_wall && right_wall { 0.0 } else { PI * 0.5 }
+}
+
+priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: SimState, shadow_only: bool) {
+    let floor_lit_off = w.data_len.to_u32()
+    let floor_lit_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            let t = sim.tiles[idx]
+            if sim.vis[idx] == VIS_UNEXPLORED { continue }
+            if t == TILE_FLOOR || t == TILE_OBELISK {
+                let rm = sim.room_of[idx].to_i32()
+                if rm >= 0 && sim.rooms[rm.to_u64()].dark == 0 {
+                    let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+                    let em: f32 = if shadow_only { 0.0 } else if sim.vis[idx] == VIS_VISIBLE { 0.0 } else { 0.0 }
+                    if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, em) {
+                        floor_lit_n += 1
+                    }
+                }
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_FLOOR_LIT, floor_lit_n, 0, floor_lit_off)
+
+    let floor_corr_off = w.data_len.to_u32()
+    let floor_corr_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            let t = sim.tiles[idx]
+            if sim.vis[idx] == VIS_UNEXPLORED { continue }
+            let is_dark_floor = (t == TILE_FLOOR) && (sim.room_of[idx] == 2)
+            if t == TILE_CORRIDOR || is_dark_floor {
+                let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+                if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                    floor_corr_n += 1
+                }
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_FLOOR_CORRIDOR, floor_corr_n, 0, floor_corr_off)
+
+    let wall_off = w.data_len.to_u32()
+    let wall_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_WALL { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                wall_n += 1
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_WALL, wall_n, 0, wall_off)
+
+    let door_off = w.data_len.to_u32()
+    let door_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_DOOR { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            let yaw = doorway_yaw(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), yaw, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                door_n += 1
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_DOORWAY, door_n, 0, door_off)
+
+    let stair_off = w.data_len.to_u32()
+    let stair_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_STAIRS { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                stair_n += 1
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_STAIRS, stair_n, 0, stair_off)
+
+    let ob_off = w.data_len.to_u32()
+    let ob_n: u32 = 0
+    for y in 0i32..MAP_H {
+        for x in 0i32..MAP_W {
+            let idx = sim_idx(x, y)
+            if sim.vis[idx] == VIS_UNEXPLORED || sim.tiles[idx] != TILE_OBELISK { continue }
+            let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), 0.0, 1.0, 1.0, 1.0, mat, tr, tg, tb, 0.0) {
+                ob_n += 1
+            }
+        }
+    }
+    w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_OBELISK, ob_n, 0, ob_off)
+}
+
+priv fn emit_actors(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    sim: SimState,
+    elapsed: f32,
+    wx: f32,
+    wz: f32,
+    wyaw: f32,
+    move_blend: f32,
+    walk_phase: f32,
+    shadow_only: bool,
+) {
+    let w_bones = eval_wanderer_rig(elapsed, move_blend, walk_phase, sim.player_attack_t)
+    let w_model = mat4_trs(vec3(wx, 0.0, wz), wyaw, vec3(1.06, 1.06, 1.06))
+    let (w_mat, w_r, w_g, w_b) = tile_mat_mood(sim, sim.px, sim.py)
+    let hit_em = if sim.player_hit_t > 0.0 { sim.player_hit_t * 2.2 } else { 0.0 }
+    let w_use_mat = if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }
+    w.emit_draw_skinned_asset(
+        mut cmd,
+        mut data,
+        ASSET_WANDERER,
+        0xffffffff,
+        0,
+        w_model,
+        if shadow_only { 1.0 } else { maxf(w_r, 0.96) },
+        if shadow_only { 1.0 } else { maxf(w_g, 0.96) },
+        if shadow_only { 1.0 } else { maxf(w_b, 0.96) },
+        1.0,
+        hit_em,
+        hit_em * 0.15,
+        hit_em * 0.12,
+        w_use_mat,
+        w_bones,
+        WANDERER_BONE_COUNT,
+    )
+
+    for i in 0u32..sim.monster_count {
+        let m = sim.monsters[i.to_u64()]
+        if m.alive == 0 { continue }
+        let m_idx = sim_idx(m.x, m.y)
+        if sim.vis[m_idx] == VIS_UNEXPLORED { continue }
+        let (m_mat, tr, tg, tb) = tile_mat_mood(sim, m.x, m.y)
+        let hurt = if m.hurt_t > 0.0 { m.hurt_t * 2.5 } else { 0.0 }
+        let pos = vec3(m.x.to_f32(), 0.0, m.y.to_f32())
+        if m.kind == MON_DRAGON {
+            let bones = eval_dragon_rig(elapsed, m.attack_t)
+            let mdl = mat4_trs(pos, m.yaw, vec3(1.12, 1.12, 1.12))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data, ASSET_MONSTER_DRAGON, 0xffffffff, 0, mdl,
+                tr, tg, tb, 1.0, hurt, hurt * 0.18, hurt * 0.12, m_mat, bones, DRAGON_BONE_COUNT,
+            )
+        } else if m.kind == MON_PHANTOM {
+            let bones = eval_phantom_rig(elapsed)
+            let mdl = mat4_trs(pos, m.yaw, vec3(1.04, 1.04, 1.04))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data, ASSET_MONSTER_PHANTOM, 0xffffffff, 0, mdl,
+                1.0, 1.0, 1.0, 1.0, hurt, hurt * 0.3, hurt * 0.3, MAT_GHOST, bones, PHANTOM_BONE_COUNT,
+            )
+        } else {
+            let bones = eval_xeroc_rig(elapsed, m.attack_t)
+            let mdl = mat4_trs(pos, m.yaw, vec3(1.05, 1.05, 1.05))
+            w.emit_draw_skinned_asset(
+                mut cmd, mut data, ASSET_MONSTER_XEROC, 0xffffffff, 0, mdl,
+                tr, tg, tb, 1.0, hurt, hurt * 0.15, hurt * 0.12, m_mat, bones, XEROC_BONE_COUNT,
+            )
+        }
+    }
+}
+
+priv fn emit_relics(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: SimState, _elapsed: f32) {
+    for i in 0u32..sim.relic_count {
+        let r = sim.relics[i.to_u64()]
+        if r.active == 0 { continue }
+        let idx = sim_idx(r.x, r.y)
+        if sim.vis[idx] == VIS_UNEXPLORED { continue }
+        let asset = if r.kind == RELIC_POTION {
+            ASSET_RELIC_POTION
+        } else if r.kind == RELIC_SCROLL {
+            ASSET_RELIC_SCROLL
+        } else if r.kind == RELIC_GOLD {
+            ASSET_RELIC_GOLD
+        } else {
+            ASSET_RELIC_RING
+        }
+        let (mat, tr, tg, tb) = tile_mat_mood(sim, r.x, r.y)
+        let mdl = mat4_trs(vec3(r.x.to_f32(), 0.0, r.y.to_f32()), r.yaw, vec3(1.12, 1.12, 1.12))
+        w.emit_draw_asset(
+            mut cmd, mut data, asset, 0xffffffff, 0, mdl,
+            maxf(tr, 0.96), maxf(tg, 0.96), maxf(tb, 0.96), 1.0,
+            0.0, 0.0, 0.0, mat,
+        )
+    }
+}
+
+priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]) {
+    let tilt = mat4_mul(mat4_rotation_z(0.46), mat4_rotation_x(-0.18))
+    let flags = FLAG_ADDITIVE | FLAG_DOUBLE_SIDED
+
+    let bone_m = mat4_mul(mat4_translation(4.0, -0.05, 4.0), mat4_mul(tilt, mat4_scale(1.30, 9.2, 1.30)))
+    w.emit_draw_mesh(
+        mut cmd, mut data, MESH_SHAFT, flags, bone_m,
+        0.74, 0.84, 0.98, 0.075,
+        0.0, 0.0, 0.0, MAT_SHAFT,
+    )
+
+    let crim_m = mat4_mul(mat4_translation(12.2, -0.05, 3.8), mat4_mul(tilt, mat4_scale(1.38, 9.6, 1.38)))
+    w.emit_draw_mesh(
+        mut cmd, mut data, MESH_SHAFT, flags, crim_m,
+        0.95, 0.16, 0.14, 0.088,
+        0.0, 0.0, 0.0, MAT_SHAFT,
+    )
+}
+
+priv fn append_u32_bytes(mut buf: [u8; 80], start_len: u64, val: i32) -> u64 {
+    let len = start_len
+    let v = if val < 0 { 0 } else { val }
+    if v == 0 {
+        if len < 80 { buf[len] = 48; len += 1 }
+        return len
+    }
+    let tmp = [0u8; 16]
+    let d: u64 = 0
+    let cur = v
+    while cur > 0 && d < 16 {
+        tmp[d] = (48 + (cur % 10)).to_u8()
+        cur = cur / 10
+        d += 1
+    }
+    for i in 0u64..d {
+        if len < 80 {
+            buf[len] = tmp[d - 1 - i]
+            len += 1
+        }
+    }
+    len
+}
+
+priv fn append_str_bytes(mut buf: [u8; 80], start_len: u64, s: str) -> u64 {
+    let len = start_len
+    let n = s.len()
+    for i in 0u64..n {
+        if len >= 80 { break }
+        buf[len] = s.byte(i)
+        len += 1
+    }
+    len
+}
+
+priv fn rect_screen_box(vp: Mat4, r: HudRect, fw: f32, fh: f32) -> (f32, f32, f32, f32) {
+    let (ax, ay) = project_screen(vp, vec3(r.x0, r.y, r.z0), fw, fh)
+    let (bx, by) = project_screen(vp, vec3(r.x1, r.y, r.z0), fw, fh)
+    let (cx, cy) = project_screen(vp, vec3(r.x0, r.y, r.z1), fw, fh)
+    let (dx, dy) = project_screen(vp, vec3(r.x1, r.y, r.z1), fw, fh)
+    let min_x = minf(minf(ax, bx), minf(cx, dx))
+    let max_x = maxf(maxf(ax, bx), maxf(cx, dx))
+    let min_y = minf(minf(ay, by), minf(cy, dy))
+    let max_y = maxf(maxf(ay, by), maxf(cy, dy))
+    (min_x, min_y, max_x - min_x, max_y - min_y)
+}
+
+pub fn compute_hud_camera(aspect: f32) -> (Mat4, Vec3) {
+    let target = vec3(0.0, 2.38, -0.10)
+    let eye = vec3(0.0, 5.45, 7.25)
+    let fovy = clampf(38.0 / maxf(aspect / 1.7778, 0.72), 26.0, 48.0) * DEG_TO_RAD
+    let proj = mat4_perspective(fovy, aspect, 0.5, 40.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    (mat4_mul(proj, view), eye)
+}
+
+pub fn compute_world_camera(cam_x: f32, cam_z: f32, zoom_t: f32, aspect: f32) -> (Mat4, Vec3, Vec3) {
+    let t = smoothstepf(zoom_t)
+    let wide_target = vec3(12.2, -0.70, 4.10)
+    let close_target = vec3(cam_x, 0.12, cam_z)
+    let target = wide_target.lerp(close_target, t)
+
+    let wide_off = vec3(-2.6, 15.6, 18.8)
+    let close_off = vec3(-1.8, 5.6, 6.6)
+    let eye = target.add(wide_off.lerp(close_off, t))
+
+    let fovy = lerpf(31.5, 32.0, t) * DEG_TO_RAD
+    let proj = mat4_perspective(fovy, aspect, 0.5, 140.0)
+    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
+    (mat4_mul(proj, view), eye, target)
+}
+
+pub fn emit_vertical_slice_frame(
+    sim: SimState,
+    inp: InputState,
     elapsed: f32,
     width: u32,
     height: u32,
+    assets_uploaded: u32,
+    wx: f32,
+    wz: f32,
+    wyaw: f32,
+    move_blend: f32,
+    walk_phase: f32,
+    cam_x: f32,
+    cam_z: f32,
+    zoom_t: f32,
+    world_vp: Mat4,
+    world_eye: Vec3,
+    hud_vp: Mat4,
+    hud_eye: Vec3,
     mut cmd: [u32],
     mut data: [f32],
-    mut _idx: [u32],
+    mut idx: [u32],
 ) -> u32 {
     let w = CmdWriter.new()
     let fw = if width > 0 { width.to_f32() } else { 1280.0 }
     let fh = if height > 0 { height.to_f32() } else { 720.0 }
-    let aspect = fw / maxf(fh, 1.0)
 
-    w.emit_clear(mut cmd, mut data, 0.020, 0.020, 0.027, 1.0)
-
-    let eye = vec3(0.0, 14.0, 16.0)
-    let target = vec3(0.0, 0.0, 0.0)
-    let proj = mat4_perspective(36.0 * DEG_TO_RAD, aspect, 0.5, 160.0)
-    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
-    let vp = mat4_mul(proj, view)
-    let key_dir = vec3(-0.45, 0.82, 0.35).normalize()
-    w.emit_camera(mut cmd, mut data, vp, eye, elapsed, key_dir, 0.14, 0.0, 0.0, 1.0)
-
-    let light_off = w.data_len.to_u32()
-    let n_lights: u32 = 0
-    if w.push_light(mut data, 0.0, 6.0, 2.0, 18.0, 0.90, 0.14, 0.16, 1.8) {
-        n_lights += 1
+    if assets_uploaded == 0 {
+        build_shaft_mesh(mut w, mut cmd, mut data, mut idx)
+        build_cursor_mesh(mut w, mut cmd, mut data, mut idx)
     }
-    w.emit_lights(mut cmd, n_lights, light_off)
+
+    let key_dir = vec3(-0.48, 0.80, -0.36).normalize()
+    let shadow_target = vec3(12.0, 0.0, 4.0)
+    let shadow_eye = shadow_target.add(key_dir.scale(26.0))
+    let light_view = mat4_look_at(shadow_eye, shadow_target, vec3(0.0, 1.0, 0.0))
+    let light_proj = mat4_ortho(-15.5, 15.5, -10.5, 10.5, 4.0, 56.0)
+    let light_vp = mat4_mul(light_proj, light_view)
+
+    w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.0012, 0.92)
+    emit_dungeon_instances(mut w, mut cmd, mut data, sim, true)
+    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, true)
+
+    w.emit_clear(mut cmd, mut data, 0.005, 0.006, 0.009, 1.0)
+    w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.085, 0.0, 0.0, 1.08)
+
+    let l_off = w.data_len.to_u32()
+    let l_cnt: u32 = 0
+    if w.push_light(mut data, 4.0, 3.1, 3.8, 6.2, 0.80, 0.90, 1.04, 2.2) { l_cnt += 1 }
+    if w.push_light(mut data, 12.6, 3.0, 3.5, 6.6, 1.0, 0.24, 0.20, 2.2) { l_cnt += 1 }
+    if w.push_light(mut data, wx, 1.25, wz, 2.85, 0.96, 0.84, 0.78, 1.55) { l_cnt += 1 }
+    for i in 0u32..sim.monster_count {
+        let m = sim.monsters[i.to_u64()]
+        if m.alive != 0 && m.kind == MON_DRAGON {
+            if w.push_light(mut data, m.x.to_f32() - 0.15, 1.35, m.y.to_f32() + 0.55, 3.8, 1.0, 0.34, 0.26, 2.15) { l_cnt += 1 }
+        }
+    }
+    w.emit_lights(mut cmd, l_cnt, l_off)
+
+    emit_dungeon_instances(mut w, mut cmd, mut data, sim, false)
+    emit_relics(mut w, mut cmd, mut data, sim, elapsed)
+    emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, false)
+
+    if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 {
+        let cur_m = mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
+        let is_mon = sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0
+        w.emit_draw_mesh(
+            mut cmd, mut data, MESH_CURSOR, FLAG_ALPHA_BLEND, cur_m,
+            if is_mon { 0.95 } else { 0.88 },
+            if is_mon { 0.18 } else { 0.84 },
+            if is_mon { 0.16 } else { 0.76 },
+            0.85,
+            if is_mon { 0.85 } else { 0.28 },
+            if is_mon { 0.10 } else { 0.24 },
+            if is_mon { 0.08 } else { 0.20 },
+            MAT_UNLIT,
+        )
+    }
+
+    emit_light_shafts(mut w, mut cmd, mut data)
+
+    w.emit_clear_depth(mut cmd)
+    let hud_key = vec3(-0.32, 0.82, 0.48).normalize()
+    w.emit_camera(mut cmd, mut data, hud_vp, hud_eye, elapsed, hud_key, 0.12, 0.0, 0.0, 1.05)
+
+    let hl_off = w.data_len.to_u32()
+    let hl_cnt: u32 = 0
+    if w.push_light(mut data, -4.08, 1.15, 0.15, 2.8, 1.0, 0.16, 0.12, 2.4) { hl_cnt += 1 }
+    if w.push_light(mut data, 0.5, 2.8, 2.2, 10.0, 0.82, 0.88, 0.98, 1.35) { hl_cnt += 1 }
+    w.emit_lights(mut cmd, hl_cnt, hl_off)
+
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_HUD_CONSOLE, 0xffffffff, 0, mat4_identity(),
+        1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_HUD,
+    )
+    w.emit_draw_asset(
+        mut cmd, mut data, ASSET_HUD_RUBY_WELL, 0xffffffff, 0, mat4_identity(),
+        1.0, 1.0, 1.0, sim.hp_ratio(), 0.20, 0.02, 0.02, MAT_RUBY_WELL,
+    )
+
+    w.emit_post_process(mut cmd, mut data, 0.88, 0.42, 0.28, 1.08)
 
     let ui_off = w.data_len.to_u32()
-    let quads: u32 = 0
-    let title = "YENDOR : BLOOD-MOON MONOLITH"
-    let title_sz = clampf(fh * 0.036, 18.0, 34.0)
-    let tw = text_width_str(title, title_sz)
-    let tx = (fw - tw) * 0.5
-    let ty = fh * 0.48
-    quads += emit_text(mut w, mut data, title, tx, ty, title_sz, 0.91, 0.88, 0.82, 1.0)
-    w.emit_ui_quads(mut cmd, FONT_TEX_ID, quads, ui_off)
+    let q: u32 = 0
 
+    let (hx, hy, hw, hh) = rect_screen_box(hud_vp, hud_hunger_rect(), fw, fh)
+    let pad = maxf(2.0, hh * 0.12)
+    let fill_w = maxf(4.0, (hw - pad * 2.0) * sim.hunger_ratio())
+    q += w.push_solid_quad(mut data, hx + pad, hy + pad, hw - pad * 2.0, hh - pad * 2.0, 0.05, 0.05, 0.07, 0.92)
+    q += w.push_solid_quad(mut data, hx + pad, hy + pad, fill_w, hh - pad * 2.0, 0.84, 0.80, 0.72, 0.96)
+    q += w.push_solid_quad(mut data, hx + pad, hy + pad, fill_w, maxf(1.5, hh * 0.14), 0.96, 0.93, 0.86, 0.75)
+    let h_lbl = sim.hunger_label()
+    let h_sz = clampf(hh * 0.56, 10.0, 18.0)
+    let h_tw = text_width_str(h_lbl, h_sz)
+    q += emit_text(mut w, mut data, h_lbl, hx + (hw - h_tw) * 0.5, hy + (hh - h_sz) * 0.5 + 1.0, h_sz, 0.10, 0.09, 0.09, 0.95)
+
+    let (sx, sy, sw, sh) = rect_screen_box(hud_vp, hud_stats_rect(), fw, fh)
+    let sbuf = [0u8; 80]
+    let slen: u64 = 0
+    slen = append_str_bytes(mut sbuf, slen, "LVL ")
+    slen = append_u32_bytes(mut sbuf, slen, sim.depth.to_i32())
+    slen = append_str_bytes(mut sbuf, slen, "  |  GOLD ")
+    slen = append_u32_bytes(mut sbuf, slen, sim.gold)
+    slen = append_str_bytes(mut sbuf, slen, "  |  STR ")
+    slen = append_u32_bytes(mut sbuf, slen, sim.str_cur)
+    slen = append_str_bytes(mut sbuf, slen, "  |  ARM ")
+    slen = append_u32_bytes(mut sbuf, slen, sim.arm)
+    slen = append_str_bytes(mut sbuf, slen, "  |  HP ")
+    slen = append_u32_bytes(mut sbuf, slen, sim.hp)
+    slen = append_str_bytes(mut sbuf, slen, "/")
+    slen = append_u32_bytes(mut sbuf, slen, sim.max_hp)
+    let stat_sz = clampf(sh * 0.56, 10.0, 16.5)
+    let stat_tw = text_width_bytes(sbuf, slen, stat_sz)
+    let stat_scale = if stat_tw > sw - 14.0 { (sw - 14.0) / maxf(stat_tw, 1.0) } else { 1.0 }
+    let eff_stat_sz = stat_sz * stat_scale
+    let eff_stat_tw = text_width_bytes(sbuf, slen, eff_stat_sz)
+    q += emit_text_bytes(
+        mut w, mut data, sbuf, slen,
+        sx + (sw - eff_stat_tw) * 0.5,
+        sy + (sh - eff_stat_sz) * 0.5,
+        eff_stat_sz, 0.90, 0.87, 0.81, 0.98,
+    )
+
+    let (mx, my, mw, mh) = rect_screen_box(hud_vp, hud_message_rect(), fw, fh)
+    let msg_sz = clampf(mh * 0.52, 9.5, 14.5)
+    let msg_tw = text_width_bytes(sim.msg_buf, sim.msg_len.to_u64(), msg_sz)
+    let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / maxf(msg_tw, 1.0) } else { 1.0 }
+    let eff_msg_sz = msg_sz * msg_scale
+    let eff_msg_tw = text_width_bytes(sim.msg_buf, sim.msg_len.to_u64(), eff_msg_sz)
+    let msg_hot = sim.player_hit_t > 0.0 || sim.player_attack_t > 0.0
+    q += emit_text_bytes(
+        mut w, mut data, sim.msg_buf, sim.msg_len.to_u64(),
+        mx + (mw - eff_msg_tw) * 0.5,
+        my + (mh - eff_msg_sz) * 0.5,
+        eff_msg_sz,
+        if msg_hot { 0.98 } else { 0.78 },
+        if msg_hot { 0.34 } else { 0.75 },
+        if msg_hot { 0.30 } else { 0.70 },
+        0.96,
+    )
+
+    let key_rects = [hud_key_pack_rect(), hud_key_codex_rect(), hud_key_search_rect(), hud_key_help_rect()]
+    let lbl_rects = [hud_key_pack_label_rect(), hud_key_codex_label_rect(), hud_key_search_label_rect(), hud_key_help_label_rect()]
+    for k in 0u64..4u64 {
+        let lbl = if k == 0 { "[i] PACK" } else if k == 1 { "[D] CODEX" } else if k == 2 { "[s] SEARCH" } else { "[?] HELP" }
+        let hovered = inp.hover_hud_btn == k.to_i32()
+        let flashing = inp.btn_flash[k] > 0.0
+        if hovered || flashing {
+            let kr = key_rects[k]
+            let tile_top = HudRect { x0: kr.x0 + 0.02, x1: kr.x1 - 0.02, y: kr.y, z0: kr.z0 + 0.02, z1: 0.10 }
+            let (bx, by, bw, bh) = rect_screen_box(hud_vp, tile_top, fw, fh)
+            let cr: f32 = if flashing { 0.95 } else { 0.90 }
+            let cg: f32 = if flashing { 0.18 } else { 0.84 }
+            let cb: f32 = if flashing { 0.16 } else { 0.74 }
+            let a: f32 = if flashing { 0.44 } else { 0.28 }
+            q += w.push_solid_quad(mut data, bx, by, bw, 2.0, cr, cg, cb, a * 2.0)
+            q += w.push_solid_quad(mut data, bx, by + bh - 2.0, bw, 2.0, cr, cg, cb, a * 2.0)
+            q += w.push_solid_quad(mut data, bx, by, 2.0, bh, cr, cg, cb, a * 2.0)
+            q += w.push_solid_quad(mut data, bx + bw - 2.0, by, 2.0, bh, cr, cg, cb, a * 2.0)
+            q += w.push_solid_quad(mut data, bx, by, bw, bh, cr, cg, cb, a * 0.28)
+        }
+        let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
+        let k_sz = clampf(lh * 0.56, 8.5, 13.0)
+        let k_tw = text_width_str(lbl, k_sz)
+        let k_sc = if k_tw > lw - 2.0 { (lw - 2.0) / maxf(k_tw, 1.0) } else { 1.0 }
+        let ek_sz = k_sz * k_sc
+        let ek_tw = text_width_str(lbl, ek_sz)
+        q += emit_text(
+            mut w, mut data, lbl,
+            lx + (lw - ek_tw) * 0.5,
+            ly + (lh - ek_sz) * 0.5,
+            ek_sz,
+            if hovered || flashing { 0.98 } else { 0.82 },
+            if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 },
+            if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 },
+            0.96,
+        )
+    }
+
+    w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
     w.cmd_len.to_u32()
 }

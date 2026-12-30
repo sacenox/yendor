@@ -1,0 +1,6 @@
+Package {
+    name: "gen_bindings"
+    src: "."
+    entry: "main"
+    caps: [.Fs, .Stdio]
+}

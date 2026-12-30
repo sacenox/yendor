@@ -200,6 +200,21 @@ pub fn mat4_perspective(fovy_rad: f32, aspect: f32, near: f32, far: f32) -> Mat4
     Mat4 { m: out }
 }
 
+pub fn mat4_ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> Mat4 {
+    let rl = 1.0 / maxf(absf(right - left), 1.0e-5)
+    let tb = 1.0 / maxf(absf(top - bottom), 1.0e-5)
+    let fn_inv = 1.0 / maxf(absf(far - near), 1.0e-5)
+    let out = [0.0f32; 16]
+    out[0] = 2.0 * rl
+    out[5] = 2.0 * tb
+    out[10] = -2.0 * fn_inv
+    out[12] = -(right + left) * rl
+    out[13] = -(top + bottom) * tb
+    out[14] = -(far + near) * fn_inv
+    out[15] = 1.0
+    Mat4 { m: out }
+}
+
 pub fn mat4_look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
     let z = eye.sub(target).normalize()
     let x = up.cross(z).normalize()

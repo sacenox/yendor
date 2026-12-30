@@ -237,6 +237,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
     const pbr = mat.pbrMetallicRoughness ?? {};
     const emissiveStrength = mat.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1.0;
     const emissiveFactor = mat.emissiveFactor ?? [0, 0, 0];
+    const transmission = mat.extensions?.KHR_materials_transmission?.transmissionFactor ?? 0.0;
     const normalTex = texAt(mat.normalTexture);
     return {
       name: mat.name ?? '',
@@ -244,8 +245,9 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
       metallic: pbr.metallicFactor ?? 1.0,
       roughness: pbr.roughnessFactor ?? 1.0,
       emissive: emissiveFactor.map(v => v * emissiveStrength),
-      alphaMode: mat.alphaMode ?? 'OPAQUE',
+      alphaMode: transmission > 0.1 ? 'BLEND' : (mat.alphaMode ?? 'OPAQUE'),
       alphaCutoff: mat.alphaCutoff ?? 0.5,
+      transmission,
       doubleSided: Boolean(mat.doubleSided),
       normalScale: mat.normalTexture?.scale ?? 1.0,
       hasNormalMap: normalTex !== null,

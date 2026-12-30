@@ -1,0 +1,18 @@
+[
+  {"id": 0, "name": "dungeon-floor-lit", "path": "models/dungeon-floor-lit.glb"},
+  {"id": 1, "name": "dungeon-floor-corridor", "path": "models/dungeon-floor-corridor.glb"},
+  {"id": 2, "name": "dungeon-wall", "path": "models/dungeon-wall.glb"},
+  {"id": 3, "name": "dungeon-doorway", "path": "models/dungeon-doorway.glb"},
+  {"id": 4, "name": "dungeon-stairs", "path": "models/dungeon-stairs.glb"},
+  {"id": 5, "name": "dungeon-obelisk", "path": "models/dungeon-obelisk.glb"},
+  {"id": 6, "name": "wanderer", "path": "models/wanderer.glb"},
+  {"id": 7, "name": "monsters-dragon", "path": "models/monsters-dragon.glb"},
+  {"id": 8, "name": "monsters-phantom", "path": "models/monsters-phantom.glb"},
+  {"id": 9, "name": "monsters-xeroc", "path": "models/monsters-xeroc.glb"},
+  {"id": 10, "name": "relics-potion", "path": "models/relics-potion.glb"},
+  {"id": 11, "name": "relics-scroll", "path": "models/relics-scroll.glb"},
+  {"id": 12, "name": "relics-gold", "path": "models/relics-gold.glb"},
+  {"id": 13, "name": "relics-ring", "path": "models/relics-ring.glb"},
+  {"id": 14, "name": "hud-console", "path": "models/hud-console.glb"},
+  {"id": 15, "name": "hud-ruby-well", "path": "models/hud-ruby-well.glb"}
+]

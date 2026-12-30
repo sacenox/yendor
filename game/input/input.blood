@@ -1,36 +1,269 @@
 namespace yendor
 
+pub const KEY_UP: u32 = 256
+pub const KEY_DOWN: u32 = 257
+pub const KEY_LEFT: u32 = 258
+pub const KEY_RIGHT: u32 = 259
+pub const KEY_ENTER: u32 = 260
+pub const KEY_ESCAPE: u32 = 261
+
+pub const PTR_MOVE: u32 = 1
+pub const PTR_DOWN: u32 = 2
+pub const PTR_UP: u32 = 3
+pub const PTR_WHEEL: u32 = 4
+
+pub const HUD_BTN_NONE: i32 = -1
+pub const HUD_BTN_PACK: i32 = 0
+pub const HUD_BTN_CODEX: i32 = 1
+pub const HUD_BTN_SEARCH: i32 = 2
+pub const HUD_BTN_HELP: i32 = 3
+pub const HUD_BTN_RUBY: i32 = 4
+pub const HUD_BTN_HUNGER: i32 = 5
+
 @repr(C)
 @derive(Copy)
 pub struct InputState {
-    pub last_key: u32,
-    pub last_mods: u32,
-    pub pointer_x: f32,
-    pub pointer_y: f32,
-    pub pointer_down: u32,
+    pub mouse_x: f32,
+    pub mouse_y: f32,
+    pub hover_tile_x: i32,
+    pub hover_tile_y: i32,
+    pub hover_hud_btn: i32,
+    pub active_hud_btn: i32,
+    pub btn_flash: [f32; 4],
+    pub zoom_target: f32,
+    pub running: u8,
+    pub run_dx: i8,
+    pub run_dy: i8,
+    pub path_active: u8,
+    pub path_len: u32,
+    pub path_step: u32,
+    pub path_x: [i32; 128],
+    pub path_y: [i32; 128],
+    pub queue_head: u32,
+    pub queue_len: u32,
+    pub queue_dx: [i8; 8],
+    pub queue_dy: [i8; 8],
 }
 
 pub fn InputState.init(mut inp: InputState) {
-    inp.last_key = 0
-    inp.last_mods = 0
-    inp.pointer_x = 0.0
-    inp.pointer_y = 0.0
-    inp.pointer_down = 0
+    inp.mouse_x = -100.0
+    inp.mouse_y = -100.0
+    inp.hover_tile_x = -1
+    inp.hover_tile_y = -1
+    inp.hover_hud_btn = HUD_BTN_NONE
+    inp.active_hud_btn = HUD_BTN_NONE
+    inp.btn_flash = [0.0; 4]
+    inp.zoom_target = 0.0
+    inp.running = 0
+    inp.run_dx = 0
+    inp.run_dy = 0
+    inp.path_active = 0
+    inp.path_len = 0
+    inp.path_step = 0
+    inp.queue_head = 0
+    inp.queue_len = 0
 }
 
-pub fn InputState.on_key(mut inp: InputState, key_code: u32, mods: u32, down: u32, _repeat: u32) -> bool {
+pub fn InputState.enqueue_dir(mut inp: InputState, dx: i32, dy: i32) {
+    if inp.queue_len >= 8 { return }
+    let slot = ((inp.queue_head + inp.queue_len) % 8).to_u64()
+    inp.queue_dx[slot] = dx.to_i8()
+    inp.queue_dy[slot] = dy.to_i8()
+    inp.queue_len += 1
+}
+
+pub fn InputState.pop_dir(mut inp: InputState) -> (bool, i32, i32) {
+    if inp.queue_len == 0 { return (false, 0, 0) }
+    let slot = inp.queue_head.to_u64()
+    let dx = inp.queue_dx[slot].to_i32()
+    let dy = inp.queue_dy[slot].to_i32()
+    inp.queue_head = (inp.queue_head + 1) % 8
+    inp.queue_len -= 1
+    (true, dx, dy)
+}
+
+pub fn InputState.cancel_auto(mut inp: InputState) {
+    inp.running = 0
+    inp.path_active = 0
+    inp.path_len = 0
+    inp.path_step = 0
+}
+
+priv fn hit_hud_rect(p: Vec3, r: HudRect) -> bool {
+    p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1
+}
+
+pub fn pick_hud_button(inv_hud_vp: Mat4, mx: f32, my: f32, width: f32, height: f32) -> i32 {
+    let ray = screen_ray(inv_hud_vp, mx, my, width, height)
+    let .Some(hit) = ray_hit_plane_y(ray, 0.48) else { return HUD_BTN_NONE }
+    if hit_hud_rect(hit, hud_key_pack_rect()) { return HUD_BTN_PACK }
+    if hit_hud_rect(hit, hud_key_codex_rect()) { return HUD_BTN_CODEX }
+    if hit_hud_rect(hit, hud_key_search_rect()) { return HUD_BTN_SEARCH }
+    if hit_hud_rect(hit, hud_key_help_rect()) { return HUD_BTN_HELP }
+    if hit_hud_rect(hit, hud_ruby_rect()) { return HUD_BTN_RUBY }
+    if hit_hud_rect(hit, hud_hunger_rect()) { return HUD_BTN_HUNGER }
+    HUD_BTN_NONE
+}
+
+pub fn trigger_hud_action(mut inp: InputState, mut sim: SimState, btn: i32) {
+    if btn == HUD_BTN_PACK {
+        inp.btn_flash[0] = 0.45
+        sim.set_msg("PACK: +1 MACE, BONE BOW, 2 PHIALS, 2 TABLETS, RUBY RING.")
+    } else if btn == HUD_BTN_CODEX {
+        inp.btn_flash[1] = 0.45
+        sim.set_msg("CODEX: D SHADOW-DRAGON, P BONE PHANTOM, X XEROC MIMIC.")
+    } else if btn == HUD_BTN_SEARCH {
+        inp.btn_flash[2] = 0.45
+        sim.search_action()
+    } else if btn == HUD_BTN_HELP {
+        inp.btn_flash[3] = 0.45
+        sim.set_msg("KEYS: HJKLYUBN/ARROWS MOVE, Z ZOOM, S SEARCH, R RESET.")
+    } else if btn == HUD_BTN_RUBY {
+        sim.set_msg("VITALITY WELL: ARTERIAL LIFE FORCE FLOWS STRONG.")
+    } else if btn == HUD_BTN_HUNGER {
+        sim.set_msg("MARROW CLOCK: CONSUME RATIONS BEFORE WEAKNESS SETS IN.")
+    }
+}
+
+pub fn handle_key_event(
+    mut inp: InputState,
+    mut sim: SimState,
+    key_code: u32,
+    mods: u32,
+    down: u32,
+) -> bool {
     if down == 0 { return false }
-    inp.last_key = key_code
-    inp.last_mods = mods
-    true
+    let shift = (mods & 1) != 0
+
+    if key_code == KEY_ESCAPE {
+        inp.cancel_auto()
+        sim.set_msg("ACTION CANCELLED.")
+        return false
+    }
+    if key_code == 122 || key_code == 90 {
+        inp.zoom_target = if inp.zoom_target < 0.5 { 1.0 } else { 0.0 }
+        return false
+    }
+    if key_code == 114 || key_code == 82 {
+        inp.cancel_auto()
+        sim.init()
+        return true
+    }
+    if key_code == 105 || key_code == 73 {
+        trigger_hud_action(mut inp, mut sim, HUD_BTN_PACK)
+        return false
+    }
+    if key_code == 68 {
+        trigger_hud_action(mut inp, mut sim, HUD_BTN_CODEX)
+        return false
+    }
+    if key_code == 115 || key_code == 83 {
+        trigger_hud_action(mut inp, mut sim, HUD_BTN_SEARCH)
+        return false
+    }
+    if key_code == 63 || key_code == 47 {
+        trigger_hud_action(mut inp, mut sim, HUD_BTN_HELP)
+        return false
+    }
+    if key_code == 62 {
+        if sim.tiles[sim_idx(sim.px, sim.py)] == TILE_STAIRS {
+            sim.set_msg("THE DEEPER STRATA AWAIT IN GATE #3.")
+        } else {
+            sim.set_msg("THERE ARE NO STAIRS BENEATH YOUR BOOTS.")
+        }
+        return false
+    }
+
+    let dx: i32 = 0
+    let dy: i32 = 0
+    if key_code == 104 || key_code == 72 || key_code == 97 || key_code == 65 || key_code == KEY_LEFT { dx = -1 }
+    else if key_code == 108 || key_code == 76 || key_code == 100 || key_code == KEY_RIGHT { dx = 1 }
+    else if key_code == 107 || key_code == 75 || key_code == 119 || key_code == 87 || key_code == KEY_UP { dy = -1 }
+    else if key_code == 106 || key_code == 74 || key_code == KEY_DOWN { dy = 1 }
+    else if key_code == 121 || key_code == 89 { dx = -1; dy = -1 }
+    else if key_code == 117 || key_code == 85 { dx = 1; dy = -1 }
+    else if key_code == 98 || key_code == 66 { dx = -1; dy = 1 }
+    else if key_code == 110 || key_code == 78 { dx = 1; dy = 1 }
+
+    if dx != 0 || dy != 0 {
+        inp.cancel_auto()
+        if shift || (key_code >= 65 && key_code <= 90 && key_code != 68 && key_code != 82 && key_code != 83 && key_code != 90) {
+            inp.running = 1
+            inp.run_dx = dx.to_i8()
+            inp.run_dy = dy.to_i8()
+        } else {
+            inp.enqueue_dir(dx, dy)
+        }
+    }
+    false
 }
 
-pub fn InputState.on_pointer(mut inp: InputState, kind: u32, x: f32, y: f32, _button: u32, _wheel: f32) {
-    inp.pointer_x = x
-    inp.pointer_y = y
-    if kind == 2 {
-        inp.pointer_down = 1
-    } else if kind == 3 {
-        inp.pointer_down = 0
+pub fn handle_pointer_event(
+    mut inp: InputState,
+    mut sim: SimState,
+    kind: u32,
+    x: f32,
+    y: f32,
+    button: u32,
+    wheel: f32,
+    width: f32,
+    height: f32,
+    inv_view_proj: Mat4,
+    inv_hud_vp: Mat4,
+) {
+    inp.mouse_x = x
+    inp.mouse_y = y
+
+    if kind == PTR_WHEEL {
+        let delta = if wheel > 0.0 { -0.25 } else { 0.25 }
+        inp.zoom_target = clampf(inp.zoom_target + delta, 0.0, 1.0)
+        return
+    }
+
+    let hud_hit = pick_hud_button(inv_hud_vp, x, y, width, height)
+    inp.hover_hud_btn = hud_hit
+
+    if hud_hit != HUD_BTN_NONE {
+        inp.hover_tile_x = -1
+        inp.hover_tile_y = -1
+        if kind == PTR_DOWN && button == 0 {
+            inp.active_hud_btn = hud_hit
+            trigger_hud_action(mut inp, mut sim, hud_hit)
+        }
+        return
+    }
+
+    let ray = screen_ray(inv_view_proj, x, y, width, height)
+    let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
+        inp.hover_tile_x = -1
+        inp.hover_tile_y = -1
+        return
+    }
+    let tx = floorf(hit.x + 0.5).to_i32()
+    let ty = floorf(hit.z + 0.5).to_i32()
+    if sim_in_bounds(tx, ty) && sim.tiles[sim_idx(tx, ty)] != TILE_VOID {
+        inp.hover_tile_x = tx
+        inp.hover_tile_y = ty
+    } else {
+        inp.hover_tile_x = -1
+        inp.hover_tile_y = -1
+    }
+
+    if kind == PTR_DOWN && button == 0 && inp.hover_tile_x >= 0 {
+        inp.cancel_auto()
+        let dx = tx - sim.px
+        let dy = ty - sim.py
+        let adx = if dx < 0 { -dx } else { dx }
+        let ady = if dy < 0 { -dy } else { dy }
+        if adx <= 1 && ady <= 1 && (adx + ady > 0) {
+            inp.enqueue_dir(dx, dy)
+        } else {
+            let len = sim.compute_bfs_path(tx, ty, mut inp.path_x, mut inp.path_y)
+            if len > 0 {
+                inp.path_active = 1
+                inp.path_len = len
+                inp.path_step = 0
+            }
+        }
     }
 }

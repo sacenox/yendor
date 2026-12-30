@@ -15,6 +15,8 @@ pub const CMD_UI_QUADS: u32 = 8
 pub const CMD_AUDIO_EVENTS: u32 = 9
 pub const CMD_DRAW_ASSET: u32 = 10
 pub const CMD_DRAW_ASSET_INSTANCED: u32 = 11
+pub const CMD_SHADOW_PASS: u32 = 12
+pub const CMD_POST_PROCESS: u32 = 13
 
 pub const CLEAR_COLOR: u32 = 1
 pub const CLEAR_DEPTH: u32 = 2
@@ -23,16 +25,19 @@ pub const CLEAR_BOTH: u32 = 3
 pub const FLAG_NO_DEPTH: u32 = 1
 pub const FLAG_ALPHA_BLEND: u32 = 2
 pub const FLAG_DOUBLE_SIDED: u32 = 4
+pub const FLAG_ADDITIVE: u32 = 8
 
 pub const VERT_STRIDE: u64 = 10
 
-pub const MAT_LIT: f32 = 0.0
-pub const MAT_EXPLORED: f32 = 1.0
-pub const MAT_EMISSIVE: f32 = 2.0
-pub const MAT_GLOSSY: f32 = 3.0
-pub const MAT_LIQUID: f32 = 4.0
-pub const MAT_SHADOW: f32 = 5.0
-pub const MAT_MENISCUS: f32 = 6.0
+pub const MAT_LIT_BONE: f32 = 0.0
+pub const MAT_LIT_CRIMSON: f32 = 1.0
+pub const MAT_DARK: f32 = 2.0
+pub const MAT_EXPLORED: f32 = 3.0
+pub const MAT_RUBY_WELL: f32 = 4.0
+pub const MAT_SHAFT: f32 = 5.0
+pub const MAT_HUD: f32 = 6.0
+pub const MAT_GHOST: f32 = 7.0
+pub const MAT_UNLIT: f32 = 8.0
 
 @derive(Copy)
 pub struct CmdWriter {
@@ -129,6 +134,46 @@ pub fn CmdWriter.emit_clear(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], r
 
 pub fn CmdWriter.emit_clear_depth(mut w: CmdWriter, mut cmd: [u32]) {
     w.push_cmd2(mut cmd, CMD_CLEAR, 0, CLEAR_DEPTH)
+}
+
+pub fn CmdWriter.emit_shadow_pass(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    light_vp: Mat4,
+    bias: f32,
+    strength: f32,
+) {
+    if w.data_len + 20 > data.len { return }
+    let off = w.data_len.to_u32()
+    for i in 0u64..16u64 {
+        data[w.data_len + i] = light_vp.m[i]
+    }
+    data[w.data_len + 16] = bias
+    data[w.data_len + 17] = strength
+    data[w.data_len + 18] = 0.0
+    data[w.data_len + 19] = 0.0
+    w.data_len += 20
+    w.push_cmd1(mut cmd, CMD_SHADOW_PASS, off)
+}
+
+pub fn CmdWriter.emit_post_process(
+    mut w: CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    bloom_threshold: f32,
+    bloom_strength: f32,
+    vignette: f32,
+    exposure: f32,
+) {
+    if w.data_len + 4 > data.len { return }
+    let off = w.data_len.to_u32()
+    data[w.data_len] = bloom_threshold
+    data[w.data_len + 1] = bloom_strength
+    data[w.data_len + 2] = vignette
+    data[w.data_len + 3] = exposure
+    w.data_len += 4
+    w.push_cmd1(mut cmd, CMD_POST_PROCESS, off)
 }
 
 pub fn CmdWriter.emit_camera(

@@ -8,6 +8,22 @@ pub struct State {
     pub width: u32,
     pub height: u32,
     pub frame_count: u32,
+    pub assets_uploaded: u32,
+    pub wx: f32,
+    pub wz: f32,
+    pub w_from_x: f32,
+    pub w_from_z: f32,
+    pub wyaw: f32,
+    pub w_target_yaw: f32,
+    pub step_t: f32,
+    pub walk_phase: f32,
+    pub cam_x: f32,
+    pub cam_z: f32,
+    pub zoom_t: f32,
+    pub world_vp: Mat4,
+    pub inv_world_vp: Mat4,
+    pub hud_vp: Mat4,
+    pub inv_hud_vp: Mat4,
 }
 
 pub fn State.init(mut s: State) {
@@ -17,16 +33,66 @@ pub fn State.init(mut s: State) {
     s.width = 1280
     s.height = 720
     s.frame_count = 0
+    s.assets_uploaded = 0
+    s.wx = s.sim.px.to_f32()
+    s.wz = s.sim.py.to_f32()
+    s.w_from_x = s.wx
+    s.w_from_z = s.wz
+    s.wyaw = 2.55
+    s.w_target_yaw = 2.55
+    s.step_t = 0.0
+    s.walk_phase = 0.0
+    s.cam_x = s.wx
+    s.cam_z = s.wz
+    s.zoom_t = 0.0
+    s.world_vp = mat4_identity()
+    s.inv_world_vp = mat4_identity()
+    s.hud_vp = mat4_identity()
+    s.inv_hud_vp = mat4_identity()
 }
 
-pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, repeat: u32) {
-    if s.input.on_key(key_code, mods, down, repeat) {
-        s.sim.advance_turn()
+pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, _repeat: u32) {
+    let did_reset = handle_key_event(mut s.input, mut s.sim, key_code, mods, down)
+    if did_reset {
+        s.wx = s.sim.px.to_f32()
+        s.wz = s.sim.py.to_f32()
+        s.w_from_x = s.wx
+        s.w_from_z = s.wz
+        s.wyaw = 2.55
+        s.w_target_yaw = 2.55
+        s.step_t = 0.0
+        s.cam_x = s.wx
+        s.cam_z = s.wz
     }
 }
 
 pub fn State.handle_pointer(mut s: State, kind: u32, x: f32, y: f32, button: u32, wheel: f32) {
-    s.input.on_pointer(kind, x, y, button, wheel)
+    handle_pointer_event(
+        mut s.input,
+        mut s.sim,
+        kind,
+        x,
+        y,
+        button,
+        wheel,
+        s.width.to_f32(),
+        s.height.to_f32(),
+        s.inv_world_vp,
+        s.inv_hud_vp,
+    )
+}
+
+priv fn State.execute_dir(mut s: State, dx: i32, dy: i32) -> i32 {
+    s.w_from_x = s.wx
+    s.w_from_z = s.wz
+    s.w_target_yaw = atan2f(dx.to_f32(), dy.to_f32())
+    let res = s.sim.try_move_or_attack(dx, dy)
+    if res == 1 {
+        s.step_t = 0.11
+    } else if res == 2 {
+        s.step_t = 0.16
+    }
+    res
 }
 
 pub fn State.step(
@@ -38,9 +104,99 @@ pub fn State.step(
     mut data: [f32],
     mut idx: [u32],
 ) -> u32 {
-    s.elapsed += clampf(dt, 0.0, 0.1)
+    let cl_dt = clampf(dt, 0.0, 0.1)
+    s.elapsed += cl_dt
     if width > 0 { s.width = width }
     if height > 0 { s.height = height }
     s.frame_count += 1
-    emit_stub_frame(s.elapsed, s.width, s.height, mut cmd, mut data, mut idx)
+
+    if s.sim.player_attack_t > 0.0 { s.sim.player_attack_t = maxf(0.0, s.sim.player_attack_t - cl_dt) }
+    if s.sim.player_hit_t > 0.0 { s.sim.player_hit_t = maxf(0.0, s.sim.player_hit_t - cl_dt) }
+    for i in 0u32..s.sim.monster_count {
+        let m_i = i.to_u64()
+        if s.sim.monsters[m_i].attack_t > 0.0 {
+            s.sim.monsters[m_i].attack_t = maxf(0.0, s.sim.monsters[m_i].attack_t - cl_dt)
+        }
+        if s.sim.monsters[m_i].hurt_t > 0.0 {
+            s.sim.monsters[m_i].hurt_t = maxf(0.0, s.sim.monsters[m_i].hurt_t - cl_dt)
+        }
+    }
+    for k in 0u64..4u64 {
+        if s.input.btn_flash[k] > 0.0 {
+            s.input.btn_flash[k] = maxf(0.0, s.input.btn_flash[k] - cl_dt)
+        }
+    }
+
+    if s.step_t > 0.0 {
+        s.step_t = maxf(0.0, s.step_t - cl_dt)
+        s.walk_phase += cl_dt * 18.0
+    } else {
+        let (has_q, qdx, qdy) = s.input.pop_dir()
+        if has_q {
+            let _ = s.execute_dir(qdx, qdy)
+        } else if s.input.path_active != 0 && s.input.path_step < s.input.path_len {
+            let nx = s.input.path_x[s.input.path_step.to_u64()]
+            let ny = s.input.path_y[s.input.path_step.to_u64()]
+            let r = s.execute_dir(nx - s.sim.px, ny - s.sim.py)
+            s.input.path_step += 1
+            if r != 1 || s.input.path_step >= s.input.path_len {
+                s.input.cancel_auto()
+            }
+        } else if s.input.running != 0 {
+            let r = s.execute_dir(s.input.run_dx.to_i32(), s.input.run_dy.to_i32())
+            if r != 1 || s.sim.tiles[sim_idx(s.sim.px, s.sim.py)] == TILE_DOOR {
+                s.input.running = 0
+            }
+        }
+    }
+
+    let step_blend = if s.step_t > 0.0 { smoothstepf(1.0 - s.step_t / 0.11) } else { 1.0 }
+    s.wx = lerpf(s.w_from_x, s.sim.px.to_f32(), step_blend)
+    s.wz = lerpf(s.w_from_z, s.sim.py.to_f32(), step_blend)
+
+    let yaw_diff = s.w_target_yaw - s.wyaw
+    let wrapped = atan2f(sinf(yaw_diff), cosf(yaw_diff))
+    s.wyaw += wrapped * minf(1.0, cl_dt * 16.0)
+
+    let cam_rate = minf(1.0, cl_dt * 8.0)
+    s.cam_x = lerpf(s.cam_x, s.wx, cam_rate)
+    s.cam_z = lerpf(s.cam_z, s.wz, cam_rate)
+    s.zoom_t = lerpf(s.zoom_t, s.input.zoom_target, minf(1.0, cl_dt * 9.0))
+
+    let aspect = s.width.to_f32() / maxf(s.height.to_f32(), 1.0)
+    let (w_vp, w_eye, _w_tgt) = compute_world_camera(s.cam_x, s.cam_z, s.zoom_t, aspect)
+    let (h_vp, h_eye) = compute_hud_camera(aspect)
+    s.world_vp = w_vp
+    let .Some(inv_w) = mat4_invert(w_vp) else { s.inv_world_vp = mat4_identity(); return 0 }
+    s.inv_world_vp = inv_w
+    s.hud_vp = h_vp
+    let .Some(inv_h) = mat4_invert(h_vp) else { s.inv_hud_vp = mat4_identity(); return 0 }
+    s.inv_hud_vp = inv_h
+
+    let move_blend = if s.step_t > 0.0 { 1.0 } else { 0.0 }
+    let written = emit_vertical_slice_frame(
+        s.sim,
+        s.input,
+        s.elapsed,
+        s.width,
+        s.height,
+        s.assets_uploaded,
+        s.wx,
+        s.wz,
+        s.wyaw,
+        move_blend,
+        s.walk_phase,
+        s.cam_x,
+        s.cam_z,
+        s.zoom_t,
+        w_vp,
+        w_eye,
+        h_vp,
+        h_eye,
+        mut cmd,
+        mut data,
+        mut idx,
+    )
+    s.assets_uploaded = 1
+    written
 }

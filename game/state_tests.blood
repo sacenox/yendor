@@ -2,12 +2,75 @@ namespace yendor
 
 priv fn make_state() -> State {
     let s = State {
-        sim: SimState { depth: 0, turn: 0, hp: 0, max_hp: 0 },
-        input: InputState { last_key: 0, last_mods: 0, pointer_x: 0.0, pointer_y: 0.0, pointer_down: 0 },
+        sim: SimState {
+            depth: 0,
+            turn: 0,
+            px: 0,
+            py: 0,
+            hp: 0,
+            max_hp: 0,
+            str_cur: 0,
+            arm: 0,
+            gold: 0,
+            exp_pts: 0,
+            hunger: 0,
+            pack_count: 0,
+            rng_state: 1,
+            msg_len: 0,
+            msg_buf: [0; 72],
+            rooms: [Room { x0: 0, y0: 0, x1: 0, y1: 0, mood: 0, dark: 0, pad0: 0, pad1: 0 }; 3],
+            tiles: [0; 225],
+            vis: [0; 225],
+            room_of: [-1; 225],
+            monsters: [Monster { x: 0, y: 0, hp: 0, max_hp: 0, kind: 0, alive: 0, pad0: 0, pad1: 0, yaw: 0.0, attack_t: 0.0, hurt_t: 0.0 }; 8],
+            monster_count: 0,
+            relics: [Relic { x: 0, y: 0, kind: 0, active: 0, pad0: 0, pad1: 0, yaw: 0.0 }; 16],
+            relic_count: 0,
+            player_hit_t: 0.0,
+            player_attack_t: 0.0,
+        },
+        input: InputState {
+            mouse_x: 0.0,
+            mouse_y: 0.0,
+            hover_tile_x: -1,
+            hover_tile_y: -1,
+            hover_hud_btn: -1,
+            active_hud_btn: -1,
+            btn_flash: [0.0; 4],
+            zoom_target: 0.0,
+            running: 0,
+            run_dx: 0,
+            run_dy: 0,
+            path_active: 0,
+            path_len: 0,
+            path_step: 0,
+            path_x: [0; 128],
+            path_y: [0; 128],
+            queue_head: 0,
+            queue_len: 0,
+            queue_dx: [0; 8],
+            queue_dy: [0; 8],
+        },
         elapsed: 0.0,
         width: 1280,
         height: 720,
         frame_count: 0,
+        assets_uploaded: 0,
+        wx: 0.0,
+        wz: 0.0,
+        w_from_x: 0.0,
+        w_from_z: 0.0,
+        wyaw: 0.0,
+        w_target_yaw: 0.0,
+        step_t: 0.0,
+        walk_phase: 0.0,
+        cam_x: 0.0,
+        cam_z: 0.0,
+        zoom_t: 0.0,
+        world_vp: mat4_identity(),
+        inv_world_vp: mat4_identity(),
+        hud_vp: mat4_identity(),
+        inv_hud_vp: mat4_identity(),
     }
     s.init()
     s
@@ -27,45 +90,74 @@ priv fn count_op(cmd: [u32], len: u32, target: u32) -> u32 {
     count
 }
 
-test "math matrix inverse and ray plane hit" {
-    let eye = vec3(0.0, 14.0, 16.0)
-    let target = vec3(0.0, 0.0, 0.0)
-    let proj = mat4_perspective(36.0 * DEG_TO_RAD, 1280.0 / 720.0, 0.5, 160.0)
-    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
-    let vp = mat4_mul(proj, view)
-    let .Some(inv) = mat4_invert(vp) else {
-        assert false
-        return
+test "generated rigs rest fk is identity for wanderer and all monsters" {
+    let rest = [joint_pose_rest(); 16]
+    let w = eval_rig_fk(wanderer_parents(), wanderer_rest_heads(), rest, WANDERER_BONE_COUNT)
+    let d = eval_rig_fk(dragon_parents(), dragon_rest_heads(), rest, DRAGON_BONE_COUNT)
+    let p = eval_rig_fk(phantom_parents(), phantom_rest_heads(), rest, PHANTOM_BONE_COUNT)
+    let x = eval_rig_fk(xeroc_parents(), xeroc_rest_heads(), rest, XEROC_BONE_COUNT)
+    assert WANDERER_BONE_COUNT == 15
+    assert DRAGON_BONE_COUNT == 16
+    assert PHANTOM_BONE_COUNT == 7
+    assert XEROC_BONE_COUNT == 6
+    for j in 0u64..15u64 {
+        assert absf(w[j].m[0] - 1.0) < 0.001
+        assert absf(w[j].m[12]) < 0.001
     }
-    let ray = screen_ray(inv, 640.0, 360.0, 1280.0, 720.0)
-    let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
-        assert false
-        return
-    }
-    assert absf(hit.x) < 0.05
-    assert absf(hit.y) < 0.01
-    assert absf(hit.z) < 0.05
+    assert absf(d[15].m[5] - 1.0) < 0.001
+    assert absf(p[6].m[10] - 1.0) < 0.001
+    assert absf(x[5].m[15] - 1.0) < 0.001
 }
 
-test "stub state emits valid blood-moon monolith command stream" {
+test "rogue 5.4 fov dark room rules combat and bfs autowalk" {
     let s = make_state()
-    assert s.sim.depth == 1
-    assert s.sim.hp == 12
-    assert s.sim.turn == 0
+    assert s.sim.px == 12 && s.sim.py == 5
+    assert s.sim.vis[sim_idx(12, 5)] == VIS_VISIBLE
+    assert s.sim.vis[sim_idx(14, 2)] == VIS_VISIBLE
+    assert s.sim.vis[sim_idx(21, 4)] == VIS_EXPLORED
 
-    s.handle_key(108, 0, 1, 0)
-    assert s.sim.turn == 1
-    assert s.input.last_key == 108
+    assert !s.sim.can_step(15, 3, 16, 4)
 
+    let r1 = s.sim.try_move_or_attack(1, 0)
+    assert r1 == 1
+    assert s.sim.px == 13 && s.sim.py == 5
+
+    let xeroc_hp0 = s.sim.monsters[1].hp
+    let r2 = s.sim.try_move_or_attack(1, 0)
+    assert r2 == 2
+    assert s.sim.monsters[1].hp < xeroc_hp0
+
+    let px = [0i32; 128]
+    let py = [0i32; 128]
+    let plen = s.sim.compute_bfs_path(20, 4, mut px, mut py)
+    assert plen > 0
+
+    s.sim.px = 20
+    s.sim.py = 4
+    s.sim.update_fov()
+    assert s.sim.vis[sim_idx(21, 4)] == VIS_VISIBLE
+    assert s.sim.vis[sim_idx(23, 6)] == VIS_EXPLORED
+    assert s.sim.vis[sim_idx(12, 5)] == VIS_EXPLORED
+}
+
+test "vertical slice emits shadow pass instanced dungeon skinned actors hud and post process" {
+    let s = make_state()
     let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
     let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
     let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
-    let written = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert written > 0
-    assert written < CMD_CAPACITY
-    assert count_op(cmd, written, CMD_CLEAR) == 1
-    assert count_op(cmd, written, CMD_CAMERA) == 1
-    assert count_op(cmd, written, CMD_LIGHTS) == 1
-    assert count_op(cmd, written, CMD_UI_QUADS) == 1
-    assert text_width_str("YENDOR", 24.0) > 40.0
+
+    let n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert n > 0 && n < CMD_CAPACITY
+    assert count_op(cmd, n, CMD_SHADOW_PASS) == 1
+    assert count_op(cmd, n, CMD_CLEAR) == 2
+    assert count_op(cmd, n, CMD_POST_PROCESS) == 1
+    assert count_op(cmd, n, CMD_DRAW_ASSET_INSTANCED) >= 10
+    assert count_op(cmd, n, CMD_DRAW_ASSET) >= 14
+    assert count_op(cmd, n, CMD_UI_QUADS) == 1
+
+    let pr = hud_key_pack_rect()
+    let (kx, ky) = project_screen(s.hud_vp, vec3((pr.x0 + pr.x1) * 0.5, 0.48, (pr.z0 + pr.z1) * 0.5), 1280.0, 720.0)
+    s.handle_pointer(PTR_DOWN, kx, ky, 0, 0.0)
+    assert s.input.hover_hud_btn == HUD_BTN_PACK
+    assert s.input.btn_flash[0] > 0.0
 }
