@@ -74,13 +74,13 @@ priv fn format_hero_atk(sim: RogueSim, mut buf: [u8; 80]) -> u64 {
     fmt_push_str(mut buf, len, "1d4")
 }
 
-priv fn emit_fitted_text_bytes(
+priv fn emit_fitted_text_mid_y(
     mut w: gota.render.CmdWriter,
     mut data: [f32],
     buf: [u8; 80],
     len: u64,
     x: f32,
-    y: f32,
+    mid_y: f32,
     max_w: f32,
     base_sz: f32,
     r: f32,
@@ -91,7 +91,49 @@ priv fn emit_fitted_text_bytes(
     if len == 0 { return 0 }
     let tw = gota.font.text_width_bytes(FONT_ATLAS, buf, len, base_sz)
     let sz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
-    gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, x, y + (base_sz - sz) * 0.45, gota.font.TextStyle.with_shadow(sz, r, g, b, a))
+    gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, x, ui_text_mid_y(mid_y, sz), gota.font.TextStyle.with_shadow(sz, r, g, b, a))
+}
+
+priv fn emit_fitted_str_mid_y(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    s: str,
+    x: f32,
+    mid_y: f32,
+    max_w: f32,
+    base_sz: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) -> u32 {
+    let tw = gota.font.text_width_str(FONT_ATLAS, s, base_sz)
+    let sz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
+    gota.font.emit_text(FONT_ATLAS, mut w, mut data, s, x, ui_text_mid_y(mid_y, sz), gota.font.TextStyle.with_shadow(sz, r, g, b, a))
+}
+
+priv fn emit_centered_str_in_rect(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    s: str,
+    r: UiRect,
+    pad_x: f32,
+    base_sz: f32,
+    cr: f32,
+    cg: f32,
+    cb: f32,
+    ca: f32,
+) -> u32 {
+    let max_w = gota.math.maxf(12.0, r.w - pad_x * 2.0)
+    let tw = gota.font.text_width_str(FONT_ATLAS, s, base_sz)
+    let sz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
+    let etw = gota.font.text_width_str(FONT_ATLAS, s, sz)
+    gota.font.emit_text(
+        FONT_ATLAS, mut w, mut data, s,
+        r.x + (r.w - etw) * 0.5,
+        ui_text_center_y(r.y, r.h, sz),
+        gota.font.TextStyle.with_shadow(sz, cr, cg, cb, ca),
+    )
 }
 
 priv fn emit_pack_overlay(
@@ -104,48 +146,62 @@ priv fn emit_pack_overlay(
     fh: f32,
 ) {
     let panel = overlay_pack_panel_rect(fw, fh)
+    let sc = pack_panel_scale(panel)
+    let pad = overlay_inner_pad(sc)
+    let rail_l = panel.x + pad
+    let rail_r = panel.x + panel.w - pad
+    let rail_w = rail_r - rail_l
     let left = pack_left_col_rect(panel)
     let right = pack_right_col_rect(panel)
     let close_r = overlay_close_rect(panel)
     let close_hov = ui_rect_hit(close_r, inp.mouse_x, inp.mouse_y)
+    let hdr_cy = close_r.y + close_r.h * 0.5
+    let div_y = overlay_header_divider_y(panel, sc)
 
     let slots = [-1i32; 23]
     let cnt = collect_ui_pack_slots(sim, inp, mut slots)
     let sel = if cnt <= 0 { -1 } else if inp.selected_row >= cnt { cnt - 1 } else if inp.selected_row < 0 { 0 } else { inp.selected_row }
     let max_vis = pack_two_col_max_vis(panel)
     let off = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
+    let has_scroll = cnt > max_vis
+    let scroll_reserve = if has_scroll { 10.0 * sc } else { 0.0 }
 
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
 
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.76)
-    sp += push_stone_tablet_sprite(mut w, mut data, panel, 28.0, 1.04, 1.00, 1.02, 0.99)
-    sp += push_sprite_solid(mut w, mut data, panel.x + 22.0, panel.y + 52.0, panel.w - 44.0, 2.0, 0.76, 0.13, 0.15, 0.88)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, panel.x + 24.0, panel.y + 15.0, 30.0, 1.24, 1.20, 1.16, 0.99)
+    sp += push_stone_tablet_sprite(mut w, mut data, panel, 26.0 * sc, 1.04, 1.00, 1.02, 0.99)
+    sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
+    let hdr_ic = 24.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.56, 1.50, 1.44, 0.99)
     sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
 
-    sp += push_sprite_solid(mut w, mut data, left.x + left.w + 7.0, left.y, 1.5, left.h, 0.36, 0.10, 0.12, 0.62)
+    let vdiv_x = left.x + left.w + (right.x - (left.x + left.w)) * 0.5 - 0.75 * sc
+    sp += push_sprite_solid(mut w, mut data, vdiv_x, left.y, 1.5 * sc, left.h, 0.36, 0.10, 0.12, 0.62)
 
     let eq_slots: [i32; 4] = [sim.weapon_slot, sim.armor_slot, sim.ring_left, sim.ring_right]
     let eq_uvs: [UiUv; 4] = [UV_ICON_WEAPON, UV_ICON_ARMOR, UV_ICON_RING, UV_ICON_RING]
+    let eq_inset = 12.0 * sc
     for eq in 0i32..4i32 {
         let er = pack_equip_slot_rect(panel, eq)
         let sl = eq_slots[eq.to_u64()]
         let has = sl >= 0 && sim.pack[sl.to_u64()].active != 0
         let hov = inp.hover_equip_slot == eq
         sp += push_stone_slot_sprite(mut w, mut data, er, hov, has)
-        let icon_box_sz = gota.math.minf(40.0, er.h - 10.0)
-        let ibox = UiRect { x: er.x + 8.0, y: er.y + (er.h - icon_box_sz) * 0.5, w: icon_box_sz, h: icon_box_sz }
+        let icon_box_sz = gota.math.minf(40.0 * sc, er.h - 20.0 * sc)
+        let ibox = UiRect { x: er.x + eq_inset, y: er.y + (er.h - icon_box_sz) * 0.5, w: icon_box_sz, h: icon_box_sz }
         sp += push_stone_slot_sprite(mut w, mut data, ibox, hov && has, has)
-        let ic_pad: f32 = 5.0
+        let ic_pad = 5.0 * sc
         if has {
             let it = sim.pack[sl.to_u64()]
             let (ir, ig, ib) = item_icon_tint(sim, it)
             sp += push_ui_icon(mut w, mut data, eq_uvs[eq.to_u64()], ibox.x + ic_pad, ibox.y + ic_pad, icon_box_sz - ic_pad * 2.0, ir * 1.18, ig * 1.16, ib * 1.14, 0.99)
             if is_item_known_cursed(it) {
-                sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, er.x + er.w - 34.0, er.y + (er.h - 20.0) * 0.5, 20.0, 1.05, 0.88, 0.88, 0.98)
+                let dsz = 20.0 * sc
+                sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, er.x + er.w - eq_inset - dsz, er.y + (er.h - dsz) * 0.5, dsz, 1.05, 0.88, 0.88, 0.98)
             } else {
-                sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, er.x + er.w - 32.0, er.y + (er.h - 18.0) * 0.5, 18.0, 1.05, 0.96, 0.92, 0.96)
+                let dsz = 18.0 * sc
+                sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, er.x + er.w - eq_inset - dsz, er.y + (er.h - dsz) * 0.5, dsz, 1.05, 0.96, 0.92, 0.96)
             }
         } else {
             sp += push_ui_icon(mut w, mut data, eq_uvs[eq.to_u64()], ibox.x + ic_pad, ibox.y + ic_pad, icon_box_sz - ic_pad * 2.0, 0.36, 0.38, 0.44, 0.42)
@@ -153,15 +209,27 @@ priv fn emit_pack_overlay(
     }
 
     let stats_r = pack_hero_stats_rect(panel)
+    let st_pad = 14.0 * sc
+    let st_line3_cy = stats_r.y + stats_r.h * 0.74
+    let gold_ic = 18.0 * sc
     sp += push_stone_slot_sprite(mut w, mut data, stats_r, false, sim.has_amulet != 0)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_GOLD, stats_r.x + 12.0, stats_r.y + stats_r.h * 0.66 - 3.0, 20.0, 1.10, 1.04, 0.92, 0.98)
-    let amu_sz: f32 = gota.math.minf(48.0, stats_r.h - 24.0)
-    let amu_r = UiRect { x: stats_r.x + stats_r.w - amu_sz - 12.0, y: stats_r.y + (stats_r.h - amu_sz - 14.0) * 0.5, w: amu_sz, h: amu_sz }
+    sp += push_ui_icon(mut w, mut data, UV_ICON_GOLD, stats_r.x + st_pad, st_line3_cy - gold_ic * 0.5, gold_ic, 1.10, 1.04, 0.92, 0.98)
+    let amu_sz = gota.math.minf(42.0 * sc, stats_r.h - 38.0 * sc)
+    let amu_lbl_sz = 9.0 * sc
+    let amu_gap = 5.0 * sc
+    let amu_total_h = amu_sz + amu_gap + ui_text_cap_h(amu_lbl_sz)
+    let amu_r = UiRect {
+        x: stats_r.x + stats_r.w - st_pad - amu_sz,
+        y: stats_r.y + (stats_r.h - amu_total_h) * 0.5,
+        w: amu_sz,
+        h: amu_sz,
+    }
     sp += push_stone_slot_sprite(mut w, mut data, amu_r, sim.has_amulet != 0, sim.has_amulet != 0)
+    let amu_in = 5.0 * sc
     if sim.has_amulet != 0 {
-        sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, amu_r.x + 5.0, amu_r.y + 5.0, amu_sz - 10.0, 1.12, 0.98, 0.92, 1.0)
+        sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, amu_r.x + amu_in, amu_r.y + amu_in, amu_sz - amu_in * 2.0, 1.12, 0.98, 0.92, 1.0)
     } else {
-        sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, amu_r.x + 5.0, amu_r.y + 5.0, amu_sz - 10.0, 0.30, 0.32, 0.38, 0.36)
+        sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, amu_r.x + amu_in, amu_r.y + amu_in, amu_sz - amu_in * 2.0, 0.30, 0.32, 0.38, 0.36)
     }
 
     for t in 0i32..4i32 {
@@ -169,7 +237,17 @@ priv fn emit_pack_overlay(
         let active_t = inp.pack_tab == t.to_u8()
         let hov_t = inp.hover_pack_tab == t
         sp += push_stone_button_sprite(mut w, mut data, tr, active_t || hov_t, active_t)
+        if active_t {
+            let ul_inset = 8.0 * sc
+            sp += push_sprite_solid(mut w, mut data, tr.x + ul_inset, tr.y + tr.h - 3.5 * sc, tr.w - ul_inset * 2.0, 2.5 * sc, 0.94, 0.16, 0.18, 0.98)
+        }
     }
+
+    let gutter_w = 28.0 * sc
+    let row_ic_sz = 22.0 * sc
+    let row_ic_off_x = 8.0 * sc + (gutter_w - row_ic_sz) * 0.5
+    let badge_sz = 18.0 * sc
+    let badge_pad_r = 10.0 * sc
 
     for vr in 0i32..max_vis {
         let idx = off + vr
@@ -177,46 +255,49 @@ priv fn emit_pack_overlay(
         let slot = slots[idx.to_u64()]
         let it = sim.pack[slot.to_u64()]
         let rr = pack_two_col_row_rect(panel, vr)
+        let rw = rr.w - scroll_reserve
         let is_sel = idx == sel
         let is_hov = idx == inp.hover_row
 
         if is_sel {
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.30, 0.055, 0.070, 0.92)
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, 4.0, rr.h, 0.92, 0.16, 0.18, 0.98)
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, 1.2, 0.80, 0.18, 0.20, 0.86)
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y + rr.h - 1.2, rr.w, 1.2, 0.48, 0.09, 0.11, 0.86)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rw, rr.h, 0.30, 0.055, 0.070, 0.92)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, 4.0 * sc, rr.h, 0.92, 0.16, 0.18, 0.98)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rw, 1.2 * sc, 0.80, 0.18, 0.20, 0.86)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y + rr.h - 1.2 * sc, rw, 1.2 * sc, 0.48, 0.09, 0.11, 0.86)
         } else if is_hov {
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.13, 0.14, 0.18, 0.82)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rw, rr.h, 0.13, 0.14, 0.18, 0.82)
         } else if (vr % 2) == 1 {
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rw, rr.h, 0.065, 0.068, 0.088, 0.54)
         }
 
         let (ir, ig, ib) = item_icon_tint(sim, it)
-        sp += push_ui_icon(mut w, mut data, item_icon_uv(it.kind), rr.x + 8.0, rr.y + 2.0, 26.0, ir * 1.18, ig * 1.16, ib * 1.14, 0.99)
+        sp += push_ui_icon(mut w, mut data, item_icon_uv(it.kind), rr.x + row_ic_off_x, rr.y + (rr.h - row_ic_sz) * 0.5, row_ic_sz, ir * 1.18, ig * 1.16, ib * 1.14, 0.99)
 
-        let badge_x = rr.x + rr.w - 26.0
-        if is_item_known_cursed(it) {
-            sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, badge_x, rr.y + 4.0, 22.0, 1.0, 0.86, 0.86, 0.98)
-            badge_x -= 24.0
-        }
+        let badge_x = rr.x + rw - badge_pad_r - badge_sz
         if is_pack_slot_equipped(sim, slot) {
-            sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, badge_x, rr.y + 4.0, 22.0, 1.0, 0.94, 0.90, 0.98)
+            sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, badge_x, rr.y + (rr.h - badge_sz) * 0.5, badge_sz, 1.0, 0.94, 0.90, 0.98)
+            badge_x -= badge_sz + 6.0 * sc
+        }
+        if is_item_known_cursed(it) {
+            sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, badge_x, rr.y + (rr.h - badge_sz) * 0.5, badge_sz, 1.0, 0.86, 0.86, 0.98)
         }
     }
 
-    if cnt > max_vis {
-        let track_x = right.x + right.w + 4.0
-        let track_y = right.y + 36.0
-        let track_h = max_vis.to_f32() * 33.0 - 3.0
-        sp += push_sprite_solid(mut w, mut data, track_x, track_y, 4.0, track_h, 0.09, 0.10, 0.13, 0.85)
+    if has_scroll {
+        let track_w = 3.0 * sc
+        let track_x = right.x + right.w - track_w
+        let track_y = right.y + 38.0 * sc
+        let track_h = max_vis.to_f32() * 34.0 * sc - 3.0 * sc
+        sp += push_sprite_solid(mut w, mut data, track_x, track_y, track_w, track_h, 0.08, 0.09, 0.12, 0.78)
         let frac = max_vis.to_f32() / cnt.to_f32()
-        let thumb_h = gota.math.maxf(22.0, track_h * frac)
+        let thumb_h = gota.math.maxf(22.0 * sc, track_h * frac)
         let scroll_t = off.to_f32() / gota.math.maxf((cnt - max_vis).to_f32(), 1.0)
         let thumb_y = track_y + (track_h - thumb_h) * scroll_t
-        sp += push_sprite_solid(mut w, mut data, track_x, thumb_y, 4.0, thumb_h, 0.82, 0.16, 0.18, 0.94)
+        sp += push_sprite_solid(mut w, mut data, track_x, thumb_y, track_w, thumb_h, 0.56, 0.14, 0.16, 0.86)
     }
 
-    sp += push_sprite_solid(mut w, mut data, right.x, right.y + right.h - 68.0, right.w, 1.5, 0.38, 0.12, 0.14, 0.78)
+    let act_div_y = right.y + right.h - 70.0 * sc
+    sp += push_sprite_solid(mut w, mut data, right.x, act_div_y, right.w, 1.5 * sc, 0.38, 0.12, 0.14, 0.78)
     if sel >= 0 {
         let sel_slot = slots[sel.to_u64()]
         let acts = [0u8; 6]
@@ -233,28 +314,38 @@ priv fn emit_pack_overlay(
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "INVENTORY & EQUIPMENT", panel.x + 58.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(18.0, 0.95, 0.91, 0.84, 0.99))
+    let title_sz = 17.5 * sc
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "INVENTORY & EQUIPMENT", rail_l + 32.0 * sc, ui_text_mid_y(hdr_cy, title_sz), gota.font.TextStyle.with_shadow(title_sz, 0.95, 0.91, 0.84, 0.99))
     let cbuf = [0u8; 80]
     let clen: u64 = 0
     clen = fmt_push_i32(mut cbuf, clen, sim.pack_count())
     clen = fmt_push_str(mut cbuf, clen, "/23 RELICS")
-    let ctw = gota.font.text_width_bytes(FONT_ATLAS, cbuf, clen, 12.0)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, cbuf, clen, close_r.x - 16.0 - ctw, panel.y + 24.0, gota.font.TextStyle.with_shadow(12.0, 0.74, 0.76, 0.82, 0.94))
+    let cnt_sz = 12.0 * sc
+    let ctw = gota.font.text_width_bytes(FONT_ATLAS, cbuf, clen, cnt_sz)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, cbuf, clen, close_r.x - 16.0 * sc - ctw, ui_text_mid_y(hdr_cy, cnt_sz), gota.font.TextStyle.with_shadow(cnt_sz, 0.74, 0.76, 0.82, 0.94))
 
-    let esc_lbl = "[ESC]"
-    let esc_tw = gota.font.text_width_str(FONT_ATLAS, esc_lbl, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, esc_lbl, close_r.x + (close_r.w - esc_tw) * 0.5, close_r.y + 8.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.84, 0.98))
+    q += emit_centered_str_in_rect(mut w, mut data, "[ESC]", close_r, 6.0 * sc, 11.5 * sc, 0.94, 0.90, 0.84, 0.98)
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "EQUIPPED GEAR", left.x + 4.0, left.y + 3.0, gota.font.TextStyle.with_shadow(12.0, 0.90, 0.28, 0.26, 0.98))
+    let eq_hdr_sz = 11.5 * sc
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "EQUIPPED GEAR", left.x, ui_text_center_y(left.y, 18.0 * sc, eq_hdr_sz), gota.font.TextStyle.with_shadow(eq_hdr_sz, 0.90, 0.28, 0.26, 0.98))
 
     for eq in 0i32..4i32 {
         let er = pack_equip_slot_rect(panel, eq)
         let sl = eq_slots[eq.to_u64()]
         let has = sl >= 0 && sim.pack[sl.to_u64()].active != 0
         let hov = inp.hover_equip_slot == eq
-        let icon_box_sz = gota.math.minf(40.0, er.h - 10.0)
-        let tx = er.x + icon_box_sz + 16.0
-        let max_tw = er.w - icon_box_sz - 46.0
+        let icon_box_sz = gota.math.minf(40.0 * sc, er.h - 20.0 * sc)
+        let tx = er.x + eq_inset + icon_box_sz + 12.0 * sc
+        let right_stop = er.x + er.w - eq_inset - (if has { 26.0 * sc } else { 4.0 * sc })
+        let max_tw = gota.math.maxf(40.0 * sc, right_stop - tx)
+
+        let top_sz = 10.0 * sc
+        let val_sz = 12.5 * sc
+        let line_gap = 8.0 * sc
+        let block_h = ui_text_cap_h(top_sz) + line_gap + ui_text_cap_h(val_sz)
+        let block_top = er.y + (er.h - block_h) * 0.5
+        let top_mid = block_top + ui_text_cap_h(top_sz) * 0.5
+        let val_mid = block_top + ui_text_cap_h(top_sz) + line_gap + ui_text_cap_h(val_sz) * 0.5
 
         let top_buf = [0u8; 80]
         let top_len: u64 = 0
@@ -269,7 +360,7 @@ priv fn emit_pack_overlay(
         } else {
             top_len = fmt_push_str(mut top_buf, top_len, if hov && has { "RIGHT RING  [R] REMOVE" } else { "RIGHT RING" })
         }
-        q += emit_fitted_text_bytes(mut w, mut data, top_buf, top_len, tx, er.y + 8.0, max_tw, 10.5, if hov { 0.98 } else { 0.78 }, if hov { 0.44 } else { 0.74 }, if hov { 0.36 } else { 0.72 }, 0.94)
+        q += emit_fitted_text_mid_y(mut w, mut data, top_buf, top_len, tx, top_mid, max_tw, top_sz, if hov { 0.98 } else { 0.74 }, if hov { 0.44 } else { 0.72 }, if hov { 0.36 } else { 0.70 }, 0.94)
 
         let val_buf = [0u8; 80]
         let val_len: u64 = 0
@@ -291,8 +382,8 @@ priv fn emit_pack_overlay(
         } else {
             val_len = fmt_push_str(mut val_buf, val_len, "EMPTY SOCKET")
         }
-        q += emit_fitted_text_bytes(
-            mut w, mut data, val_buf, val_len, tx, er.y + er.h * 0.50, max_tw + 14.0, 12.5,
+        q += emit_fitted_text_mid_y(
+            mut w, mut data, val_buf, val_len, tx, val_mid, max_tw, val_sz,
             if has { 0.95 } else { 0.52 },
             if has { 0.91 } else { 0.54 },
             if has { 0.84 } else { 0.60 },
@@ -300,7 +391,8 @@ priv fn emit_pack_overlay(
         )
     }
 
-    let stats_max_w = stats_r.w - amu_sz - 34.0
+    let stats_max_w = gota.math.maxf(60.0 * sc, (amu_r.x - 12.0 * sc) - (stats_r.x + st_pad))
+    let st_sz = 11.5 * sc
     let st1 = [0u8; 80]
     let st1_len = fmt_push_str(mut st1, 0, "ATK ")
     let atk_b = [0u8; 80]
@@ -308,7 +400,7 @@ priv fn emit_pack_overlay(
     for k in 0u64..atk_l { st1_len = fmt_push_byte(mut st1, st1_len, atk_b[k]) }
     st1_len = fmt_push_str(mut st1, st1_len, "  |  AC ")
     st1_len = fmt_push_i32(mut st1, st1_len, sim.display_arm())
-    q += emit_fitted_text_bytes(mut w, mut data, st1, st1_len, stats_r.x + 12.0, stats_r.y + stats_r.h * 0.16, stats_max_w, 11.5, 0.94, 0.90, 0.82, 0.96)
+    q += emit_fitted_text_mid_y(mut w, mut data, st1, st1_len, stats_r.x + st_pad, stats_r.y + stats_r.h * 0.26, stats_max_w, st_sz, 0.94, 0.90, 0.82, 0.96)
 
     let st2 = [0u8; 80]
     let st2_len = fmt_push_str(mut st2, 0, "STR ")
@@ -319,45 +411,49 @@ priv fn emit_pack_overlay(
     st2_len = fmt_push_i32(mut st2, st2_len, sim.hp)
     st2_len = fmt_push_byte(mut st2, st2_len, 47)
     st2_len = fmt_push_i32(mut st2, st2_len, sim.max_hp)
-    q += emit_fitted_text_bytes(mut w, mut data, st2, st2_len, stats_r.x + 12.0, stats_r.y + stats_r.h * 0.41, stats_max_w, 11.5, 0.88, 0.85, 0.80, 0.95)
+    q += emit_fitted_text_mid_y(mut w, mut data, st2, st2_len, stats_r.x + st_pad, stats_r.y + stats_r.h * 0.50, stats_max_w, st_sz, 0.88, 0.85, 0.80, 0.95)
 
     let st3 = [0u8; 80]
     let st3_len = fmt_push_i32(mut st3, 0, sim.gold)
     st3_len = fmt_push_str(mut st3, st3_len, " GOLD  |  DEPTH ")
     st3_len = fmt_push_i32(mut st3, st3_len, sim.level)
-    q += emit_fitted_text_bytes(mut w, mut data, st3, st3_len, stats_r.x + 36.0, stats_r.y + stats_r.h * 0.66, stats_max_w - 24.0, 11.5, 0.96, 0.86, 0.56, 0.98)
+    let st3_x = stats_r.x + st_pad + gold_ic + 6.0 * sc
+    q += emit_fitted_text_mid_y(mut w, mut data, st3, st3_len, st3_x, st_line3_cy, gota.math.maxf(40.0 * sc, (amu_r.x - 12.0 * sc) - st3_x), st_sz, 0.96, 0.86, 0.56, 0.98)
 
     let amu_lbl = "AMULET"
-    let amu_tw = gota.font.text_width_str(FONT_ATLAS, amu_lbl, 9.0)
+    let amu_tw = gota.font.text_width_str(FONT_ATLAS, amu_lbl, amu_lbl_sz)
     q += gota.font.emit_text(
         FONT_ATLAS, mut w, mut data, amu_lbl,
-        amu_r.x + (amu_r.w - amu_tw) * 0.5, amu_r.y + amu_r.h + 3.0,
-        gota.font.TextStyle.with_shadow(9.0, if sim.has_amulet != 0 { 0.98 } else { 0.50 }, if sim.has_amulet != 0 { 0.34 } else { 0.52 }, if sim.has_amulet != 0 { 0.28 } else { 0.58 }, 0.94),
+        amu_r.x + (amu_r.w - amu_tw) * 0.5, amu_r.y + amu_r.h + amu_gap,
+        gota.font.TextStyle.with_shadow(amu_lbl_sz, if sim.has_amulet != 0 { 0.98 } else { 0.54 }, if sim.has_amulet != 0 { 0.34 } else { 0.56 }, if sim.has_amulet != 0 { 0.28 } else { 0.62 }, 0.94),
     )
 
     for t in 0i32..4i32 {
         let tr = pack_filter_tab_rect(panel, t)
         let active_t = inp.pack_tab == t.to_u8()
         let lbl = pack_tab_label(t)
-        let tw = gota.font.text_width_str(FONT_ATLAS, lbl, 11.5)
-        q += gota.font.emit_text(
-            FONT_ATLAS, mut w, mut data, lbl,
-            tr.x + (tr.w - tw) * 0.5, tr.y + 8.0,
-            gota.font.TextStyle.with_shadow(11.5, if active_t { 0.99 } else { 0.74 }, if active_t { 0.94 } else { 0.74 }, if active_t { 0.86 } else { 0.76 }, 0.98),
+        q += emit_centered_str_in_rect(
+            mut w, mut data, lbl, tr, 6.0 * sc, 11.5 * sc,
+            if active_t { 0.99 } else { 0.74 },
+            if active_t { 0.94 } else { 0.74 },
+            if active_t { 0.86 } else { 0.76 },
+            0.98,
         )
     }
 
     if cnt == 0 {
         let empty = if inp.pack_tab == PACK_TAB_ALL { "YOUR PACK IS EMPTY." } else { "NO RELICS IN THIS CATEGORY." }
-        let ew = gota.font.text_width_str(FONT_ATLAS, empty, 14.0)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, empty, right.x + (right.w - ew) * 0.5, right.y + right.h * 0.40, gota.font.TextStyle.with_shadow(14.0, 0.70, 0.72, 0.78, 0.92))
+        let ew = gota.font.text_width_str(FONT_ATLAS, empty, 14.0 * sc)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, empty, right.x + (right.w - ew) * 0.5, ui_text_mid_y(right.y + right.h * 0.44, 14.0 * sc), gota.font.TextStyle.with_shadow(14.0 * sc, 0.70, 0.72, 0.78, 0.92))
     } else {
+        let text_rail_off = 8.0 * sc + gutter_w + 6.0 * sc
         for vr in 0i32..max_vis {
             let idx = off + vr
             if idx >= cnt { break }
             let slot = slots[idx.to_u64()]
             let it = sim.pack[slot.to_u64()]
             let rr = pack_two_col_row_rect(panel, vr)
+            let rw = rr.w - scroll_reserve
             let is_sel = idx == sel
 
             let lbuf = [0u8; 80]
@@ -370,12 +466,12 @@ priv fn emit_pack_overlay(
                 llen = fmt_push_byte(mut lbuf, llen, name_buf[k])
             }
 
-            let right_pad: f32 = 14.0
-            if is_pack_slot_equipped(sim, slot) { right_pad += 26.0 }
-            if is_item_known_cursed(it) { right_pad += 26.0 }
-            let max_tw = rr.w - 42.0 - right_pad
-            q += emit_fitted_text_bytes(
-                mut w, mut data, lbuf, llen, rr.x + 38.0, rr.y + 8.0, max_tw, 13.5,
+            let right_pad = badge_pad_r + 6.0 * sc
+            if is_pack_slot_equipped(sim, slot) { right_pad += badge_sz + 6.0 * sc }
+            if is_item_known_cursed(it) { right_pad += badge_sz + 6.0 * sc }
+            let max_tw = gota.math.maxf(60.0 * sc, rw - text_rail_off - right_pad)
+            q += emit_fitted_text_mid_y(
+                mut w, mut data, lbuf, llen, rr.x + text_rail_off, rr.y + rr.h * 0.5, max_tw, 13.0 * sc,
                 if is_sel { 0.99 } else { 0.89 },
                 if is_sel { 0.95 } else { 0.86 },
                 if is_sel { 0.88 } else { 0.80 },
@@ -395,19 +491,15 @@ priv fn emit_pack_overlay(
             } else if sel_slot == sim.weapon_slot {
                 dlen = fmt_push_str(mut dbuf, dlen, "   |   EQUIPPED WEAPON")
             }
-            q += emit_fitted_text_bytes(mut w, mut data, dbuf, dlen, right.x + 4.0, right.y + right.h - 58.0, right.w - 8.0, 11.5, 0.86, 0.80, 0.74, 0.94)
+            let hint_mid_y = act_div_y + (right.y + right.h - 34.0 * sc - act_div_y) * 0.5
+            q += emit_fitted_text_mid_y(mut w, mut data, dbuf, dlen, right.x, hint_mid_y, right.w, 11.5 * sc, 0.86, 0.80, 0.74, 0.94)
 
             let acts = [0u8; 6]
             let ac = pack_row_actions(sim, sel_slot, mut acts)
             for bi in 0i32..ac {
                 let br = pack_two_col_action_btn_rect(panel, bi, ac)
                 let lbl = action_btn_label(acts[bi.to_u64()])
-                let sz: f32 = 11.0
-                let tw = gota.font.text_width_str(FONT_ATLAS, lbl, sz)
-                let sc = if tw > br.w - 14.0 { (br.w - 14.0) / gota.math.maxf(tw, 1.0) } else { 1.0 }
-                let esz = sz * sc
-                let etw = gota.font.text_width_str(FONT_ATLAS, lbl, esz)
-                q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, br.x + (br.w - etw) * 0.5, br.y + (br.h - esz) * 0.5, gota.font.TextStyle.with_shadow(esz, 0.96, 0.92, 0.86, 0.98))
+                q += emit_centered_str_in_rect(mut w, mut data, lbl, br, 8.0 * sc, 11.0 * sc, 0.96, 0.92, 0.86, 0.98)
             }
         }
     }
@@ -425,8 +517,15 @@ priv fn emit_picker_overlay(
     fh: f32,
 ) {
     let panel = overlay_panel_rect(fw, fh)
+    let sc = overlay_panel_scale(panel)
+    let pad = overlay_inner_pad(sc)
+    let rail_l = panel.x + pad
+    let rail_r = panel.x + panel.w - pad
+    let rail_w = rail_r - rail_l
     let close_r = overlay_close_rect(panel)
     let close_hov = ui_rect_hit(close_r, inp.mouse_x, inp.mouse_y)
+    let hdr_cy = close_r.y + close_r.h * 0.5
+    let div_y = overlay_header_divider_y(panel, sc)
 
     let slots = [-1i32; 23]
     let cnt = collect_ui_pack_slots(sim, inp, mut slots)
@@ -438,9 +537,15 @@ priv fn emit_picker_overlay(
     let sp: u32 = 0
 
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.74)
-    sp += push_stone_tablet_sprite(mut w, mut data, panel, 28.0, 1.04, 1.00, 1.02, 0.99)
-    sp += push_sprite_solid(mut w, mut data, panel.x + 22.0, panel.y + 54.0, panel.w - 44.0, 2.0, 0.76, 0.13, 0.15, 0.88)
+    sp += push_stone_tablet_sprite(mut w, mut data, panel, 26.0 * sc, 1.04, 1.00, 1.02, 0.99)
+    sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
     sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
+
+    let gutter_w = 28.0 * sc
+    let row_ic_sz = 22.0 * sc
+    let row_ic_off_x = 8.0 * sc + (gutter_w - row_ic_sz) * 0.5
+    let badge_sz = 18.0 * sc
+    let badge_pad_r = 10.0 * sc
 
     for vr in 0i32..max_vis {
         let idx = off + vr
@@ -452,21 +557,21 @@ priv fn emit_picker_overlay(
         let is_hov = idx == inp.hover_row
         if is_sel {
             sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.30, 0.055, 0.070, 0.92)
-            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, 4.0, rr.h, 0.92, 0.16, 0.18, 0.98)
+            sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, 4.0 * sc, rr.h, 0.92, 0.16, 0.18, 0.98)
         } else if is_hov {
             sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.13, 0.14, 0.18, 0.82)
         } else if (vr % 2) == 1 {
             sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54)
         }
         let (ir, ig, ib) = item_icon_tint(sim, it)
-        sp += push_ui_icon(mut w, mut data, item_icon_uv(it.kind), rr.x + 8.0, rr.y + 2.5, 24.0, ir, ig, ib, 0.99)
-        let badge_x = rr.x + rr.w - 26.0
-        if is_item_known_cursed(it) {
-            sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, badge_x, rr.y + 3.5, 22.0, 1.0, 0.86, 0.86, 0.98)
-            badge_x -= 24.0
-        }
+        sp += push_ui_icon(mut w, mut data, item_icon_uv(it.kind), rr.x + row_ic_off_x, rr.y + (rr.h - row_ic_sz) * 0.5, row_ic_sz, ir, ig, ib, 0.99)
+        let badge_x = rr.x + rr.w - badge_pad_r - badge_sz
         if is_pack_slot_equipped(sim, slot) {
-            sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, badge_x, rr.y + 3.5, 22.0, 1.0, 0.94, 0.90, 0.98)
+            sp += push_ui_icon(mut w, mut data, UV_ICON_EQUIPPED, badge_x, rr.y + (rr.h - badge_sz) * 0.5, badge_sz, 1.0, 0.94, 0.90, 0.98)
+            badge_x -= badge_sz + 6.0 * sc
+        }
+        if is_item_known_cursed(it) {
+            sp += push_ui_icon(mut w, mut data, UV_ICON_CURSED, badge_x, rr.y + (rr.h - badge_sz) * 0.5, badge_sz, 1.0, 0.86, 0.86, 0.98)
         }
     }
 
@@ -476,16 +581,15 @@ priv fn emit_picker_overlay(
     let q: u32 = 0
 
     let title = picker_title(inp.pending_action)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, title, panel.x + 28.0, panel.y + 22.0, gota.font.TextStyle.with_shadow(18.0, 0.95, 0.91, 0.84, 0.98))
-    let esc_lbl = "[ESC]"
-    let esc_tw = gota.font.text_width_str(FONT_ATLAS, esc_lbl, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, esc_lbl, close_r.x + (close_r.w - esc_tw) * 0.5, close_r.y + 8.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, title, rail_l, ui_text_mid_y(hdr_cy, 17.5 * sc), gota.font.TextStyle.with_shadow(17.5 * sc, 0.95, 0.91, 0.84, 0.98))
+    q += emit_centered_str_in_rect(mut w, mut data, "[ESC]", close_r, 6.0 * sc, 11.5 * sc, 0.94, 0.90, 0.84, 0.98)
 
     if cnt == 0 {
         let empty = "NOTHING SUITABLE IN YOUR PACK."
-        let ew = gota.font.text_width_str(FONT_ATLAS, empty, 15.0)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, empty, panel.x + (panel.w - ew) * 0.5, panel.y + panel.h * 0.44, gota.font.TextStyle.with_shadow(15.0, 0.74, 0.72, 0.68, 0.92))
+        let ew = gota.font.text_width_str(FONT_ATLAS, empty, 14.5 * sc)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, empty, panel.x + (panel.w - ew) * 0.5, ui_text_mid_y(panel.y + panel.h * 0.48, 14.5 * sc), gota.font.TextStyle.with_shadow(14.5 * sc, 0.74, 0.72, 0.68, 0.92))
     } else {
+        let text_rail_off = 8.0 * sc + gutter_w + 6.0 * sc
         for vr in 0i32..max_vis {
             let idx = off + vr
             if idx >= cnt { break }
@@ -500,13 +604,16 @@ priv fn emit_picker_overlay(
             let name_buf = [0u8; 80]
             let name_len = sim.format_item_name(it, slot, mut name_buf)
             for k in 0u64..name_len { llen = fmt_push_byte(mut lbuf, llen, name_buf[k]) }
-            q += emit_fitted_text_bytes(mut w, mut data, lbuf, llen, rr.x + 40.0, rr.y + 7.5, rr.w - 96.0, 14.0, if is_sel { 0.99 } else { 0.89 }, if is_sel { 0.95 } else { 0.86 }, if is_sel { 0.88 } else { 0.80 }, 0.98)
+            let right_pad = badge_pad_r + 6.0 * sc
+            if is_pack_slot_equipped(sim, slot) { right_pad += badge_sz + 6.0 * sc }
+            if is_item_known_cursed(it) { right_pad += badge_sz + 6.0 * sc }
+            q += emit_fitted_text_mid_y(mut w, mut data, lbuf, llen, rr.x + text_rail_off, rr.y + rr.h * 0.5, rr.w - text_rail_off - right_pad, 13.5 * sc, if is_sel { 0.99 } else { 0.89 }, if is_sel { 0.95 } else { 0.86 }, if is_sel { 0.88 } else { 0.80 }, 0.98)
         }
     }
 
     let hint = "PRESS ITEM LETTER [a-w], [ENTER], OR CLICK A RELIC  |  [ESC] CANCEL"
-    let htw = gota.font.text_width_str(FONT_ATLAS, hint, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, hint, panel.x + (panel.w - htw) * 0.5, panel.y + panel.h - 32.0, gota.font.TextStyle.with_shadow(11.5, 0.74, 0.76, 0.82, 0.92))
+    let ftr_r = UiRect { x: rail_l, y: panel.y + panel.h - 52.0 * sc, w: rail_w, h: 24.0 * sc }
+    q += emit_centered_str_in_rect(mut w, mut data, hint, ftr_r, 4.0 * sc, 11.0 * sc, 0.74, 0.76, 0.82, 0.92)
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
 }
 
@@ -520,39 +627,58 @@ priv fn emit_codex_overlay(
     fh: f32,
 ) {
     let panel = overlay_panel_rect(fw, fh)
+    let sc = overlay_panel_scale(panel)
+    let pad = overlay_inner_pad(sc)
+    let rail_l = panel.x + pad
+    let rail_r = panel.x + panel.w - pad
+    let rail_w = rail_r - rail_l
     let close_r = overlay_close_rect(panel)
     let close_hov = ui_rect_hit(close_r, inp.mouse_x, inp.mouse_y)
+    let hdr_cy = close_r.y + close_r.h * 0.5
+    let div_y = overlay_header_divider_y(panel, sc)
+
     let total_entries = count_codex_entries(sim)
     let max_vis = overlay_codex_max_vis(panel)
     let skip = clamp_scroll_offset(inp.scroll_offset, total_entries, max_vis)
+    let has_scroll = total_entries > max_vis
+    let scroll_reserve = if has_scroll { 10.0 * sc } else { 0.0 }
 
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
 
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.76)
-    sp += push_stone_tablet_sprite(mut w, mut data, panel, 28.0, 1.04, 1.00, 1.02, 0.99)
-    sp += push_sprite_solid(mut w, mut data, panel.x + 22.0, panel.y + 54.0, panel.w - 44.0, 2.0, 0.76, 0.13, 0.15, 0.88)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, panel.x + 24.0, panel.y + 16.0, 28.0, 1.0, 0.95, 0.88, 0.98)
+    sp += push_stone_tablet_sprite(mut w, mut data, panel, 26.0 * sc, 1.04, 1.00, 1.02, 0.99)
+    sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
+    let hdr_ic = 24.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.06, 1.00, 0.94, 0.98)
     sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
 
-    let cat_y = panel.y + 62.0
-    let cat_x = panel.x + 28.0
-    let cat_w = (panel.w - 56.0) * 0.25
+    let cat_cy = div_y + 20.0 * sc
+    let cat_w = rail_w * 0.25
+    let cat_ic = 20.0 * sc
     let cat_uvs: [UiUv; 4] = [UV_ICON_POTION, UV_ICON_SCROLL, UV_ICON_RING, UV_ICON_WAND]
     for c in 0u64..4u64 {
-        let cx = cat_x + c.to_f32() * cat_w
-        sp += push_ui_icon(mut w, mut data, cat_uvs[c], cx, cat_y, 20.0, 1.0, 0.94, 0.88, 0.96)
+        let cx = rail_l + c.to_f32() * cat_w
+        sp += push_ui_icon(mut w, mut data, cat_uvs[c], cx, cat_cy - cat_ic * 0.5, cat_ic, 1.06, 1.00, 0.94, 0.96)
     }
+
+    let list_y0 = div_y + 38.0 * sc
+    let row_pitch = 32.0 * sc
+    let row_h = 29.0 * sc
+    let row_w = rail_w - scroll_reserve
+    let gutter_w = 28.0 * sc
+    let row_ic = 22.0 * sc
+    let row_ic_off_x = 8.0 * sc + (gutter_w - row_ic) * 0.5
 
     let total: i32 = 0
     let row_vis: i32 = 0
     for i in 0u64..MAX_POTIONS {
         if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 {
             if total >= skip && row_vis < max_vis {
-                let rr = UiRect { x: panel.x + 28.0, y: panel.y + 90.0 + row_vis.to_f32() * 32.0, w: panel.w - 56.0, h: 29.0 }
-                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54) }
+                let ry = list_y0 + row_vis.to_f32() * row_pitch
+                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rail_l, ry, row_w, row_h, 0.065, 0.068, 0.088, 0.54) }
                 let (pr, pg, pb) = potion_tint(sim.pot_color[i])
-                sp += push_ui_icon(mut w, mut data, UV_ICON_POTION, rr.x + 8.0, rr.y + 2.5, 24.0, gota.math.lerpf(0.68, pr, 0.76), gota.math.lerpf(0.64, pg, 0.78), gota.math.lerpf(0.66, pb, 0.78), 0.98)
+                sp += push_ui_icon(mut w, mut data, UV_ICON_POTION, rail_l + row_ic_off_x, ry + (row_h - row_ic) * 0.5, row_ic, gota.math.lerpf(0.68, pr, 0.76), gota.math.lerpf(0.64, pg, 0.78), gota.math.lerpf(0.66, pb, 0.78), 0.98)
                 row_vis += 1
             }
             total += 1
@@ -561,9 +687,9 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_SCROLLS {
         if sim.scr_known[i] != 0 || sim.scr_call[i].len > 0 {
             if total >= skip && row_vis < max_vis {
-                let rr = UiRect { x: panel.x + 28.0, y: panel.y + 90.0 + row_vis.to_f32() * 32.0, w: panel.w - 56.0, h: 29.0 }
-                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54) }
-                sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, rr.x + 8.0, rr.y + 2.5, 24.0, 1.0, 0.96, 0.90, 0.98)
+                let ry = list_y0 + row_vis.to_f32() * row_pitch
+                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rail_l, ry, row_w, row_h, 0.065, 0.068, 0.088, 0.54) }
+                sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, rail_l + row_ic_off_x, ry + (row_h - row_ic) * 0.5, row_ic, 1.0, 0.96, 0.90, 0.98)
                 row_vis += 1
             }
             total += 1
@@ -572,10 +698,10 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_RINGS {
         if sim.ring_known[i] != 0 || sim.ring_call[i].len > 0 {
             if total >= skip && row_vis < max_vis {
-                let rr = UiRect { x: panel.x + 28.0, y: panel.y + 90.0 + row_vis.to_f32() * 32.0, w: panel.w - 56.0, h: 29.0 }
-                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54) }
+                let ry = list_y0 + row_vis.to_f32() * row_pitch
+                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rail_l, ry, row_w, row_h, 0.065, 0.068, 0.088, 0.54) }
                 let (rr2, rg2, rb2) = potion_tint(sim.ring_stone[i])
-                sp += push_ui_icon(mut w, mut data, UV_ICON_RING, rr.x + 8.0, rr.y + 2.5, 24.0, gota.math.lerpf(0.76, rr2, 0.55), gota.math.lerpf(0.74, rg2, 0.55), gota.math.lerpf(0.76, rb2, 0.55), 0.98)
+                sp += push_ui_icon(mut w, mut data, UV_ICON_RING, rail_l + row_ic_off_x, ry + (row_h - row_ic) * 0.5, row_ic, gota.math.lerpf(0.76, rr2, 0.55), gota.math.lerpf(0.74, rg2, 0.55), gota.math.lerpf(0.76, rb2, 0.55), 0.98)
                 row_vis += 1
             }
             total += 1
@@ -584,13 +710,28 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_STICKS {
         if sim.stick_known[i] != 0 || sim.stick_call[i].len > 0 {
             if total >= skip && row_vis < max_vis {
-                let rr = UiRect { x: panel.x + 28.0, y: panel.y + 90.0 + row_vis.to_f32() * 32.0, w: panel.w - 56.0, h: 29.0 }
-                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rr.x, rr.y, rr.w, rr.h, 0.065, 0.068, 0.088, 0.54) }
-                sp += push_ui_icon(mut w, mut data, UV_ICON_WAND, rr.x + 8.0, rr.y + 2.5, 24.0, 1.0, 0.94, 0.88, 0.98)
+                let ry = list_y0 + row_vis.to_f32() * row_pitch
+                if (row_vis % 2) == 1 { sp += push_sprite_solid(mut w, mut data, rail_l, ry, row_w, row_h, 0.065, 0.068, 0.088, 0.54) }
+                sp += push_ui_icon(mut w, mut data, UV_ICON_WAND, rail_l + row_ic_off_x, ry + (row_h - row_ic) * 0.5, row_ic, 1.0, 0.94, 0.88, 0.98)
                 row_vis += 1
             }
             total += 1
         }
+    }
+
+    if has_scroll {
+        let track_w = 3.0 * sc
+        let track_x = rail_r - track_w
+        let track_h = max_vis.to_f32() * row_pitch - 3.0 * sc
+        sp += push_sprite_solid(mut w, mut data, track_x, list_y0, track_w, track_h, 0.08, 0.09, 0.12, 0.78)
+        let frac = max_vis.to_f32() / total_entries.to_f32()
+        let thumb_h = gota.math.maxf(22.0 * sc, track_h * frac)
+        let scroll_t = skip.to_f32() / gota.math.maxf((total_entries - max_vis).to_f32(), 1.0)
+        let thumb_y = list_y0 + (track_h - thumb_h) * scroll_t
+        sp += push_sprite_solid(mut w, mut data, track_x, thumb_y, track_w, thumb_h, 0.56, 0.14, 0.16, 0.86)
+    }
+    if total_entries > 0 {
+        sp += push_sprite_solid(mut w, mut data, rail_l, panel.y + panel.h - 62.0 * sc, rail_w, 1.5 * sc, 0.36, 0.11, 0.13, 0.68)
     }
 
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
@@ -598,10 +739,9 @@ priv fn emit_codex_overlay(
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "DISCOVERIES CODEX  [D]", panel.x + 58.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(18.0, 0.95, 0.91, 0.84, 0.98))
-    let esc_lbl = "[ESC]"
-    let esc_tw = gota.font.text_width_str(FONT_ATLAS, esc_lbl, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, esc_lbl, close_r.x + (close_r.w - esc_tw) * 0.5, close_r.y + 8.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.84, 0.98))
+    let title_sz = 17.5 * sc
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "DISCOVERIES CODEX  [D]", rail_l + 32.0 * sc, ui_text_mid_y(hdr_cy, title_sz), gota.font.TextStyle.with_shadow(title_sz, 0.95, 0.91, 0.84, 0.98))
+    q += emit_centered_str_in_rect(mut w, mut data, "[ESC]", close_r, 6.0 * sc, 11.5 * sc, 0.94, 0.90, 0.84, 0.98)
 
     let pk: i32 = 0
     for i in 0u64..MAX_POTIONS { if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 { pk += 1 } }
@@ -614,22 +754,26 @@ priv fn emit_codex_overlay(
     let cat_counts: [i32; 4] = [pk, sk, rk, wk]
     let cat_totals: [i32; 4] = [14, 18, 14, 14]
     let cat_names: [str; 4] = ["PHIALS ", "SCROLLS ", "RINGS ", "WANDS "]
+    let cat_sz = 11.5 * sc
     for c in 0u64..4u64 {
-        let cx = cat_x + c.to_f32() * cat_w + 25.0
+        let cx = rail_l + c.to_f32() * cat_w + cat_ic + 6.0 * sc
         let cb = [0u8; 80]
         let cl = fmt_push_str(mut cb, 0, cat_names[c])
         cl = fmt_push_i32(mut cb, cl, cat_counts[c])
         cl = fmt_push_byte(mut cb, cl, 47)
         cl = fmt_push_i32(mut cb, cl, cat_totals[c])
-        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, cb, cl, cx, cat_y + 4.5, gota.font.TextStyle.with_shadow(11.5, 0.80, 0.82, 0.86, 0.94))
+        q += emit_fitted_text_mid_y(mut w, mut data, cb, cl, cx, cat_cy, cat_w - cat_ic - 14.0 * sc, cat_sz, 0.80, 0.82, 0.86, 0.94)
     }
 
+    let text_rail_x = rail_l + 8.0 * sc + gutter_w + 6.0 * sc
+    let text_max_w = row_w - (8.0 * sc + gutter_w + 6.0 * sc) - 10.0 * sc
+    let row_sz = 13.0 * sc
     let t2: i32 = 0
     let rv2: i32 = 0
     for i in 0u64..MAX_POTIONS {
         if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 {
             if t2 >= skip && rv2 < max_vis {
-                let ry = panel.y + 90.0 + rv2.to_f32() * 32.0
+                let ry_mid = list_y0 + rv2.to_f32() * row_pitch + row_h * 0.5
                 let buf = [0u8; 80]
                 let len: u64 = 0
                 len = fmt_push_upper_str(mut buf, len, potion_color_name(sim.pot_color[i]))
@@ -641,7 +785,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.pot_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_fitted_text_bytes(mut w, mut data, buf, len, panel.x + 68.0, ry + 7.5, panel.w - 104.0, 13.5, 0.94, 0.88, 0.82, 0.96)
+                q += emit_fitted_text_mid_y(mut w, mut data, buf, len, text_rail_x, ry_mid, text_max_w, row_sz, 0.94, 0.88, 0.82, 0.96)
                 rv2 += 1
             }
             t2 += 1
@@ -650,7 +794,7 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_SCROLLS {
         if sim.scr_known[i] != 0 || sim.scr_call[i].len > 0 {
             if t2 >= skip && rv2 < max_vis {
-                let ry = panel.y + 90.0 + rv2.to_f32() * 32.0
+                let ry_mid = list_y0 + rv2.to_f32() * row_pitch + row_h * 0.5
                 let buf = [0u8; 80]
                 let len: u64 = 0
                 len = fmt_push_str(mut buf, len, "TABLET \"")
@@ -663,7 +807,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.scr_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_fitted_text_bytes(mut w, mut data, buf, len, panel.x + 68.0, ry + 7.5, panel.w - 104.0, 13.5, 0.92, 0.90, 0.84, 0.96)
+                q += emit_fitted_text_mid_y(mut w, mut data, buf, len, text_rail_x, ry_mid, text_max_w, row_sz, 0.92, 0.90, 0.84, 0.96)
                 rv2 += 1
             }
             t2 += 1
@@ -672,7 +816,7 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_RINGS {
         if sim.ring_known[i] != 0 || sim.ring_call[i].len > 0 {
             if t2 >= skip && rv2 < max_vis {
-                let ry = panel.y + 90.0 + rv2.to_f32() * 32.0
+                let ry_mid = list_y0 + rv2.to_f32() * row_pitch + row_h * 0.5
                 let buf = [0u8; 80]
                 let len: u64 = 0
                 len = fmt_push_upper_str(mut buf, len, ring_stone_name(sim.ring_stone[i]))
@@ -684,7 +828,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.ring_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_fitted_text_bytes(mut w, mut data, buf, len, panel.x + 68.0, ry + 7.5, panel.w - 104.0, 13.5, 0.95, 0.82, 0.80, 0.96)
+                q += emit_fitted_text_mid_y(mut w, mut data, buf, len, text_rail_x, ry_mid, text_max_w, row_sz, 0.95, 0.82, 0.80, 0.96)
                 rv2 += 1
             }
             t2 += 1
@@ -693,7 +837,7 @@ priv fn emit_codex_overlay(
     for i in 0u64..MAX_STICKS {
         if sim.stick_known[i] != 0 || sim.stick_call[i].len > 0 {
             if t2 >= skip && rv2 < max_vis {
-                let ry = panel.y + 90.0 + rv2.to_f32() * 32.0
+                let ry_mid = list_y0 + rv2.to_f32() * row_pitch + row_h * 0.5
                 let buf = [0u8; 80]
                 let len: u64 = 0
                 len = fmt_push_upper_str(mut buf, len, stick_material_name(sim.stick_is_staff[i], sim.stick_mat[i]))
@@ -705,7 +849,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.stick_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_fitted_text_bytes(mut w, mut data, buf, len, panel.x + 68.0, ry + 7.5, panel.w - 104.0, 13.5, 0.88, 0.84, 0.76, 0.96)
+                q += emit_fitted_text_mid_y(mut w, mut data, buf, len, text_rail_x, ry_mid, text_max_w, row_sz, 0.88, 0.84, 0.76, 0.96)
                 rv2 += 1
             }
             t2 += 1
@@ -714,15 +858,15 @@ priv fn emit_codex_overlay(
 
     if total == 0 {
         let msg = "NO RELICS IDENTIFIED OR INSCRIBED YET."
-        let mw = gota.font.text_width_str(FONT_ATLAS, msg, 15.0)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, msg, panel.x + (panel.w - mw) * 0.5, panel.y + panel.h * 0.46, gota.font.TextStyle.with_shadow(15.0, 0.74, 0.76, 0.82, 0.92))
+        let mw = gota.font.text_width_str(FONT_ATLAS, msg, 14.5 * sc)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, msg, panel.x + (panel.w - mw) * 0.5, ui_text_mid_y(panel.y + panel.h * 0.48, 14.5 * sc), gota.font.TextStyle.with_shadow(14.5 * sc, 0.74, 0.76, 0.82, 0.92))
         let sub = "QUAFF PHIALS, READ TABLETS, OR PRESS [c] TO NAME AN UNKNOWN RELIC."
-        let sw = gota.font.text_width_str(FONT_ATLAS, sub, 12.0)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, sub, panel.x + (panel.w - sw) * 0.5, panel.y + panel.h * 0.54, gota.font.TextStyle.with_shadow(12.0, 0.60, 0.64, 0.72, 0.88))
+        let sw = gota.font.text_width_str(FONT_ATLAS, sub, 11.5 * sc)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, sub, panel.x + (panel.w - sw) * 0.5, ui_text_mid_y(panel.y + panel.h * 0.56, 11.5 * sc), gota.font.TextStyle.with_shadow(11.5 * sc, 0.60, 0.64, 0.72, 0.88))
     } else {
         let footer = "[UP/DOWN / WHEEL] SCROLL   |   [c] NAME UNKNOWN RELIC   |   [ESC] CLOSE"
-        let ftw = gota.font.text_width_str(FONT_ATLAS, footer, 11.0)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, footer, panel.x + (panel.w - ftw) * 0.5, panel.y + panel.h - 32.0, gota.font.TextStyle.with_shadow(11.0, 0.70, 0.74, 0.80, 0.92))
+        let ftr_r = UiRect { x: rail_l, y: panel.y + panel.h - 54.0 * sc, w: rail_w, h: 24.0 * sc }
+        q += emit_centered_str_in_rect(mut w, mut data, footer, ftr_r, 4.0 * sc, 11.0 * sc, 0.72, 0.75, 0.82, 0.92)
     }
 
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
@@ -737,55 +881,91 @@ priv fn emit_help_overlay(
     fh: f32,
 ) {
     let panel = overlay_panel_rect(fw, fh)
+    let sc = overlay_panel_scale(panel)
+    let pad = overlay_inner_pad(sc)
+    let rail_l = panel.x + pad
+    let rail_r = panel.x + panel.w - pad
+    let rail_w = rail_r - rail_l
     let close_r = overlay_close_rect(panel)
     let close_hov = ui_rect_hit(close_r, inp.mouse_x, inp.mouse_y)
-    let lx = panel.x + 28.0
-    let rx = panel.x + panel.w * 0.52
-    let sy = panel.y + 72.0
-    let step: f32 = 26.5
+    let hdr_cy = close_r.y + close_r.h * 0.5
+    let div_y = overlay_header_divider_y(panel, sc)
+
+    let col_gap = 28.0 * sc
+    let col_w = (rail_w - col_gap) * 0.5
+    let lx = rail_l
+    let rx = rail_l + col_w + col_gap
+    let col_hdr_cy = div_y + 22.0 * sc
+    let row0_cy = col_hdr_cy + 34.0 * sc
+    let step = 31.0 * sc
+    let ftr_div_y = panel.y + panel.h - 64.0 * sc
+    let goal_cy = panel.y + panel.h - 43.0 * sc
 
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
 
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.76)
-    sp += push_stone_tablet_sprite(mut w, mut data, panel, 28.0, 1.00, 1.00, 1.04, 0.99)
-    sp += push_sprite_solid(mut w, mut data, panel.x + 22.0, panel.y + 54.0, panel.w - 44.0, 2.0, 0.72, 0.14, 0.16, 0.82)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_WAND, panel.x + 24.0, panel.y + 16.0, 28.0, 1.0, 0.95, 0.88, 0.98)
+    sp += push_stone_tablet_sprite(mut w, mut data, panel, 26.0 * sc, 1.00, 1.00, 1.04, 0.99)
+    sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.72, 0.14, 0.16, 0.86)
+    let hdr_ic = 24.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_WAND, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.06, 1.00, 0.94, 0.98)
     sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
 
-    sp += push_ui_icon(mut w, mut data, UV_ICON_DOOR, lx, sy - 4.0, 22.0, 1.0, 0.94, 0.88, 0.98)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, rx, sy - 4.0, 22.0, 1.0, 0.94, 0.88, 0.98)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, panel.x + 28.0, panel.y + panel.h - 46.0, 22.0, 1.0, 0.94, 0.88, 0.98)
+    let vdiv_x = rail_l + col_w + col_gap * 0.5 - 0.75 * sc
+    sp += push_sprite_solid(mut w, mut data, vdiv_x, div_y + 12.0 * sc, 1.5 * sc, ftr_div_y - (div_y + 22.0 * sc), 0.34, 0.10, 0.12, 0.55)
+
+    let col_ic = 22.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_DOOR, lx, col_hdr_cy - col_ic * 0.5, col_ic, 1.54, 1.48, 1.42, 0.99)
+    sp += push_ui_icon(mut w, mut data, UV_ICON_POTION, rx, col_hdr_cy - col_ic * 0.5, col_ic, 1.18, 1.12, 1.08, 0.99)
+
+    for i in 0u64..9u64 {
+        if (i % 2) == 1 {
+            let stripe_h = 27.0 * sc
+            let stripe_y = row0_cy + i.to_f32() * step - stripe_h * 0.5
+            sp += push_sprite_solid(mut w, mut data, lx, stripe_y, col_w, stripe_h, 0.060, 0.064, 0.084, 0.44)
+            sp += push_sprite_solid(mut w, mut data, rx, stripe_y, col_w, stripe_h, 0.060, 0.064, 0.084, 0.44)
+        }
+    }
+
+    sp += push_sprite_solid(mut w, mut data, rail_l, ftr_div_y, rail_w, 1.5 * sc, 0.38, 0.12, 0.14, 0.72)
+    let goal_ic = 22.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, rail_l, goal_cy - goal_ic * 0.5, goal_ic, 1.08, 0.98, 0.92, 0.99)
 
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "ROGUE v5.4.4  -  BLOOD-MOON CODEX OF COMMANDS", panel.x + 58.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(17.0, 0.95, 0.91, 0.84, 0.98))
-    let esc_lbl = "[ESC]"
-    let esc_tw = gota.font.text_width_str(FONT_ATLAS, esc_lbl, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, esc_lbl, close_r.x + (close_r.w - esc_tw) * 0.5, close_r.y + 8.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.84, 0.98))
+    let title_sz = 17.0 * sc
+    q += emit_fitted_str_mid_y(mut w, mut data, "ROGUE v5.4.4  -  BLOOD-MOON CODEX OF COMMANDS", rail_l + 32.0 * sc, hdr_cy, (close_r.x - 16.0 * sc) - (rail_l + 32.0 * sc), title_sz, 0.95, 0.91, 0.84, 0.98)
+    q += emit_centered_str_in_rect(mut w, mut data, "[ESC]", close_r, 6.0 * sc, 11.5 * sc, 0.94, 0.90, 0.84, 0.98)
 
-    let ld = lx + 158.0
-    let rd = rx + 152.0
+    let key_tab = 152.0 * sc
+    let ld = lx + key_tab
+    let rd = rx + key_tab
+    let desc_max_w = gota.math.maxf(60.0 * sc, col_w - key_tab - 6.0 * sc)
     let l_keys: [str; 9] = ["h j k l / ARROWS", "y u b n", "SHIFT + DIR", ".", "s", ">  /  <", ",", "v / TAB / WHEEL", "CLICK TILE / DOOR"]
     let l_desc: [str; 9] = ["Move / Attack", "Diagonal Move", "Run Corridor", "Rest One Turn", "Search Traps & Doors", "Descend / Ascend", "Pick Up Relic", "Camera Zoom", "BFS Auto-Walk"]
     let r_keys: [str; 9] = ["i", "D", "e  /  q  /  r", "w  /  W  /  T", "P  /  R", "z  /  t", "d  /  c", "DBL-CLICK / ENTER", "m  /  ESC"]
     let r_desc: [str; 9] = ["Inventory & Gear", "Discoveries Codex", "Eat / Quaff / Read", "Wield / Wear / Off", "Put On / Remove Ring", "Zap Wand / Throw", "Drop / Name Relic", "Smart Use / Equip", "Mute Audio / Cancel"]
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "MOVEMENT & EXPLORATION", lx + 28.0, sy, gota.font.TextStyle.with_shadow(13.0, 0.94, 0.26, 0.26, 0.98))
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "PACK, RELICS & MAGIC", rx + 28.0, sy, gota.font.TextStyle.with_shadow(13.0, 0.94, 0.26, 0.26, 0.98))
+    let chdr_sz = 12.5 * sc
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "MOVEMENT & EXPLORATION", lx + col_ic + 8.0 * sc, ui_text_mid_y(col_hdr_cy, chdr_sz), gota.font.TextStyle.with_shadow(chdr_sz, 0.94, 0.26, 0.26, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "PACK, RELICS & MAGIC", rx + col_ic + 8.0 * sc, ui_text_mid_y(col_hdr_cy, chdr_sz), gota.font.TextStyle.with_shadow(chdr_sz, 0.94, 0.26, 0.26, 0.98))
+
+    let row_sz = 11.5 * sc
+    let key_pad_l = 6.0 * sc
     for i in 0u64..9u64 {
-        let ry = sy + step * (i.to_f32() + 1.15)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, l_keys[i], lx, ry, gota.font.TextStyle.with_shadow(12.0, 0.96, 0.88, 0.72, 0.96))
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, l_desc[i], ld, ry, gota.font.TextStyle.with_shadow(12.0, 0.88, 0.86, 0.82, 0.94))
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, r_keys[i], rx, ry, gota.font.TextStyle.with_shadow(12.0, 0.96, 0.88, 0.72, 0.96))
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, r_desc[i], rd, ry, gota.font.TextStyle.with_shadow(12.0, 0.88, 0.86, 0.82, 0.94))
+        let ry_cy = row0_cy + i.to_f32() * step
+        let ry = ui_text_mid_y(ry_cy, row_sz)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, l_keys[i], lx + key_pad_l, ry, gota.font.TextStyle.with_shadow(row_sz, 0.96, 0.88, 0.72, 0.96))
+        q += emit_fitted_str_mid_y(mut w, mut data, l_desc[i], ld, ry_cy, desc_max_w, row_sz, 0.88, 0.86, 0.82, 0.94)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, r_keys[i], rx + key_pad_l, ry, gota.font.TextStyle.with_shadow(row_sz, 0.96, 0.88, 0.72, 0.96))
+        q += emit_fitted_str_mid_y(mut w, mut data, r_desc[i], rd, ry_cy, desc_max_w, row_sz, 0.88, 0.86, 0.82, 0.94)
     }
 
     let goal = "DESCEND TO DEPTH 26, CLAIM THE AMULET OF YENDOR, AND ASCEND TO SURFACE."
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, goal, panel.x + 56.0, panel.y + panel.h - 41.0, gota.font.TextStyle.with_shadow(12.0, 0.88, 0.82, 0.72, 0.96))
+    q += emit_fitted_str_mid_y(mut w, mut data, goal, rail_l + goal_ic + 8.0 * sc, goal_cy, rail_w - goal_ic - 8.0 * sc, 11.5 * sc, 0.88, 0.82, 0.72, 0.96)
 
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
 }
@@ -798,29 +978,36 @@ priv fn emit_call_input_overlay(
     fw: f32,
     fh: f32,
 ) {
-    let box_r = UiRect { x: (fw - 460.0) * 0.5, y: fh * 0.28, w: 460.0, h: 158.0 }
+    let sc = ui_scale(fw, fh)
+    let bw = 468.0 * sc
+    let bh = 166.0 * sc
+    let box_r = UiRect { x: (fw - bw) * 0.5, y: fh * 0.28, w: bw, h: bh }
+    let pad = 30.0 * sc
+    let hdr_cy = box_r.y + 38.0 * sc
+    let field_r = UiRect { x: box_r.x + pad, y: box_r.y + 66.0 * sc, w: box_r.w - pad * 2.0, h: 42.0 * sc }
 
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.66)
-    sp += push_stone_tablet_sprite(mut w, mut data, box_r, 24.0, 1.04, 1.00, 1.02, 0.99)
-    sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, box_r.x + 22.0, box_r.y + 18.0, 24.0, 1.0, 0.94, 0.88, 0.98)
-    sp += push_stone_slot_sprite(mut w, mut data, UiRect { x: box_r.x + 24.0, y: box_r.y + 66.0, w: box_r.w - 48.0, h: 38.0 }, true, true)
+    sp += push_stone_tablet_sprite(mut w, mut data, box_r, 22.0 * sc, 1.04, 1.00, 1.02, 0.99)
+    let ic = 22.0 * sc
+    sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, box_r.x + pad, hdr_cy - ic * 0.5, ic, 1.0, 0.94, 0.88, 0.98)
+    sp += push_stone_slot_sprite(mut w, mut data, field_r, true, true)
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "INSCRIBE RELIC CALL-NAME", box_r.x + 52.0, box_r.y + 22.0, gota.font.TextStyle.with_shadow(16.0, 0.95, 0.91, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "INSCRIBE RELIC CALL-NAME", box_r.x + pad + ic + 8.0 * sc, ui_text_mid_y(hdr_cy, 15.5 * sc), gota.font.TextStyle.with_shadow(15.5 * sc, 0.95, 0.91, 0.84, 0.98))
     let disp = [0u8; 80]
     let dlen: u64 = 0
     for i in 0u64..inp.call_len.to_u64() {
         dlen = fmt_push_byte(mut disp, dlen, inp.call_buf[i])
     }
     dlen = fmt_push_byte(mut disp, dlen, 95)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, disp, dlen, box_r.x + 36.0, box_r.y + 77.0, gota.font.TextStyle.with_shadow(16.0, 0.96, 0.92, 0.84, 0.98))
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, disp, dlen, field_r.x + 14.0 * sc, ui_text_center_y(field_r.y, field_r.h, 15.5 * sc), gota.font.TextStyle.with_shadow(15.5 * sc, 0.96, 0.92, 0.84, 0.98))
     let ftr = "[ENTER] SAVE   |   [ESC] CANCEL"
-    let ftw = gota.font.text_width_str(FONT_ATLAS, ftr, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, ftr, box_r.x + (box_r.w - ftw) * 0.5, box_r.y + 122.0, gota.font.TextStyle.with_shadow(11.5, 0.74, 0.76, 0.82, 0.92))
+    let ftr_r = UiRect { x: box_r.x + pad, y: box_r.y + box_r.h - 46.0 * sc, w: box_r.w - pad * 2.0, h: 24.0 * sc }
+    q += emit_centered_str_in_rect(mut w, mut data, ftr, ftr_r, 4.0 * sc, 11.5 * sc, 0.74, 0.76, 0.82, 0.92)
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
 }
 
@@ -830,16 +1017,20 @@ priv fn emit_dir_prompt_banner(
     mut data: [f32],
     inp: InputState,
     fw: f32,
+    fh: f32,
 ) {
-    let bw: f32 = 520.0
+    let sc = ui_scale(fw, fh)
+    let bw = 532.0 * sc
+    let bh = 48.0 * sc
     let bx = (fw - bw) * 0.5
-    let by: f32 = 16.0
-    let br = UiRect { x: bx, y: by, w: bw, h: 46.0 }
+    let by = 14.0 * sc
+    let br = UiRect { x: bx, y: by, w: bw, h: bh }
+    let ic = 22.0 * sc
 
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
-    sp += push_stone_tablet_sprite(mut w, mut data, br, 16.0, 1.16, 0.94, 0.94, 0.98)
-    sp += push_ui_icon(mut w, mut data, if inp.pending_action == ACT_ZAP { UV_ICON_WAND } else { UV_ICON_WEAPON }, bx + 18.0, by + 11.0, 24.0, 1.0, 0.94, 0.88, 0.98)
+    sp += push_stone_tablet_sprite(mut w, mut data, br, 12.0 * sc, 1.16, 0.94, 0.94, 0.98)
+    sp += push_ui_icon(mut w, mut data, if inp.pending_action == ACT_ZAP { UV_ICON_WAND } else { UV_ICON_WEAPON }, bx + 18.0 * sc, by + (bh - ic) * 0.5, ic, 1.0, 0.94, 0.88, 0.98)
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
     let ui_off = w.data_len.to_u32()
@@ -849,8 +1040,8 @@ priv fn emit_dir_prompt_banner(
     } else {
         "THROW DIRECTION: [hjklyubn / ARROWS] OR CLICK TILE  |  [ESC]"
     }
-    let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, txt, bx + 26.0 + (bw - 36.0 - tw) * 0.5, by + 16.5, gota.font.TextStyle.with_shadow(11.5, 0.98, 0.92, 0.86, 0.98))
+    let tx_r = UiRect { x: bx + 44.0 * sc, y: by, w: bw - 60.0 * sc, h: bh }
+    q += emit_centered_str_in_rect(mut w, mut data, txt, tx_r, 4.0 * sc, 11.5 * sc, 0.98, 0.92, 0.86, 0.98)
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
 }
 
@@ -884,6 +1075,6 @@ pub fn emit_active_overlay(
         return
     }
     if inp.ui_mode == UI_PICK_DIR {
-        emit_dir_prompt_banner(mut w, mut cmd, mut data, inp, fw)
+        emit_dir_prompt_banner(mut w, mut cmd, mut data, inp, fw, fh)
     }
 }

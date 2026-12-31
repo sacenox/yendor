@@ -137,17 +137,23 @@ pub fn emit_rip_monolith_frame(
 
     w.emit_post_process(mut cmd, mut data, 0.78, 0.54, 0.36, 1.08)
 
+    let sc = ui_scale(fw, fh)
     let pack_r = rip_pack_panel_rect(fw, fh)
     let score_r = rip_score_panel_rect(fw, fh)
     let btn = rip_restart_btn_rect(fw, fh)
     let hov = inp.hover_rip_restart != 0
 
+    let frame_bp = 20.0 * sc
+    let inner_pad = 28.0 * sc
+    let div_off_y = 54.0 * sc
+    let hdr_cy = 37.0 * sc
+
     let sp_off = w.data_len.to_u32()
     let sp: u32 = 0
-    sp += push_stone_tablet_sprite(mut w, mut data, pack_r, 24.0, 1.02, 0.98, 1.00, 0.98)
-    sp += push_sprite_solid(mut w, mut data, pack_r.x + 18.0, pack_r.y + 48.0, pack_r.w - 36.0, 1.8, 0.74, 0.14, 0.16, 0.85)
-    sp += push_stone_tablet_sprite(mut w, mut data, score_r, 24.0, 1.02, 0.98, 1.00, 0.98)
-    sp += push_sprite_solid(mut w, mut data, score_r.x + 18.0, score_r.y + 48.0, score_r.w - 36.0, 1.8, 0.74, 0.14, 0.16, 0.85)
+    sp += push_stone_tablet_sprite(mut w, mut data, pack_r, frame_bp, 1.02, 0.98, 1.00, 0.98)
+    sp += push_sprite_solid(mut w, mut data, pack_r.x + inner_pad, pack_r.y + div_off_y, pack_r.w - inner_pad * 2.0, 1.8 * sc, 0.74, 0.14, 0.16, 0.85)
+    sp += push_stone_tablet_sprite(mut w, mut data, score_r, frame_bp, 1.02, 0.98, 1.00, 0.98)
+    sp += push_sprite_solid(mut w, mut data, score_r.x + inner_pad, score_r.y + div_off_y, score_r.w - inner_pad * 2.0, 1.8 * sc, 0.74, 0.14, 0.16, 0.85)
     sp += push_stone_button_sprite(mut w, mut data, btn, hov, true)
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
@@ -159,20 +165,20 @@ pub fn emit_rip_monolith_frame(
     let (mx1, my1) = gota.math.project_screen(vp, gota.math.vec3(ef.x1, ef.y0, ef.z), fw, fh)
     let mcx = (mx0 + mx1) * 0.5
     let mtop = gota.math.minf(my0, my1)
-    let mw = gota.math.maxf(gota.math.absf(mx1 - mx0), 150.0)
-    let mh = gota.math.maxf(gota.math.absf(my1 - my0), 160.0)
+    let mw = gota.math.maxf(gota.math.absf(mx1 - mx0), 150.0 * sc)
+    let mh = gota.math.maxf(gota.math.absf(my1 - my0), 160.0 * sc)
 
     let h1 = if is_win { "A TOTAL WINNER" } else { "REST IN PEACE" }
-    let h1_sz = gota.math.clampf(mw * 0.105, 13.0, 19.0)
+    let h1_sz = gota.math.clampf(mw * 0.105, 13.0 * sc, 19.0 * sc)
     let h1_w = gota.font.text_width_str(FONT_ATLAS, h1, h1_sz)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h1, mcx - h1_w * 0.5, mtop + mh * 0.12, gota.font.TextStyle.with_shadow(h1_sz, 0.94, 0.90, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h1, mcx - h1_w * 0.5, ui_text_mid_y(mtop + mh * 0.16, h1_sz), gota.font.TextStyle.with_shadow(h1_sz, 0.94, 0.90, 0.84, 0.98))
 
     let h2 = "WANDERER"
-    let h2_sz = gota.math.clampf(mw * 0.165, 18.0, 29.0)
+    let h2_sz = gota.math.clampf(mw * 0.165, 18.0 * sc, 29.0 * sc)
     let h2_w = gota.font.text_width_str(FONT_ATLAS, h2, h2_sz)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h2, mcx - h2_w * 0.5, mtop + mh * 0.27, gota.font.TextStyle.with_shadow(h2_sz, 0.98, 0.95, 0.89, 0.99))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h2, mcx - h2_w * 0.5, ui_text_mid_y(mtop + mh * 0.33, h2_sz), gota.font.TextStyle.with_shadow(h2_sz, 0.98, 0.95, 0.89, 0.99))
 
-    q += w.push_solid_quad(mut data, mcx - mw * 0.38, mtop + mh * 0.46, mw * 0.76, 2.0, 0.82, 0.14, 0.16, 0.90)
+    q += w.push_solid_quad(mut data, mcx - mw * 0.38, mtop + mh * 0.46, mw * 0.76, 2.0 * sc, 0.82, 0.14, 0.16, 0.90)
 
     let kbuf = [0u8; 80]
     let klen = if is_win {
@@ -180,11 +186,11 @@ pub fn emit_rip_monolith_frame(
     } else {
         sim.format_killer_line(sim.killer_kind, mut kbuf)
     }
-    let k_sz = gota.math.clampf(mw * 0.082, 10.5, 14.0)
+    let k_sz = gota.math.clampf(mw * 0.082, 10.5 * sc, 14.0 * sc)
     let k_tw = gota.font.text_width_bytes(FONT_ATLAS, kbuf, klen, k_sz)
     let k_eff = if k_tw > mw * 0.90 { k_sz * (mw * 0.90) / gota.math.maxf(k_tw, 1.0) } else { k_sz }
     let k_ew = gota.font.text_width_bytes(FONT_ATLAS, kbuf, klen, k_eff)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, mtop + mh * 0.54, gota.font.TextStyle.with_shadow(k_eff, 0.96, 0.32, 0.30, 0.98))
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, ui_text_mid_y(mtop + mh * 0.57, k_eff), gota.font.TextStyle.with_shadow(k_eff, 0.96, 0.32, 0.30, 0.98))
 
     let dbuf = [0u8; 80]
     let dlen: u64 = 0
@@ -193,28 +199,35 @@ pub fn emit_rip_monolith_frame(
     dlen = fmt_push_str(mut dbuf, dlen, "  |  ")
     dlen = fmt_push_i32(mut dbuf, dlen, sim.final_score)
     dlen = fmt_push_str(mut dbuf, dlen, " GOLD")
-    let d_sz = gota.math.clampf(mw * 0.076, 10.0, 13.5)
+    let d_sz = gota.math.clampf(mw * 0.076, 10.0 * sc, 13.5 * sc)
     let d_tw = gota.font.text_width_bytes(FONT_ATLAS, dbuf, dlen, d_sz)
     let d_eff = if d_tw > mw * 0.90 { d_sz * (mw * 0.90) / gota.math.maxf(d_tw, 1.0) } else { d_sz }
     let d_ew = gota.font.text_width_bytes(FONT_ATLAS, dbuf, dlen, d_eff)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, dbuf, dlen, mcx - d_ew * 0.5, mtop + mh * 0.68, gota.font.TextStyle.with_shadow(d_eff, 0.88, 0.84, 0.78, 0.96))
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, dbuf, dlen, mcx - d_ew * 0.5, ui_text_mid_y(mtop + mh * 0.71, d_eff), gota.font.TextStyle.with_shadow(d_eff, 0.88, 0.84, 0.78, 0.96))
 
     let yr = "2026"
-    let yw = gota.font.text_width_str(FONT_ATLAS, yr, 13.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, yr, mcx - yw * 0.5, mtop + mh * 0.82, gota.font.TextStyle.with_shadow(13.5, 0.78, 0.76, 0.72, 0.92))
+    let y_sz = 13.5 * sc
+    let yw = gota.font.text_width_str(FONT_ATLAS, yr, y_sz)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, yr, mcx - yw * 0.5, ui_text_mid_y(mtop + mh * 0.84, y_sz), gota.font.TextStyle.with_shadow(y_sz, 0.78, 0.76, 0.72, 0.92))
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 22.0, pack_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.94, 0.90, 0.84, 0.98))
+    let p_hdr_sz = 14.0 * sc
+    let p_hdr_tw = gota.font.text_width_str(FONT_ATLAS, "UNMASKED FINAL PACK", p_hdr_sz)
+    let p_hdr_eff = if p_hdr_tw > pack_r.w - inner_pad * 2.0 { p_hdr_sz * (pack_r.w - inner_pad * 2.0) / gota.math.maxf(p_hdr_tw, 1.0) } else { p_hdr_sz }
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + inner_pad, ui_text_mid_y(pack_r.y + hdr_cy, p_hdr_eff), gota.font.TextStyle.with_shadow(p_hdr_eff, 0.94, 0.90, 0.84, 0.98))
+
     let active_items: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active != 0 { active_items += 1 }
     }
-    let avail_h = gota.math.maxf(100.0, pack_r.h - 76.0)
-    let row_pitch = gota.math.minf(24.0, avail_h / gota.math.maxf(active_items.to_f32(), 1.0))
-    let base_sz = gota.math.clampf(row_pitch * 0.62, 8.5, 11.5)
+    let content_top = div_off_y + 16.0 * sc
+    let content_bot = 28.0 * sc
+    let avail_h = gota.math.maxf(100.0 * sc, pack_r.h - content_top - content_bot)
+    let row_pitch = gota.math.minf(26.0 * sc, avail_h / gota.math.maxf(active_items.to_f32(), 1.0))
+    let base_sz = gota.math.clampf(row_pitch * 0.56, 8.5 * sc, 11.5 * sc)
     let p_row: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active == 0 { continue }
-        let ry = pack_r.y + 62.0 + p_row.to_f32() * row_pitch
+        let ry_mid = pack_r.y + content_top + (p_row.to_f32() + 0.5) * row_pitch
         let nbuf = [0u8; 80]
         let nlen: u64 = 0
         nlen = fmt_push_byte(mut nbuf, nlen, (97 + i).to_u8())
@@ -222,54 +235,70 @@ pub fn emit_rip_monolith_frame(
         let ibuf = [0u8; 80]
         let ilen = sim.format_item_name(sim.pack[i], i.to_i32(), mut ibuf)
         for k in 0u64..ilen { nlen = fmt_push_byte(mut nbuf, nlen, ibuf[k]) }
-        let max_w = pack_r.w - 38.0
+        let max_w = pack_r.w - inner_pad * 2.0
         let tw = gota.font.text_width_bytes(FONT_ATLAS, nbuf, nlen, base_sz)
         let esz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
         let (cr, cg, cb) = item_badge_color(sim.pack[i].kind)
-        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, gota.font.TextStyle.with_shadow(esz, gota.math.lerpf(0.88, cr, 0.35), gota.math.lerpf(0.85, cg, 0.35), gota.math.lerpf(0.80, cb, 0.35), 0.95))
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, nbuf, nlen, pack_r.x + inner_pad, ui_text_mid_y(ry_mid, esz), gota.font.TextStyle.with_shadow(esz, gota.math.lerpf(0.88, cr, 0.35), gota.math.lerpf(0.85, cg, 0.35), gota.math.lerpf(0.80, cb, 0.35), 0.95))
         p_row += 1
     }
 
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 22.0, score_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.94, 0.90, 0.84, 0.98))
-    let score_pitch = gota.math.minf(34.0, gota.math.maxf(18.0, (score_r.h - 78.0) / 10.0))
+    let s_hdr_tw = gota.font.text_width_str(FONT_ATLAS, "TOP TEN ROGUEISTS", p_hdr_sz)
+    let s_hdr_eff = if s_hdr_tw > score_r.w - inner_pad * 2.0 { p_hdr_sz * (score_r.w - inner_pad * 2.0) / gota.math.maxf(s_hdr_tw, 1.0) } else { p_hdr_sz }
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + inner_pad, ui_text_mid_y(score_r.y + hdr_cy, s_hdr_eff), gota.font.TextStyle.with_shadow(s_hdr_eff, 0.94, 0.90, 0.84, 0.98))
+
+    let score_avail_h = gota.math.maxf(120.0 * sc, score_r.h - content_top - content_bot)
+    let score_pitch = gota.math.minf(34.0 * sc, gota.math.maxf(18.0 * sc, score_avail_h / 10.0))
+    let bar_h = gota.math.minf(28.0 * sc, score_pitch - 3.0 * sc)
+    let bar_inset = 22.0 * sc
+    let bar_x = score_r.x + bar_inset
+    let bar_w = score_r.w - bar_inset * 2.0
     let s_row: i32 = 0
     for i in 0u64..10u64 {
-        let sc = sim.scores[i]
-        if sc.active == 0 { continue }
-        let ry = score_r.y + 64.0 + s_row.to_f32() * score_pitch
+        let sc_ent = sim.scores[i]
+        if sc_ent.active == 0 { continue }
+        let ry_mid = score_r.y + content_top + (s_row.to_f32() + 0.5) * score_pitch
         let is_cur = if sim.last_score_slot >= 0 {
             sim.last_score_slot == i.to_i32()
         } else {
             let match_lvl = if sim.end_state == END_VICTORY { sim.max_level } else { sim.level }
-            sc.score == sim.final_score && sc.level == match_lvl && sc.end_kind == sim.end_state
+            sc_ent.score == sim.final_score && sc_ent.level == match_lvl && sc_ent.end_kind == sim.end_state
         }
         if is_cur {
-            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 3.0, score_r.w - 32.0, gota.math.minf(26.0, score_pitch - 2.0), 0.28, 0.055, 0.07, 0.88)
+            let by = ry_mid - bar_h * 0.5
+            q += w.push_solid_quad(mut data, bar_x, by, bar_w, bar_h, 0.28, 0.055, 0.07, 0.90)
+            q += w.push_solid_quad(mut data, bar_x, by, 3.0 * sc, bar_h, 0.92, 0.16, 0.18, 0.98)
+            q += w.push_solid_quad(mut data, bar_x, by, bar_w, 1.0 * sc, 0.78, 0.16, 0.18, 0.80)
+            q += w.push_solid_quad(mut data, bar_x, by + bar_h - 1.0 * sc, bar_w, 1.0 * sc, 0.46, 0.09, 0.11, 0.80)
         }
         let sbuf = [0u8; 80]
         let slen: u64 = 0
         slen = fmt_push_i32(mut sbuf, slen, (i + 1).to_i32())
         slen = fmt_push_str(mut sbuf, slen, ". ")
-        slen = fmt_push_i32(mut sbuf, slen, sc.score)
+        slen = fmt_push_i32(mut sbuf, slen, sc_ent.score)
         slen = fmt_push_str(mut sbuf, slen, " GP  D")
-        slen = fmt_push_i32(mut sbuf, slen, sc.level)
+        slen = fmt_push_i32(mut sbuf, slen, sc_ent.level)
         slen = fmt_push_str(mut sbuf, slen, "  ")
-        if sc.end_kind == END_VICTORY {
+        if sc_ent.end_kind == END_VICTORY {
             slen = fmt_push_str(mut sbuf, slen, "WINNER")
         } else {
-            slen = fmt_push_upper_str(mut sbuf, slen, fmt_killer_name(sc.killer_kind))
+            slen = fmt_push_upper_str(mut sbuf, slen, fmt_killer_name(sc_ent.killer_kind))
         }
-        let max_w = score_r.w - 38.0
-        let sz: f32 = 12.0
+        let txt_x = score_r.x + inner_pad
+        let max_w = score_r.w - inner_pad * 2.0
+        let sz = 11.5 * sc
         let tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, sz)
         let esz = if tw > max_w { sz * max_w / gota.math.maxf(tw, 1.0) } else { sz }
-        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, score_r.x + 20.0, ry + 3.0, gota.font.TextStyle.with_shadow(esz, if sc.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 }, if sc.end_kind == END_VICTORY { 0.82 } else if is_cur { 0.92 } else { 0.83 }, if sc.end_kind == END_VICTORY { 0.44 } else if is_cur { 0.86 } else { 0.78 }, 0.96))
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, txt_x, ui_text_mid_y(ry_mid, esz), gota.font.TextStyle.with_shadow(esz, if sc_ent.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 }, if sc_ent.end_kind == END_VICTORY { 0.82 } else if is_cur { 0.92 } else { 0.83 }, if sc_ent.end_kind == END_VICTORY { 0.44 } else if is_cur { 0.86 } else { 0.78 }, 0.96))
         s_row += 1
     }
 
     let blbl = "[ENTER / CLICK] DESCEND AGAIN"
-    let btw = gota.font.text_width_str(FONT_ATLAS, blbl, 13.5)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, blbl, btn.x + (btn.w - btw) * 0.5, btn.y + (btn.h - 13.5) * 0.5, gota.font.TextStyle.with_shadow(13.5, 0.98, 0.94, 0.88, 0.99))
+    let bsz = 13.0 * sc
+    let btw = gota.font.text_width_str(FONT_ATLAS, blbl, bsz)
+    let beff = if btw > btn.w - 28.0 * sc { bsz * (btn.w - 28.0 * sc) / gota.math.maxf(btw, 1.0) } else { bsz }
+    let betw = gota.font.text_width_str(FONT_ATLAS, blbl, beff)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, blbl, btn.x + (btn.w - betw) * 0.5, ui_text_center_y(btn.y, btn.h, beff), gota.font.TextStyle.with_shadow(beff, 0.98, 0.94, 0.88, 0.99))
 
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut inp.audio)

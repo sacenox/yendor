@@ -770,20 +770,24 @@ priv fn emit_hud_quick_gear_sprites(
     fh: f32,
 ) -> u32 {
     let s: u32 = 0
+    let sc = ui_scale(fw, fh)
     let qr = hud_quick_gear_rect(fw, fh)
     let hov = inp.hover_quick_gear != 0
     s += push_stone_tablet_sprite(
-        mut w, mut data, qr, 13.0,
+        mut w, mut data, qr, 11.0 * sc,
         if hov { 1.24 } else { 1.02 },
         if hov { 0.94 } else { 0.96 },
         if hov { 0.94 } else { 1.02 },
-        0.95,
+        0.96,
     )
 
-    let slot_sz: f32 = 34.0
+    let has_amu = sim.has_amulet != 0
+    let slot_sz = if has_amu { 30.0 * sc } else { 36.0 * sc }
+    let gap = if has_amu { 4.0 * sc } else { 6.0 * sc }
     let sy = qr.y + (qr.h - slot_sz) * 0.5
-    let sx0 = qr.x + 12.0
-    let gap: f32 = 5.0
+    let sx0 = qr.x + 10.0 * sc
+    let ic_pad = 4.0 * sc
+    let ic_sz = slot_sz - ic_pad * 2.0
 
     let has_w = sim.weapon_slot >= 0 && sim.pack[sim.weapon_slot.to_u64()].active != 0
     let has_a = sim.armor_slot >= 0 && sim.pack[sim.armor_slot.to_u64()].active != 0
@@ -791,25 +795,26 @@ priv fn emit_hud_quick_gear_sprites(
 
     let r0 = UiRect { x: sx0, y: sy, w: slot_sz, h: slot_sz }
     s += push_stone_slot_sprite(mut w, mut data, r0, hov && has_w, has_w)
-    s += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, r0.x + 4.0, r0.y + 4.0, 26.0, if has_w { 1.26 } else { 0.40 }, if has_w { 1.22 } else { 0.42 }, if has_w { 1.18 } else { 0.48 }, if has_w { 1.0 } else { 0.55 })
+    s += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, r0.x + ic_pad, r0.y + ic_pad, ic_sz, if has_w { 1.46 } else { 0.40 }, if has_w { 1.42 } else { 0.42 }, if has_w { 1.38 } else { 0.48 }, if has_w { 1.0 } else { 0.55 })
 
     let r1 = UiRect { x: sx0 + (slot_sz + gap), y: sy, w: slot_sz, h: slot_sz }
     s += push_stone_slot_sprite(mut w, mut data, r1, hov && has_a, has_a)
-    s += push_ui_icon(mut w, mut data, UV_ICON_ARMOR, r1.x + 4.0, r1.y + 4.0, 26.0, if has_a { 1.26 } else { 0.40 }, if has_a { 1.22 } else { 0.42 }, if has_a { 1.18 } else { 0.48 }, if has_a { 1.0 } else { 0.55 })
+    s += push_ui_icon(mut w, mut data, UV_ICON_ARMOR, r1.x + ic_pad, r1.y + ic_pad, ic_sz, if has_a { 1.26 } else { 0.40 }, if has_a { 1.22 } else { 0.42 }, if has_a { 1.18 } else { 0.48 }, if has_a { 1.0 } else { 0.55 })
 
     let r2 = UiRect { x: sx0 + (slot_sz + gap) * 2.0, y: sy, w: slot_sz, h: slot_sz }
     s += push_stone_slot_sprite(mut w, mut data, r2, hov && ring_cnt > 0, ring_cnt > 0)
-    s += push_ui_icon(mut w, mut data, UV_ICON_RING, r2.x + 4.0, r2.y + 4.0, 26.0, if ring_cnt > 0 { 1.22 } else { 0.38 }, if ring_cnt > 0 { 1.14 } else { 0.40 }, if ring_cnt > 0 { 1.12 } else { 0.46 }, if ring_cnt > 0 { 1.0 } else { 0.50 })
+    s += push_ui_icon(mut w, mut data, UV_ICON_RING, r2.x + ic_pad, r2.y + ic_pad, ic_sz, if ring_cnt > 0 { 1.22 } else { 0.38 }, if ring_cnt > 0 { 1.14 } else { 0.40 }, if ring_cnt > 0 { 1.12 } else { 0.46 }, if ring_cnt > 0 { 1.0 } else { 0.50 })
 
-    let gold_x = r2.x + slot_sz + 8.0
-    if sim.has_amulet != 0 {
+    let gold_sz = if has_amu { 18.0 * sc } else { 22.0 * sc }
+    let gold_x = r2.x + slot_sz + 10.0 * sc
+    if has_amu {
         let ra = UiRect { x: sx0 + (slot_sz + gap) * 3.0, y: sy, w: slot_sz, h: slot_sz }
         s += push_stone_slot_sprite(mut w, mut data, ra, true, true)
-        s += push_ui_icon(mut w, mut data, UV_ICON_AMULET, ra.x + 4.0, ra.y + 4.0, 26.0, 1.20, 1.10, 1.04, 1.0)
-        gold_x = ra.x + slot_sz + 7.0
+        s += push_ui_icon(mut w, mut data, UV_ICON_AMULET, ra.x + ic_pad, ra.y + ic_pad, ic_sz, 1.20, 1.10, 1.04, 1.0)
+        gold_x = ra.x + slot_sz + 6.0 * sc
     }
 
-    s += push_ui_icon(mut w, mut data, UV_ICON_GOLD, gold_x, qr.y + 12.0, 22.0, 1.12, 1.06, 0.96, 0.98)
+    s += push_ui_icon(mut w, mut data, UV_ICON_GOLD, gold_x, qr.y + (qr.h - gold_sz) * 0.5, gold_sz, 1.12, 1.06, 0.96, 0.98)
     s
 }
 
@@ -822,27 +827,141 @@ priv fn emit_hud_quick_gear_text(
     fh: f32,
 ) -> u32 {
     let q: u32 = 0
+    let sc = ui_scale(fw, fh)
     let qr = hud_quick_gear_rect(fw, fh)
-    let slot_sz: f32 = 34.0
-    let sx0 = qr.x + 12.0
-    let gap: f32 = 5.0
+    let has_amu = sim.has_amulet != 0
+    let slot_sz = if has_amu { 30.0 * sc } else { 36.0 * sc }
+    let gap = if has_amu { 4.0 * sc } else { 6.0 * sc }
+    let sy = qr.y + (qr.h - slot_sz) * 0.5
+    let sx0 = qr.x + 10.0 * sc
     let ring_cnt: i32 = (if sim.ring_left >= 0 { 1 } else { 0 }) + (if sim.ring_right >= 0 { 1 } else { 0 })
     if ring_cnt > 1 {
-        let rx = sx0 + (slot_sz + gap) * 2.0 + 22.0
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "2", rx, qr.y + 28.0, gota.font.TextStyle.with_shadow(10.0, 1.0, 0.86, 0.42, 0.98))
+        let rx = sx0 + (slot_sz + gap) * 2.0 + slot_sz - 10.0 * sc
+        let ry = sy + slot_sz - 11.0 * sc
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "2", rx, ry, gota.font.TextStyle.with_shadow(9.5 * sc, 1.0, 0.86, 0.42, 0.98))
     }
 
-    let base_gold_x = sx0 + (slot_sz + gap) * (if sim.has_amulet != 0 { 4.0 } else { 3.0 }) + (if sim.has_amulet != 0 { 2.0 } else { 3.0 })
-    let text_x = base_gold_x + 25.0
+    let gold_sz = if has_amu { 18.0 * sc } else { 22.0 * sc }
+    let gold_x = if has_amu {
+        sx0 + (slot_sz + gap) * 3.0 + slot_sz + 6.0 * sc
+    } else {
+        sx0 + (slot_sz + gap) * 2.0 + slot_sz + 10.0 * sc
+    }
+    let text_x = gold_x + gold_sz + 6.0 * sc
+    let max_tw = gota.math.maxf(32.0 * sc, (qr.x + qr.w - 11.0 * sc) - text_x)
+
+    let sz1 = 12.5 * sc
+    let sz2 = 10.5 * sc
+    let line_gap = 6.0 * sc
+    let block_h = ui_text_cap_h(sz1) + line_gap + ui_text_cap_h(sz2)
+    let top_y = qr.y + (qr.h - block_h) * 0.5
+    let y1_mid = top_y + ui_text_cap_h(sz1) * 0.5
+    let y2_mid = top_y + ui_text_cap_h(sz1) + line_gap + ui_text_cap_h(sz2) * 0.5
+
     let gbuf = [0u8; 80]
     let glen = fmt_push_i32(mut gbuf, 0, sim.gold)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, gbuf, glen, text_x, qr.y + 10.0, gota.font.TextStyle.with_shadow(12.5, 0.96, 0.86, 0.56, 0.98))
+    let gtw = gota.font.text_width_bytes(FONT_ATLAS, gbuf, glen, sz1)
+    let gsz = if gtw > max_tw { sz1 * max_tw / gota.math.maxf(gtw, 1.0) } else { sz1 }
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, gbuf, glen, text_x, ui_text_mid_y(y1_mid, gsz), gota.font.TextStyle.with_shadow(gsz, 0.96, 0.86, 0.56, 0.98))
 
     let abuf = [0u8; 80]
     let alen = fmt_push_str(mut abuf, 0, "AC ")
     alen = fmt_push_i32(mut abuf, alen, sim.display_arm())
     alen = fmt_push_str(mut abuf, alen, " [i]")
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, abuf, alen, text_x, qr.y + 25.0, gota.font.TextStyle.with_shadow(10.5, if inp.hover_quick_gear != 0 { 0.98 } else { 0.78 }, if inp.hover_quick_gear != 0 { 0.42 } else { 0.82 }, if inp.hover_quick_gear != 0 { 0.34 } else { 0.88 }, 0.95))
+    let atw = gota.font.text_width_bytes(FONT_ATLAS, abuf, alen, sz2)
+    let asz = if atw > max_tw { sz2 * max_tw / gota.math.maxf(atw, 1.0) } else { sz2 }
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, abuf, alen, text_x, ui_text_mid_y(y2_mid, asz), gota.font.TextStyle.with_shadow(asz, if inp.hover_quick_gear != 0 { 0.98 } else { 0.80 }, if inp.hover_quick_gear != 0 { 0.42 } else { 0.82 }, if inp.hover_quick_gear != 0 { 0.34 } else { 0.86 }, 0.96))
+    q
+}
+
+priv fn collect_status_badges(sim: RogueSim, inp: InputState, mut out: [u8; 9]) -> u64 {
+    let n: u64 = 0
+    if sim.has_amulet != 0 { out[n] = 1; n += 1 }
+    if (sim.pflags & PF_CONFUSED) != 0 { out[n] = 2; n += 1 }
+    if (sim.pflags & PF_HALLU) != 0 { out[n] = 3; n += 1 }
+    if (sim.pflags & PF_BLIND) != 0 { out[n] = 4; n += 1 }
+    if (sim.pflags & PF_HASTE) != 0 { out[n] = 5; n += 1 }
+    if (sim.pflags & PF_LEVIT) != 0 { out[n] = 6; n += 1 }
+    if (sim.pflags & PF_HELD) != 0 || sim.no_move > 0 { out[n] = 7; n += 1 }
+    if sim.can_see_invisible() { out[n] = 8; n += 1 }
+    if inp.audio.muted { out[n] = 9; n += 1 }
+    n
+}
+
+priv fn status_badge_label(id: u8) -> str {
+    if id == 1 { "AMULET" }
+    else if id == 2 { "CONFUSED" }
+    else if id == 3 { "HALLUC" }
+    else if id == 4 { "BLIND" }
+    else if id == 5 { "HASTE" }
+    else if id == 6 { "LEVITATE" }
+    else if id == 7 { "HELD" }
+    else if id == 8 { "SEE INVIS" }
+    else { "MUTED [m]" }
+}
+
+priv fn status_badge_is_hot(id: u8) -> bool {
+    id == 1 || id == 2 || id == 3 || id == 4 || id == 7
+}
+
+priv fn emit_status_badge_sprites(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32, fh: f32) -> u32 {
+    let s: u32 = 0
+    let sc = ui_scale(fw, fh)
+    let qr = hud_quick_gear_rect(fw, fh)
+    let bx = qr.x + qr.w + 8.0 * sc
+    let by = qr.y
+    let bh = qr.h
+    let badges = [0u8; 9]
+    let n = collect_status_badges(sim, inp, mut badges)
+    let sz = 11.5 * sc
+    for i in 0u64..n {
+        let id = badges[i]
+        let lbl = status_badge_label(id)
+        let hot = status_badge_is_hot(id)
+        let tw = gota.font.text_width_str(FONT_ATLAS, lbl, sz)
+        let pw = tw + 30.0 * sc
+        if bx + pw > fw - 14.0 * sc { break }
+        let pr = UiRect { x: bx, y: by, w: pw, h: bh }
+        s += push_stone_tablet_sprite(
+            mut w, mut data, pr, 11.0 * sc,
+            if hot { 1.36 } else { 0.98 },
+            if hot { 0.72 } else { 0.94 },
+            if hot { 0.74 } else { 1.00 },
+            0.96,
+        )
+        if hot {
+            s += push_sprite_solid(mut w, mut data, bx + 11.0 * sc, by + 11.0 * sc, pw - 22.0 * sc, bh - 22.0 * sc, 0.24, 0.04, 0.05, 0.42)
+        }
+        bx += pw + 8.0 * sc
+    }
+    s
+}
+
+priv fn emit_status_badges(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32, fh: f32) -> u32 {
+    let q: u32 = 0
+    let sc = ui_scale(fw, fh)
+    let qr = hud_quick_gear_rect(fw, fh)
+    let bx = qr.x + qr.w + 8.0 * sc
+    let by = qr.y
+    let bh = qr.h
+    let badges = [0u8; 9]
+    let n = collect_status_badges(sim, inp, mut badges)
+    let sz = 11.5 * sc
+    for i in 0u64..n {
+        let id = badges[i]
+        let lbl = status_badge_label(id)
+        let hot = status_badge_is_hot(id)
+        let tw = gota.font.text_width_str(FONT_ATLAS, lbl, sz)
+        let pw = tw + 30.0 * sc
+        if bx + pw > fw - 14.0 * sc { break }
+        let tx = bx + (pw - tw) * 0.5
+        let ty = ui_text_center_y(by, bh, sz)
+        q += gota.font.emit_text(
+            FONT_ATLAS, mut w, mut data, lbl, tx, ty,
+            gota.font.TextStyle.with_shadow(sz, if hot { 0.99 } else { 0.92 }, if hot { 0.88 } else { 0.89 }, if hot { 0.84 } else { 0.84 }, 0.99),
+        )
+        bx += pw + 8.0 * sc
+    }
     q
 }
 
@@ -855,25 +974,30 @@ priv fn emit_hud_key_icons(
     fh: f32,
 ) -> u32 {
     let s: u32 = 0
-    let lbl_rects = [hud_key_pack_label_rect(), hud_key_codex_label_rect(), hud_key_search_label_rect(), hud_key_help_label_rect()]
+    let sc = ui_scale(fw, fh)
+    let key_rects = [hud_key_pack_rect(), hud_key_codex_rect(), hud_key_search_rect(), hud_key_help_rect()]
     for k in 0u64..4u64 {
-        let lbl = if k == 0 { "[i] PACK" } else if k == 1 { "[D] CODEX" } else if k == 2 { "[s] SEARCH" } else { "[?] HELP" }
+        let kr = key_rects[k]
         let uv = if k == 0 { UV_ICON_WEAPON } else if k == 1 { UV_ICON_SCROLL } else if k == 2 { UV_ICON_DOOR } else { UV_ICON_WAND }
         let hovered = inp.hover_hud_btn == k.to_i32()
-        let flashing = inp.btn_flash[k] > 0.0
-        let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
-        let icon_sz = gota.math.clampf(lh * 0.72, 12.0, 18.0)
-        let icon_gap: f32 = 4.0
-        let k_sz = gota.math.clampf(lh * 0.54, 8.5, 12.5)
-        let k_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz)
-        let max_text_w = gota.math.maxf(20.0, lw - icon_sz - icon_gap - 4.0)
-        let k_sc = if k_tw > max_text_w { max_text_w / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
-        let ek_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz * k_sc)
-        let total_w = icon_sz + icon_gap + ek_tw
-        let ix = lx + (lw - total_w) * 0.5
-        let iy = ly + (lh - icon_sz) * 0.5
-        let tint: f32 = if hovered || flashing { 1.38 } else { 1.24 }
-        s += push_ui_icon(mut w, mut data, uv, ix, iy, icon_sz, tint, if flashing { 0.88 } else { tint }, if flashing { 0.82 } else { tint }, 0.99)
+        let active_tab = (k == 0 && (inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM))
+            || (k == 1 && inp.ui_mode == UI_CODEX)
+            || (k == 3 && inp.ui_mode == UI_HELP)
+        let flashing = inp.btn_flash[k] > 0.0 || active_tab
+        let cx = (kr.x0 + kr.x1) * 0.5
+        let cz = (kr.z0 + 0.12) * 0.5
+        let (icx, icy) = gota.math.project_screen(hud_vp, gota.math.vec3(cx, kr.y, cz), fw, fh)
+        let (_tx0, ty0) = gota.math.project_screen(hud_vp, gota.math.vec3(cx, kr.y, kr.z0), fw, fh)
+        let (_tx1, ty1) = gota.math.project_screen(hud_vp, gota.math.vec3(cx, kr.y, 0.12), fw, fh)
+        let cap_h = gota.math.absf(ty1 - ty0)
+        let icon_sz = gota.math.clampf(cap_h * 0.64, 16.0 * sc, 28.0 * sc)
+        let base_tint: f32 = if k == 0 || k == 2 { 1.62 } else { 1.20 }
+        let tint: f32 = if hovered || flashing { base_tint * 1.18 } else { base_tint }
+        s += push_ui_icon(
+            mut w, mut data, uv,
+            icx - icon_sz * 0.5, icy - icon_sz * 0.5, icon_sz,
+            tint, if flashing { tint * 0.72 } else { tint * 0.96 }, if flashing { tint * 0.66 } else { tint * 0.92 }, 0.98,
+        )
     }
     s
 }
@@ -891,58 +1015,21 @@ priv fn emit_door_hover_icon(
     if sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0 { return 0 }
     if sim.floor_item_at(inp.hover_tile_x, inp.hover_tile_y) >= 0 { return 0 }
     if sim.tiles[r_idx(inp.hover_tile_x, inp.hover_tile_y)] != RT_DOOR { return 0 }
+    let sc = ui_scale(fw, fh)
     let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(inp.hover_tile_x.to_f32(), 1.15, inp.hover_tile_y.to_f32()), fw, fh)
-    if sx <= 20.0 || sx >= fw - 20.0 || sy <= 24.0 || sy >= fh - 120.0 { return 0 }
+    if sx <= 20.0 || sx >= fw - 20.0 || sy <= 24.0 || sy >= fh - 120.0 * sc { return 0 }
     let txt = "DOORWAY - CLICK TO MOVE THROUGH"
-    let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5)
-    let bw = tw + 38.0
-    let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
-    let by = sy - 24.0
+    let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5 * sc)
+    let bw = tw + 38.0 * sc
+    let bh = 24.0 * sc
+    let bx = gota.math.clampf(sx - bw * 0.5, 12.0 * sc, fw - bw - 12.0 * sc)
+    let by = sy - bh - 2.0 * sc
+    let ic_sz = 17.0 * sc
     let s: u32 = 0
-    s += push_sprite_solid(mut w, mut data, bx, by, bw, 22.0, 0.06, 0.03, 0.04, 0.92)
-    s += push_sprite_solid(mut w, mut data, bx, by, bw, 1.5, 0.92, 0.22, 0.18, 0.95)
-    s += push_ui_icon(mut w, mut data, UV_ICON_DOOR, bx + 6.0, by + 2.5, 17.0, 1.0, 0.92, 0.86, 0.98)
+    s += push_sprite_solid(mut w, mut data, bx, by, bw, bh, 0.06, 0.03, 0.04, 0.92)
+    s += push_sprite_solid(mut w, mut data, bx, by, bw, 1.5 * sc, 0.92, 0.22, 0.18, 0.95)
+    s += push_ui_icon(mut w, mut data, UV_ICON_DOOR, bx + 6.0 * sc, by + (bh - ic_sz) * 0.5, ic_sz, 1.0, 0.92, 0.86, 0.98)
     s
-}
-
-priv fn emit_status_badges(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32, fh: f32) -> u32 {
-    let q: u32 = 0
-    let qr = hud_quick_gear_rect(fw, fh)
-    let bx: f32 = qr.x + qr.w + 12.0
-    let by: f32 = 22.0
-    let badges = [0u8; 9]
-    let n: u64 = 0
-    if sim.has_amulet != 0 { badges[n] = 1; n += 1 }
-    if (sim.pflags & PF_CONFUSED) != 0 { badges[n] = 2; n += 1 }
-    if (sim.pflags & PF_HALLU) != 0 { badges[n] = 3; n += 1 }
-    if (sim.pflags & PF_BLIND) != 0 { badges[n] = 4; n += 1 }
-    if (sim.pflags & PF_HASTE) != 0 { badges[n] = 5; n += 1 }
-    if (sim.pflags & PF_LEVIT) != 0 { badges[n] = 6; n += 1 }
-    if (sim.pflags & PF_HELD) != 0 || sim.no_move > 0 { badges[n] = 7; n += 1 }
-    if sim.can_see_invisible() { badges[n] = 8; n += 1 }
-    if inp.audio.muted { badges[n] = 9; n += 1 }
-
-    for i in 0u64..n {
-        let id = badges[i]
-        let lbl = if id == 1 { "AMULET" }
-            else if id == 2 { "CONFUSED" }
-            else if id == 3 { "HALLUC" }
-            else if id == 4 { "BLIND" }
-            else if id == 5 { "HASTE" }
-            else if id == 6 { "LEVITATE" }
-            else if id == 7 { "HELD" }
-            else if id == 8 { "SEE INVIS" }
-            else { "MUTED [m]" }
-        let hot = id == 1 || id == 2 || id == 3 || id == 4 || id == 7
-        let tw = gota.font.text_width_str(FONT_ATLAS, lbl, 11.0)
-        let pw = tw + 18.0
-        if bx + pw > fw - 20.0 { break }
-        q += w.push_solid_quad(mut data, bx, by, pw, 24.0, if hot { 0.30 } else { 0.10 }, if hot { 0.06 } else { 0.12 }, if hot { 0.075 } else { 0.16 }, 0.92)
-        q += w.push_solid_quad(mut data, bx, by, pw, 1.5, if hot { 0.90 } else { 0.50 }, if hot { 0.18 } else { 0.62 }, if hot { 0.20 } else { 0.78 }, 0.95)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, bx + 9.0, by + 6.5, gota.font.TextStyle.with_shadow(11.0, 0.96, 0.92, 0.86, 0.98))
-        bx += pw + 8.0
-    }
-    q
 }
 
 priv fn emit_world_labels(
@@ -978,42 +1065,48 @@ priv fn emit_world_labels(
                 blen = fmt_push_upper_str(mut bbuf, blen, monster_name(dkind))
             }
         }
-        let sz: f32 = if hovered { 12.0 } else { 11.0 }
+        let sc = ui_scale(fw, fh)
+        let sz = (if hovered { 12.0 } else { 11.0 }) * sc
         let tw = gota.font.text_width_bytes(FONT_ATLAS, bbuf, blen, sz)
-        let bw = tw + 14.0
-        let bh: f32 = 20.0
+        let bw = tw + 16.0 * sc
+        let bh = 22.0 * sc
         let bx = sx - bw * 0.5
         let by = sy - bh
         q += w.push_solid_quad(mut data, bx, by, bw, bh, 0.05, 0.05, 0.07, 0.90)
-        q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.88, 0.16, 0.18, 0.95)
-        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, bbuf, blen, bx + 7.0, by + 4.0, gota.font.TextStyle.with_shadow(sz, 0.96, 0.92, 0.86, 0.98))
+        q += w.push_solid_quad(mut data, bx, by, bw, 1.5 * sc, 0.88, 0.16, 0.18, 0.95)
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, bbuf, blen, bx + 8.0 * sc, ui_text_center_y(by, bh, sz), gota.font.TextStyle.with_shadow(sz, 0.96, 0.92, 0.86, 0.98))
     }
 
     if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
+        let sc = ui_scale(fw, fh)
         let fi = sim.floor_item_at(inp.hover_tile_x, inp.hover_tile_y)
         if fi >= 0 && sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) < 0 {
             let it = sim.floor_items[fi.to_u64()]
             let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(it.x.to_f32(), 0.72, it.y.to_f32()), fw, fh)
-            if sx > 20.0 && sx < fw - 20.0 && sy > 20.0 && sy < fh - 120.0 {
+            if sx > 20.0 && sx < fw - 20.0 && sy > 20.0 && sy < fh - 120.0 * sc {
                 let ibuf = [0u8; 80]
                 let ilen = sim.format_item_name(it, -1, mut ibuf)
-                let tw = gota.font.text_width_bytes(FONT_ATLAS, ibuf, ilen, 11.5)
-                let bw = tw + 16.0
-                let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
-                let by = sy - 22.0
-                q += w.push_solid_quad(mut data, bx, by, bw, 20.0, 0.05, 0.055, 0.075, 0.92)
-                q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.78, 0.74, 0.66, 0.88)
-                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, ibuf, ilen, bx + 8.0, by + 4.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.82, 0.98))
+                let isz = 11.5 * sc
+                let tw = gota.font.text_width_bytes(FONT_ATLAS, ibuf, ilen, isz)
+                let bw = tw + 18.0 * sc
+                let bh = 22.0 * sc
+                let bx = gota.math.clampf(sx - bw * 0.5, 12.0 * sc, fw - bw - 12.0 * sc)
+                let by = sy - bh - 2.0 * sc
+                q += w.push_solid_quad(mut data, bx, by, bw, bh, 0.05, 0.055, 0.075, 0.92)
+                q += w.push_solid_quad(mut data, bx, by, bw, 1.5 * sc, 0.78, 0.74, 0.66, 0.88)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, ibuf, ilen, bx + 9.0 * sc, ui_text_center_y(by, bh, isz), gota.font.TextStyle.with_shadow(isz, 0.94, 0.90, 0.82, 0.98))
             }
         } else if sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) < 0 && sim.tiles[r_idx(inp.hover_tile_x, inp.hover_tile_y)] == RT_DOOR {
             let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(inp.hover_tile_x.to_f32(), 1.15, inp.hover_tile_y.to_f32()), fw, fh)
-            if sx > 20.0 && sx < fw - 20.0 && sy > 24.0 && sy < fh - 120.0 {
+            if sx > 20.0 && sx < fw - 20.0 && sy > 24.0 && sy < fh - 120.0 * sc {
                 let txt = "DOORWAY - CLICK TO MOVE THROUGH"
-                let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5)
-                let bw = tw + 38.0
-                let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
-                let by = sy - 24.0
-                q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, txt, bx + 28.0, by + 5.0, gota.font.TextStyle.with_shadow(11.5, 0.98, 0.88, 0.78, 0.99))
+                let dsz = 11.5 * sc
+                let tw = gota.font.text_width_str(FONT_ATLAS, txt, dsz)
+                let bw = tw + 38.0 * sc
+                let bh = 24.0 * sc
+                let bx = gota.math.clampf(sx - bw * 0.5, 12.0 * sc, fw - bw - 12.0 * sc)
+                let by = sy - bh - 2.0 * sc
+                q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, txt, bx + 28.0 * sc, ui_text_center_y(by, bh, dsz), gota.font.TextStyle.with_shadow(dsz, 0.98, 0.88, 0.78, 0.99))
             }
         }
     }
@@ -1180,9 +1273,11 @@ pub fn emit_rogue_frame(
 
     w.emit_post_process(mut cmd, mut data, 0.94, 0.34, 0.28, 1.06)
 
+    let sc = ui_scale(fw, fh)
     let hud_sp_off = w.data_len.to_u32()
     let hud_sp: u32 = 0
     hud_sp += emit_hud_quick_gear_sprites(mut w, mut data, sim, inp, fw, fh)
+    hud_sp += emit_status_badge_sprites(mut w, mut data, sim, inp, fw, fh)
     hud_sp += emit_hud_key_icons(mut w, mut data, inp, hud_vp, fw, fh)
     hud_sp += emit_door_hover_icon(mut w, mut data, sim, inp, world_vp, fw, fh)
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, hud_sp, hud_sp_off)
@@ -1191,13 +1286,13 @@ pub fn emit_rogue_frame(
     let q: u32 = 0
 
     let (hx, hy, hw, hh) = rect_screen_box(hud_vp, hud_hunger_rect(), fw, fh)
-    let pad = gota.math.maxf(2.0, hh * 0.12)
+    let pad = gota.math.maxf(2.0 * sc, hh * 0.12)
     let inner_x = hx + pad
     let inner_y = hy + pad
     let inner_w = hw - pad * 2.0
     let inner_h = hh - pad * 2.0
     let h_ratio = gota.math.clampf((sim.food_left + 150).to_f32() / 1450.0, 0.06, 1.0)
-    let fill_w = gota.math.maxf(8.0, inner_w * h_ratio)
+    let fill_w = gota.math.maxf(8.0 * sc, inner_w * h_ratio)
     let hungry_warn = sim.hungry_state == HUNGER_HUNGRY
     let faint_warn = sim.hungry_state == HUNGER_WEAK || sim.hungry_state == HUNGER_FAINT
     let br: f32 = if faint_warn { 0.90 } else if hungry_warn { 0.88 } else { 0.82 }
@@ -1205,40 +1300,47 @@ pub fn emit_rogue_frame(
     let bb: f32 = if faint_warn { 0.20 } else if hungry_warn { 0.40 } else { 0.68 }
 
     q += w.push_solid_quad(mut data, inner_x, inner_y, inner_w, inner_h, 0.04, 0.04, 0.06, 0.94)
+    q += w.push_solid_quad(mut data, inner_x, inner_y, inner_w, 1.0 * sc, 0.14, 0.14, 0.18, 0.72)
+    q += w.push_solid_quad(mut data, inner_x, inner_y + inner_h - 1.0 * sc, inner_w, 1.0 * sc, 0.14, 0.14, 0.18, 0.72)
+    q += w.push_solid_quad(mut data, inner_x, inner_y, 1.0 * sc, inner_h, 0.14, 0.14, 0.18, 0.72)
+    q += w.push_solid_quad(mut data, inner_x + inner_w - 1.0 * sc, inner_y, 1.0 * sc, inner_h, 0.14, 0.14, 0.18, 0.72)
     q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, inner_h, br, bg, bb, 0.96)
-    q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, gota.math.maxf(2.0, inner_h * 0.22), gota.math.minf(1.0, br + 0.13), gota.math.minf(1.0, bg + 0.13), gota.math.minf(1.0, bb + 0.12), 0.85)
-    q += w.push_solid_quad(mut data, inner_x, inner_y + inner_h - gota.math.maxf(2.0, inner_h * 0.18), fill_w, gota.math.maxf(2.0, inner_h * 0.18), br * 0.52, bg * 0.50, bb * 0.48, 0.88)
+    let bevel_h = gota.math.maxf(1.5 * sc, inner_h * 0.14)
+    q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, bevel_h, gota.math.minf(1.0, br + 0.12), gota.math.minf(1.0, bg + 0.12), gota.math.minf(1.0, bb + 0.10), 0.82)
+    q += w.push_solid_quad(mut data, inner_x, inner_y + inner_h - bevel_h, fill_w, bevel_h, br * 0.66, bg * 0.64, bb * 0.62, 0.85)
 
     let c1x = inner_x + inner_w * 0.14
     let c2x = inner_x + inner_w * 0.82
     let c3x = inner_x + inner_w * 0.90
-    if c1x < inner_x + fill_w - 4.0 {
-        q += w.push_solid_quad(mut data, c1x, inner_y, 1.5, inner_h * 0.44, 0.08, 0.07, 0.09, 0.82)
-        q += w.push_solid_quad(mut data, c1x + 1.5, inner_y + inner_h * 0.40, 1.5, inner_h * 0.26, 0.08, 0.07, 0.09, 0.72)
+    if c1x < inner_x + fill_w - 4.0 * sc {
+        q += w.push_solid_quad(mut data, c1x, inner_y, 1.5 * sc, inner_h * 0.44, 0.08, 0.07, 0.09, 0.82)
+        q += w.push_solid_quad(mut data, c1x + 1.5 * sc, inner_y + inner_h * 0.40, 1.5 * sc, inner_h * 0.26, 0.08, 0.07, 0.09, 0.72)
     }
-    if c2x < inner_x + fill_w - 4.0 {
-        q += w.push_solid_quad(mut data, c2x, inner_y + inner_h * 0.50, 1.5, inner_h * 0.50, 0.08, 0.07, 0.09, 0.80)
-        q += w.push_solid_quad(mut data, c2x - 1.5, inner_y + inner_h * 0.30, 1.5, inner_h * 0.22, 0.08, 0.07, 0.09, 0.68)
+    if c2x < inner_x + fill_w - 4.0 * sc {
+        q += w.push_solid_quad(mut data, c2x, inner_y + inner_h * 0.50, 1.5 * sc, inner_h * 0.50, 0.08, 0.07, 0.09, 0.80)
+        q += w.push_solid_quad(mut data, c2x - 1.5 * sc, inner_y + inner_h * 0.30, 1.5 * sc, inner_h * 0.22, 0.08, 0.07, 0.09, 0.68)
     }
-    if c3x < inner_x + fill_w - 4.0 {
-        q += w.push_solid_quad(mut data, c3x, inner_y, 1.5, inner_h * 0.34, 0.08, 0.07, 0.09, 0.78)
+    if c3x < inner_x + fill_w - 4.0 * sc {
+        q += w.push_solid_quad(mut data, c3x, inner_y, 1.5 * sc, inner_h * 0.34, 0.08, 0.07, 0.09, 0.78)
     }
-    if fill_w < inner_w - 3.0 {
-        q += w.push_solid_quad(mut data, inner_x + fill_w - 2.0, inner_y + inner_h * 0.25, 2.5, inner_h * 0.45, 0.05, 0.05, 0.07, 0.92)
+    if fill_w < inner_w - 3.0 * sc {
+        q += w.push_solid_quad(mut data, inner_x + fill_w - 2.0 * sc, inner_y + inner_h * 0.25, 2.5 * sc, inner_h * 0.45, 0.05, 0.05, 0.07, 0.92)
     }
 
     let h_lbl = hunger_label_for(sim)
-    let h_sz = gota.math.clampf(hh * 0.54, 9.5, 17.0)
+    let h_sz = gota.math.clampf(inner_h * 0.72, 10.0 * sc, 16.5 * sc)
     let h_tw = gota.font.text_width_str(FONT_ATLAS, h_lbl, h_sz)
-    let h_tx = hx + (hw - h_tw) * 0.5
-    let h_ty = hy + (hh - h_sz) * 0.5 + 1.0
+    let h_tx = inner_x + (inner_w - h_tw) * 0.5
+    let h_ty = ui_text_center_y(inner_y, inner_h - bevel_h * 0.8, h_sz)
     let dark_txt = sim.hungry_state == HUNGER_FULL
-    if !dark_txt {
-        q += w.push_solid_quad(mut data, h_tx - 6.0, inner_y + 1.0, h_tw + 12.0, inner_h - 2.0, 0.05, 0.04, 0.06, 0.76)
+    if !dark_txt && inner_x + fill_w > h_tx - 3.0 * sc {
+        q += w.push_solid_quad(mut data, h_tx - 5.0 * sc, inner_y + 1.0 * sc, h_tw + 10.0 * sc, inner_h - 2.0 * sc, 0.05, 0.04, 0.06, 0.74)
     }
     q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h_lbl, h_tx, h_ty, gota.font.TextStyle.with_shadow(h_sz, if dark_txt { 0.09 } else { 0.98 }, if dark_txt { 0.08 } else { 0.92 }, if dark_txt { 0.08 } else { 0.84 }, 0.99))
 
-    let (sx, sy, sw, sh) = rect_screen_box(hud_vp, hud_stats_rect(), fw, fh)
+    let sr = hud_stats_rect()
+    let (sx, sy, sw, sh) = rect_screen_box(hud_vp, sr, fw, fh)
+    let (scx, scy) = gota.math.project_screen(hud_vp, gota.math.vec3((sr.x0 + sr.x1) * 0.5, sr.y, (sr.z0 + sr.z1) * 0.5), fw, fh)
     let sbuf = [0u8; 80]
     let slen: u64 = 0
     slen = fmt_push_str(mut sbuf, slen, "LVL ")
@@ -1261,14 +1363,19 @@ pub fn emit_rogue_frame(
     slen = fmt_push_byte(mut sbuf, slen, 47)
     slen = fmt_push_i32(mut sbuf, slen, sim.exp_pts)
 
-    let stat_sz = gota.math.clampf(sh * 0.54, 9.5, 15.0)
+    let trough_pad = 16.0 * sc
+    let stat_max_w = gota.math.maxf(40.0 * sc, sw - trough_pad * 2.0)
+    let stat_sz = gota.math.clampf(sh * 0.56, 9.5 * sc, 15.0 * sc)
     let stat_tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, stat_sz)
-    let stat_scale = if stat_tw > sw - 12.0 { (sw - 12.0) / gota.math.maxf(stat_tw, 1.0) } else { 1.0 }
+    let stat_scale = if stat_tw > stat_max_w { stat_max_w / gota.math.maxf(stat_tw, 1.0) } else { 1.0 }
     let eff_stat_sz = stat_sz * stat_scale
     let eff_stat_tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, eff_stat_sz)
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, sx + (sw - eff_stat_tw) * 0.5, sy + (sh - eff_stat_sz) * 0.5, gota.font.TextStyle.with_shadow(eff_stat_sz, 0.90, 0.87, 0.81, 0.98))
+    let stat_tx = gota.math.clampf(scx - eff_stat_tw * 0.5, sx + trough_pad, sx + sw - trough_pad - eff_stat_tw)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, stat_tx, ui_text_mid_y(scy, eff_stat_sz), gota.font.TextStyle.with_shadow(eff_stat_sz, 0.90, 0.87, 0.81, 0.98))
 
-    let (mx, my, mw, mh) = rect_screen_box(hud_vp, hud_message_rect(), fw, fh)
+    let mr = hud_message_rect()
+    let (mx, my, mw, mh) = rect_screen_box(hud_vp, mr, fw, fh)
+    let (mcx, mcy) = gota.math.project_screen(hud_vp, gota.math.vec3((mr.x0 + mr.x1) * 0.5, mr.y, (mr.z0 + mr.z1) * 0.5), fw, fh)
     let m_idx = if inp.msg_more_offset < R_LOG_LINES.to_u32() { inp.msg_more_offset.to_u64() } else { 0 }
     let m_src = sim.log[m_idx]
     let mbuf = [0u8; 96]
@@ -1288,31 +1395,39 @@ pub fn emit_rogue_frame(
             }
         }
     }
-    let msg_sz = gota.math.clampf(mh * 0.52, 9.5, 14.5)
+    let msg_max_w = gota.math.maxf(40.0 * sc, mw - trough_pad * 2.0)
+    let msg_sz = gota.math.clampf(mh * 0.54, 9.5 * sc, 14.5 * sc)
     let msg_tw = gota.font.text_width_bytes(FONT_ATLAS, mbuf, mlen, msg_sz)
-    let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / gota.math.maxf(msg_tw, 1.0) } else { 1.0 }
+    let msg_scale = if msg_tw > msg_max_w { msg_max_w / gota.math.maxf(msg_tw, 1.0) } else { 1.0 }
     let eff_msg_sz = msg_sz * msg_scale
     let eff_msg_tw = gota.font.text_width_bytes(FONT_ATLAS, mbuf, mlen, eff_msg_sz)
+    let msg_tx = gota.math.clampf(mcx - eff_msg_tw * 0.5, mx + trough_pad, mx + mw - trough_pad - eff_msg_tw)
     let msg_hot = hit_t > 0.0 || attack_t > 0.0 || inp.msg_more_offset > 0
-    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, mbuf, mlen, mx + (mw - eff_msg_tw) * 0.5, my + (mh - eff_msg_sz) * 0.5, gota.font.TextStyle.with_shadow(eff_msg_sz, if msg_hot { 0.98 } else { 0.78 }, if msg_hot { 0.34 } else { 0.75 }, if msg_hot { 0.30 } else { 0.70 }, 0.96))
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, mbuf, mlen, msg_tx, ui_text_mid_y(mcy, eff_msg_sz), gota.font.TextStyle.with_shadow(eff_msg_sz, if msg_hot { 0.98 } else { 0.78 }, if msg_hot { 0.34 } else { 0.75 }, if msg_hot { 0.30 } else { 0.70 }, 0.96))
 
     let lbl_rects = [hud_key_pack_label_rect(), hud_key_codex_label_rect(), hud_key_search_label_rect(), hud_key_help_label_rect()]
+    let lbls: [str; 4] = ["[i] PACK", "[D] CODEX", "[s] SEARCH", "[?] HELP"]
+    let (_lx0, _ly0, lw0, lh0) = rect_screen_box(hud_vp, lbl_rects[2], fw, fh)
+    let base_k_sz = gota.math.clampf(lh0 * 0.52, 8.5 * sc, 12.0 * sc)
+    let widest_tw = gota.font.text_width_str(FONT_ATLAS, lbls[2], base_k_sz)
+    let max_lbl_w = gota.math.maxf(28.0 * sc, lw0 - 10.0 * sc)
+    let ek_sz = if widest_tw > max_lbl_w { base_k_sz * max_lbl_w / gota.math.maxf(widest_tw, 1.0) } else { base_k_sz }
+
     for k in 0u64..4u64 {
-        let lbl = if k == 0 { "[i] PACK" } else if k == 1 { "[D] CODEX" } else if k == 2 { "[s] SEARCH" } else { "[?] HELP" }
+        let lbl = lbls[k]
         let hovered = inp.hover_hud_btn == k.to_i32()
-        let flashing = inp.btn_flash[k] > 0.0
-        let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
-        let icon_sz = gota.math.clampf(lh * 0.72, 12.0, 18.0)
-        let icon_gap: f32 = 4.0
-        let k_sz = gota.math.clampf(lh * 0.54, 8.5, 12.5)
-        let k_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz)
-        let max_text_w = gota.math.maxf(20.0, lw - icon_sz - icon_gap - 4.0)
-        let k_sc = if k_tw > max_text_w { max_text_w / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
-        let ek_sz = k_sz * k_sc
+        let active_tab = (k == 0 && (inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM))
+            || (k == 1 && inp.ui_mode == UI_CODEX)
+            || (k == 3 && inp.ui_mode == UI_HELP)
+        let flashing = inp.btn_flash[k] > 0.0 || active_tab
+        let lr = lbl_rects[k]
+        let (lcx, lcy) = gota.math.project_screen(hud_vp, gota.math.vec3((lr.x0 + lr.x1) * 0.5, lr.y, (lr.z0 + lr.z1) * 0.5), fw, fh)
         let ek_tw = gota.font.text_width_str(FONT_ATLAS, lbl, ek_sz)
-        let total_w = icon_sz + icon_gap + ek_tw
-        let tx = lx + (lw - total_w) * 0.5 + icon_sz + icon_gap
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, tx, ly + (lh - ek_sz) * 0.5, gota.font.TextStyle.with_shadow(ek_sz, if hovered || flashing { 0.98 } else { 0.82 }, if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 }, if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 }, 0.96))
+        q += gota.font.emit_text(
+            FONT_ATLAS, mut w, mut data, lbl,
+            lcx - ek_tw * 0.5, ui_text_mid_y(lcy, ek_sz),
+            gota.font.TextStyle.with_shadow(ek_sz, if hovered || flashing { 0.98 } else { 0.84 }, if flashing { 0.34 } else if hovered { 0.95 } else { 0.80 }, if flashing { 0.30 } else if hovered { 0.88 } else { 0.74 }, 0.97),
+        )
     }
 
     q += emit_hud_quick_gear_text(mut w, mut data, sim, inp, fw, fh)

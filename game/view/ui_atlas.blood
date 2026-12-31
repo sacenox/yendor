@@ -130,7 +130,7 @@ pub fn push_stone_button_sprite(
     hot: bool,
     primary: bool,
 ) -> u32 {
-    let bp = gota.math.clampf(r.h * 0.42, 8.0, 16.0)
+    let bp = gota.math.clampf(r.h * 0.42, 8.0, 24.0)
     let tr: f32 = if hot { 1.38 } else if primary { 1.16 } else { 0.88 }
     let tg: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.88 }
     let tb: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.94 }
@@ -184,7 +184,7 @@ pub fn push_stone_slot_sprite(
         }
         return 0
     }
-    let bp = gota.math.clampf(gota.math.minf(r.w, r.h) * 0.28, 10.0, 16.0)
+    let bp = gota.math.clampf(gota.math.minf(r.w, r.h) * 0.145, 7.0, 14.0)
     w.push_ui_nine_slice(
         mut data,
         r.x,
