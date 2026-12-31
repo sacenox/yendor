@@ -1,0 +1,318 @@
+use baku;
+
+const NY_MIST: u32 = 0u32;
+const NY_BODY: u32 = 1u32;
+const NY_HEAD: u32 = 2u32;
+const NY_ARM_R: u32 = 3u32;
+const NY_ARM_L: u32 = 4u32;
+const NY_VEIL_R: u32 = 5u32;
+const NY_VEIL_L: u32 = 6u32;
+const NY_HEM: u32 = 7u32;
+
+struct NymphMats {
+    pub ivory: LookMat
+    pub crimson: LookMat
+    pub bone: LookMat
+    pub gold: LookMat
+    pub mist: LookMat
+    pub eye: LookMat
+}
+
+fn create_nymph_mats(s: baku.Scene) -> NymphMats needs { baku.Baku } fails { baku.BaError } {
+    let ivory = make_look_mat(s, LookMatSpec {
+        name: "NymphIvoryVeil",
+        base_col: col_bone_shadow(),
+        var_col: col_bone_base(),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.48,
+        rough_max: 0.72,
+        ao_dist: 0.16,
+        ao_strength: 0.94,
+        edge_radius: 0.010,
+        edge_strength: 0.42,
+        noise_scale: 16.0,
+        bump_strength: 0.14,
+        bump_dist: 0.003,
+        coat: 0.04,
+        fold_contrast: 0.38,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let crimson = make_look_mat(s, LookMatSpec {
+        name: "NymphCrimsonSilk",
+        base_col: col_crimson_shadow(),
+        var_col: col_crimson_deep(),
+        edge_col: col_crimson_mid(),
+        ink_col: col_ink_deep(),
+        metallic: 0.04,
+        rough_min: 0.24,
+        rough_max: 0.44,
+        ao_dist: 0.14,
+        ao_strength: 0.90,
+        edge_radius: 0.009,
+        edge_strength: 0.44,
+        noise_scale: 18.0,
+        bump_strength: 0.14,
+        bump_dist: 0.003,
+        coat: 0.45,
+        fold_contrast: 0.32,
+        emit_col: [0.68, 0.03, 0.03],
+        emit_strength: 0.32,
+    })?
+    let bone = make_bone_mat(s, "NymphBone")?
+    let gold = make_gold_mat(s, "NymphGold")?
+    let mist = make_ink_void_mat(s, "NymphInkMist")?
+    let eye = make_crimson_eye_mat(s, "NymphEye", 2.6)?
+    NymphMats { ivory, crimson, bone, gold, mist, eye }
+}
+
+fn build_nymph_mist_and_gown(s: baku.Scene, m: NymphMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let ns_m = 14u64
+    let m_bot: Vec<[f32; 3]> = []
+    let m_top: Vec<[f32; 3]> = []
+    for k in 0u64..ns_m {
+        let a = tau * k.to_f32() / ns_m.to_f32()
+        let rad = 0.205 + 0.042 * std.f32.sin(a * 3.0 + 0.4) + 0.022 * std.f32.cos(a * 5.0 - 0.7)
+        let px = rad * 1.06 * std.f32.cos(a)
+        let py = rad * 0.95 * std.f32.sin(a) + 0.025
+        m_bot.push([px, py, 0.000])
+        m_top.push([px * 0.90, py * 0.90, 0.012])
+    }
+    parts.push(build_loft(s, "NyMistPool", m.mist.mat, [m_bot, m_top], true, true, NY_MIST, 0.0)?)
+
+    let w_ang: [f32; 4] = [0.45, 2.05, 3.65, 5.20]
+    for i in 0u64..4u64 {
+        let a = w_ang[i]
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let ca2 = std.f32.cos(a + 0.55)
+        let sa2 = std.f32.sin(a + 0.55)
+        let p0: [f32; 3] = [ca * 0.135, 0.02 + sa * 0.125, 0.008]
+        let p1: [f32; 3] = [ca2 * 0.215, 0.02 + sa2 * 0.195, 0.026]
+        let p2: [f32; 3] = [ca2 * 0.265, 0.02 + sa2 * 0.245, 0.048]
+        parts.push(build_oriented_tube(s, "NyMistCurl_${i}", m.mist.mat, [p0, p1, p2], [0.036, 0.026, 0.005], [0.012, 0.010, 0.004], 4u64, true, true, NY_MIST, 18.0)?)
+    }
+
+    let ns = 12u64
+    let z_lvls: [f32; 7] = [0.135, 0.245, 0.365, 0.485, 0.595, 0.685, 0.725]
+    let rx_lvls: [f32; 7] = [0.178, 0.142, 0.112, 0.088, 0.116, 0.136, 0.072]
+    let ry_lvls: [f32; 7] = [0.152, 0.122, 0.096, 0.076, 0.094, 0.096, 0.064]
+    let y_off: [f32; 7] = [0.095, 0.062, 0.032, 0.010, -0.008, -0.016, -0.018]
+    let pleat: [f32; 7] = [0.034, 0.024, 0.016, 0.008, 0.010, 0.008, 0.004]
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..7u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..ns {
+            let a = tau * k.to_f32() / ns.to_f32()
+            let fl = pleat[r] * std.f32.sin(a * 6.0 + 0.3)
+            let rag = if r == 0u64 { 0.032 * std.f32.sin(a * 4.0 + 0.8) } else { 0.0f32 }
+            ring.push([
+                std.f32.cos(a) * (rx_lvls[r] + fl),
+                y_off[r] + std.f32.sin(a) * (ry_lvls[r] + fl),
+                z_lvls[r] + rag,
+            ])
+        }
+        rings.push(ring)
+    }
+    parts.push(build_loft(s, "NyIvoryGown", m.ivory.mat, rings, true, true, NY_BODY, 28.0)?)
+
+    let c_rings: Vec<Vec<[f32; 3]>> = []
+    let czs: [f32; 4] = [0.115, 0.230, 0.355, 0.465]
+    let crs: [f32; 4] = [0.156, 0.124, 0.098, 0.078]
+    let cys: [f32; 4] = [0.112, 0.075, 0.042, 0.016]
+    for r in 0u64..4u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..8u64 {
+            let a = tau * k.to_f32() / 8.0f32
+            ring.push([
+                std.f32.cos(a) * crs[r],
+                cys[r] + std.f32.sin(a) * crs[r] * 0.86,
+                czs[r],
+            ])
+        }
+        c_rings.push(ring)
+    }
+    parts.push(build_loft(s, "NyCrimsonUnder", m.crimson.mat, c_rings, true, true, NY_HEM, 24.0)?)
+
+    parts.push(build_blade_strip(s, "NyCrimsonSashF", m.crimson.mat, [0.0, -0.088, 0.505], [0.0, -0.055, 0.145], 0.082, 0.016, NY_HEM)?)
+    parts.push(build_blade_strip(s, "NyCrimsonStoleR", m.crimson.mat, [-0.088, -0.068, 0.675], [-0.018, -0.095, 0.495], 0.052, 0.014, NY_BODY)?)
+    parts.push(build_blade_strip(s, "NyCrimsonStoleL", m.crimson.mat, [0.088, -0.068, 0.675], [0.018, -0.095, 0.495], 0.052, 0.014, NY_BODY)?)
+    parts.push(build_oriented_tube(s, "NyGoldGirdle", m.gold.mat, [[0.0, 0.008, 0.478], [0.0, 0.006, 0.506]], [0.098, 0.098], [0.086, 0.086], 8u64, true, true, NY_BODY, 0.0)?)
+    parts.push(build_simple_box(s, "NyGoldBrooch", m.gold.mat, 0.044, 0.026, 0.048, 0.0, -0.094, 0.492, 0.0, 0.0, 0.78, NY_BODY)?)
+}
+
+fn build_nymph_head_and_veils(s: baku.Scene, m: NymphMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "NyNeck", m.bone.mat, [[0.0, -0.018, 0.695], [0.0, -0.028, 0.768]], [0.034, 0.030], [0.034, 0.030], 6u64, true, true, NY_HEAD, 18.0)?)
+    parts.push(build_oriented_tube(s, "NyFace", m.bone.mat, [[0.0, -0.036, 0.742], [0.0, -0.046, 0.802], [0.0, -0.036, 0.858]], [0.032, 0.054, 0.042], [0.042, 0.066, 0.050], 7u64, true, true, NY_HEAD, 26.0)?)
+
+    let cowl_o: Vec<Vec<[f32; 3]>> = []
+    let cowl_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.05f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.088, 0.072, t)
+            let rz = lerp_f(0.095, 0.076, t)
+            let peak = if ca > 0.0f32 { ca * ca * 0.038f32 } else { 0.0f32 }
+            let px = sa * rx
+            let pz = 0.785 + ca * rz + peak
+            let py = lerp_f(-0.098, 0.042, t) + (1.0f32 - ca) * 0.018f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.84, py + 0.014, pz - 0.010 * ca])
+        }
+        cowl_o.push(orow)
+        cowl_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "NyHoodVeil", m.ivory.mat, cowl_o, cowl_i, NY_HEAD, 24.0)?)
+
+    parts.push(build_oriented_tube(s, "NyCirclet", m.gold.mat, [[-0.056, -0.042, 0.842], [0.0, -0.098, 0.858], [0.056, -0.042, 0.842]], [0.009, 0.014, 0.009], [0.009, 0.014, 0.009], 4u64, true, true, NY_HEAD, 0.0)?)
+    parts.push(build_spike(s, "NyCircletPeak", m.gold.mat, [0.0, -0.098, 0.858], [0.0, -0.106, 0.902], 0.012, 0.008, 4u64, NY_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "NyEyeSocket_${tag}", m.mist.mat, 0.026, 0.014, 0.016, sx * 0.023f32, -0.102, 0.806, 0.06, sx * 0.24f32, -sx * 0.20f32, NY_HEAD)?)
+        parts.push(build_simple_box(s, "NyEye_${tag}", m.eye.mat, 0.019, 0.014, 0.010, sx * 0.023f32, -0.109, 0.806, 0.06, sx * 0.24f32, -sx * 0.20f32, NY_HEAD)?)
+
+        let vreg = if si == 0u64 { NY_VEIL_R } else { NY_VEIL_L }
+        let vo: Vec<[f32; 3]> = [
+            [sx * 0.072f32, 0.018, 0.825],
+            [sx * 0.165f32, 0.075, 0.680],
+            [sx * 0.255f32, 0.135, 0.485],
+            [sx * 0.295f32, 0.188, 0.285],
+        ]
+        parts.push(build_oriented_tube(s, "NyVeilRibbonOut_${tag}", m.ivory.mat, vo, [0.044, 0.068, 0.058, 0.006], [0.012, 0.014, 0.012, 0.004], 4u64, true, true, vreg, 20.0)?)
+        let vi: Vec<[f32; 3]> = [
+            [sx * 0.095f32, 0.005, 0.725],
+            [sx * 0.185f32, 0.055, 0.560],
+            [sx * 0.235f32, 0.115, 0.365],
+            [sx * 0.220f32, 0.165, 0.195],
+        ]
+        parts.push(build_oriented_tube(s, "NyVeilCrimson_${tag}", m.crimson.mat, vi, [0.036, 0.056, 0.044, 0.005], [0.011, 0.012, 0.010, 0.004], 4u64, true, true, vreg, 20.0)?)
+    }
+}
+
+fn build_nymph_arms(s: baku.Scene, m: NymphMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { NY_ARM_R } else { NY_ARM_L }
+
+        let sh: [f32; 3] = [sx * 0.118f32, -0.012, 0.665]
+        let elb: [f32; 3] = [sx * 0.198f32, -0.098, 0.572]
+        let wr: [f32; 3] = [sx * 0.168f32, -0.238, 0.608]
+        parts.push(build_oriented_tube(s, "NyArm_${tag}", m.ivory.mat, [sh, elb, wr], [0.042, 0.034, 0.024], [0.042, 0.034, 0.024], 6u64, true, true, reg, 22.0)?)
+        parts.push(build_blade_strip(s, "NySleeveDrape_${tag}", m.crimson.mat, [sx * 0.185f32, -0.115, 0.565], [sx * 0.215f32, -0.145, 0.365], 0.068, 0.012, reg)?)
+        parts.push(build_disc(s, "NyGoldCuff_${tag}", m.gold.mat, wr, [sx * -0.18, -0.95, 0.25], 0.028, 0.022, 6u64, reg)?)
+
+        let fx: [f32; 3] = [-0.022, 0.002, 0.024]
+        let fz: [f32; 3] = [-0.018, 0.010, -0.012]
+        for f in 0u64..3u64 {
+            let bpt: [f32; 3] = [wr[0] + sx * fx[f] * 0.6, wr[1] - 0.018, wr[2] + fz[f] * 0.6]
+            let mid: [f32; 3] = [wr[0] + sx * fx[f], wr[1] - 0.062, wr[2] + fz[f] + 0.008]
+            let tip: [f32; 3] = [wr[0] + sx * (fx[f] * 0.85), wr[1] - 0.105, wr[2] + fz[f] - 0.022]
+            parts.push(build_oriented_tube(s, "NyTalon_${tag}_${f}", m.bone.mat, [bpt, mid, tip], [0.009, 0.006, 0.002], [0.009, 0.006, 0.002], 4u64, true, true, reg, 0.0)?)
+        }
+    }
+}
+
+pub fn build_nymph_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_nymph_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_nymph_mist_and_gown(s, m, mut parts)?
+    build_nymph_head_and_veils(s, m, mut parts)?
+    build_nymph_arms(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.ivory, m.crimson, m.bone, m.gold, m.mist, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_nymph(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_nymph_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "nymph", true)?
+}
+
+pub fn nymph_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.490, 0.000] },
+        JointDef { name: "head", parent: 1, head: [0.000, 0.750, 0.025] },
+        JointDef { name: "arm_r", parent: 1, head: [-0.118, 0.665, 0.012] },
+        JointDef { name: "arm_l", parent: 1, head: [0.118, 0.665, 0.012] },
+        JointDef { name: "veil_r", parent: 1, head: [-0.110, 0.710, -0.025] },
+        JointDef { name: "veil_l", parent: 1, head: [0.110, 0.710, -0.025] },
+        JointDef { name: "hem", parent: 1, head: [0.000, 0.360, -0.030] },
+    ]
+}
+
+pub fn nymph_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = pz
+    let _ = g
+    if reg == NY_MIST || py < 0.06f32 { return make_w1(0u32) }
+    if reg == NY_HEAD {
+        let wb = (1.0 - smoothstep(0.69, 0.77, py)) * 0.30
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == NY_ARM_R {
+        let wb = (1.0 - smoothstep(0.11, 0.19, abs_f(px))) * 0.35
+        return make_w2(3u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == NY_ARM_L {
+        let wb = (1.0 - smoothstep(0.11, 0.19, abs_f(px))) * 0.35
+        return make_w2(4u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == NY_VEIL_R { return make_w2(5u32, 0.85, 1u32, 0.15) }
+    if reg == NY_VEIL_L { return make_w2(6u32, 0.85, 1u32, 0.15) }
+    if reg == NY_HEM {
+        let wh = 1.0 - smoothstep(0.24, 0.48, py)
+        return make_w2(7u32, max_f(0.25, wh), 1u32, 1.0 - max_f(0.25, wh))
+    }
+    if py < 0.40f32 {
+        let wh = (1.0 - smoothstep(0.16, 0.40, py)) * 0.82
+        return make_w2(7u32, wh, 1u32, 1.0 - wh)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_nymph_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_coil = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.52, t_norm))
+        let w_snatch = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.042 * w_coil + 0.015 * w_snatch
+        let dz = -0.045 * w_coil + 0.095 * w_snatch
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.14 * w_coil + 0.24 * w_snatch, 0.10 * w_coil - 0.12 * w_snatch, 0.0),
+            quat_euler_yxz(0.10 * w_coil - 0.14 * w_snatch, -0.08 * w_snatch, 0.0),
+            quat_euler_yxz(-0.32 * w_coil + 0.38 * w_snatch, 0.28 * w_coil - 0.35 * w_snatch, 0.22 * w_coil),
+            quat_euler_yxz(-0.32 * w_coil + 0.42 * w_snatch, -0.28 * w_coil + 0.35 * w_snatch, -0.22 * w_coil),
+            quat_euler_yxz(0.28 * w_snatch, 0.0, 0.28 * w_snatch - 0.14 * w_coil),
+            quat_euler_yxz(0.28 * w_snatch, 0.0, -0.28 * w_snatch + 0.14 * w_coil),
+            quat_euler_yxz(0.24 * w_snatch - 0.12 * w_coil, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.04 * s1, 0.06 * c1, -0.04 * c1),
+        quat_euler_yxz(-0.04 * c1, 0.08 * s1, 0.05 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.06 * c1, -0.06 * c1),
+        quat_euler_yxz(0.08 * s1, -0.06 * c1, 0.06 * c1),
+        quat_euler_yxz(0.10 * c1, 0.0, 0.12 * s1),
+        quat_euler_yxz(0.10 * c1, 0.0, -0.12 * s1),
+        quat_euler_yxz(0.11 * s1, 0.0, 0.08 * c1),
+    ]
+    PoseFrame { root_delta: [0.018 * c1, 0.036 * s1, 0.010 * s1], rots }
+}

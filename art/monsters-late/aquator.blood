@@ -1,0 +1,325 @@
+use baku;
+
+const AQ_ROOT: u32 = 0u32;
+const AQ_PELVIS: u32 = 1u32;
+const AQ_TORSO: u32 = 2u32;
+const AQ_HEAD: u32 = 3u32;
+const AQ_ARM_R: u32 = 4u32;
+const AQ_HAND_R: u32 = 5u32;
+const AQ_ARM_L: u32 = 6u32;
+const AQ_HAND_L: u32 = 7u32;
+const AQ_LEG_R: u32 = 8u32;
+const AQ_LEG_L: u32 = 9u32;
+
+struct AquatorMats {
+    pub rust_iron: LookMat
+    pub dark_iron: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub acid: LookMat
+}
+
+fn create_aquator_mats(s: baku.Scene) -> AquatorMats needs { baku.Baku } fails { baku.BaError } {
+    let rust_iron = make_look_mat(s, LookMatSpec {
+        name: "AquatorRustIron",
+        base_col: baku.srgb(0.245, 0.168, 0.140),
+        var_col: baku.srgb(0.410, 0.258, 0.188),
+        edge_col: baku.srgb(0.580, 0.455, 0.385),
+        ink_col: col_ink_deep(),
+        metallic: 0.68,
+        rough_min: 0.36,
+        rough_max: 0.66,
+        ao_dist: 0.12,
+        ao_strength: 0.94,
+        edge_radius: 0.010,
+        edge_strength: 0.54,
+        noise_scale: 24.0,
+        bump_strength: 0.28,
+        bump_dist: 0.005,
+        coat: 0.04,
+        fold_contrast: 0.22,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let dark_iron = make_iron_mat(s, "AquatorDarkIron")?
+    let obsidian = make_obsidian_mat(s, "AquatorObsidian")?
+    let bone = make_bone_mat(s, "AquatorBone")?
+    let acid = make_look_mat(s, LookMatSpec {
+        name: "AquatorAcid",
+        base_col: baku.srgb(0.680, 0.075, 0.035),
+        var_col: baku.srgb(0.920, 0.185, 0.055),
+        edge_col: baku.srgb(1.000, 0.360, 0.100),
+        ink_col: col_crimson_shadow(),
+        metallic: 0.0,
+        rough_min: 0.05,
+        rough_max: 0.14,
+        ao_dist: 0.04,
+        ao_strength: 0.25,
+        edge_radius: 0.004,
+        edge_strength: 0.30,
+        noise_scale: 18.0,
+        bump_strength: 0.05,
+        bump_dist: 0.002,
+        coat: 0.95,
+        fold_contrast: 0.0,
+        emit_col: [0.96, 0.075, 0.014],
+        emit_strength: 1.85,
+    })?
+    AquatorMats { rust_iron, dark_iron, obsidian, bone, acid }
+}
+
+fn build_aquator_puddle_and_legs(s: baku.Scene, m: AquatorMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let p_bot: Vec<[f32; 3]> = []
+    let p_top: Vec<[f32; 3]> = []
+    for k in 0u64..10u64 {
+        let a = tau * k.to_f32() / 10.0f32
+        let rad = 0.115 + 0.028 * std.f32.sin(a * 3.0 + 0.6) + 0.014 * std.f32.cos(a * 5.0)
+        let px = 0.165 + rad * 1.15 * std.f32.cos(a)
+        let py = -0.205 + rad * 0.88 * std.f32.sin(a)
+        p_bot.push([px, py, 0.000])
+        p_top.push([0.165 + (px - 0.165) * 0.88, -0.205 + (py + 0.205) * 0.88, 0.010])
+    }
+    parts.push(build_loft(s, "AqAcidPuddleL", m.acid.mat, [p_bot, p_top], true, true, AQ_ROOT, 0.0)?)
+
+    let q_bot: Vec<[f32; 3]> = []
+    let q_top: Vec<[f32; 3]> = []
+    for k in 0u64..8u64 {
+        let a = tau * k.to_f32() / 8.0f32
+        let rad = 0.072 + 0.018 * std.f32.cos(a * 3.0 - 0.4)
+        let px = -0.195 + rad * std.f32.cos(a)
+        let py = -0.220 + rad * 0.92 * std.f32.sin(a)
+        q_bot.push([px, py, 0.000])
+        q_top.push([-0.195 + (px + 0.195) * 0.85, -0.220 + (py + 0.220) * 0.85, 0.009])
+    }
+    parts.push(build_loft(s, "AqAcidPuddleR", m.acid.mat, [q_bot, q_top], true, true, AQ_ROOT, 0.0)?)
+
+    parts.push(build_oriented_tube(s, "AqDropFloorA", m.acid.mat, [[0.02, -0.24, 0.000], [0.02, -0.24, 0.014]], [0.036, 0.022], [0.032, 0.020], 6u64, true, true, AQ_ROOT, 0.0)?)
+    parts.push(build_oriented_tube(s, "AqDropFloorB", m.acid.mat, [[0.25, -0.32, 0.000], [0.25, -0.32, 0.012]], [0.028, 0.016], [0.024, 0.014], 6u64, true, true, AQ_ROOT, 0.0)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { AQ_LEG_R } else { AQ_LEG_L }
+        let hip: [f32; 3] = [sx * 0.132f32, 0.022, 0.350]
+        let knee: [f32; 3] = [sx * 0.192f32, -0.052, 0.198]
+        let ankle: [f32; 3] = [sx * 0.172f32, 0.014, 0.068]
+        parts.push(build_oriented_tube(s, "AqThigh_${tag}", m.rust_iron.mat, [hip, knee], [0.080, 0.068], [0.076, 0.066], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "AqGreave_${tag}", m.dark_iron.mat, [knee, ankle], [0.070, 0.058], [0.072, 0.060], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_simple_box(s, "AqKneeGuard_${tag}", m.rust_iron.mat, 0.072, 0.036, 0.066, sx * 0.194f32, -0.098, 0.205, 0.18, 0.0, sx * 0.18f32, reg)?)
+        parts.push(build_oriented_tube(s, "AqBoot_${tag}", m.dark_iron.mat, [[sx * 0.170f32, 0.066, 0.034], [sx * 0.176f32, -0.028, 0.042], [sx * 0.186f32, -0.125, 0.026]], [0.062, 0.074, 0.056], [0.034, 0.042, 0.026], 6u64, true, true, reg, 0.0)?)
+    }
+
+    parts.push(build_oriented_tube(s, "AqPelvis", m.dark_iron.mat, [[0.0, 0.020, 0.315], [0.0, 0.005, 0.405], [0.0, -0.010, 0.455]], [0.145, 0.168, 0.148], [0.105, 0.120, 0.108], 6u64, true, true, AQ_PELVIS, 0.0)?)
+    parts.push(build_blade_strip(s, "AqLoinC", m.obsidian.mat, [0.0, -0.105, 0.390], [0.0, -0.128, 0.175], 0.105, 0.016, AQ_PELVIS)?)
+    parts.push(build_blade_strip(s, "AqLoinR", m.obsidian.mat, [-0.078, -0.092, 0.382], [-0.108, -0.112, 0.215], 0.066, 0.014, AQ_PELVIS)?)
+    parts.push(build_blade_strip(s, "AqLoinL", m.obsidian.mat, [0.078, -0.092, 0.382], [0.108, -0.112, 0.215], 0.066, 0.014, AQ_PELVIS)?)
+}
+
+fn build_aquator_carapace_and_head(s: baku.Scene, m: AquatorMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.015, 0.425],
+        [0.0, -0.010, 0.565],
+        [0.0, -0.032, 0.715],
+        [0.0, -0.048, 0.805],
+    ]
+    parts.push(build_oriented_tube(s, "AqTorsoCore", m.dark_iron.mat, torso_pts, [0.148, 0.218, 0.228, 0.145], [0.116, 0.162, 0.168, 0.112], 8u64, true, true, AQ_TORSO, 0.0)?)
+
+    let hump_pts: Vec<[f32; 3]> = [
+        [0.0, 0.110, 0.460],
+        [0.0, 0.118, 0.615],
+        [0.0, 0.055, 0.745],
+        [0.0, -0.065, 0.805],
+        [0.0, -0.135, 0.768],
+    ]
+    parts.push(build_oriented_tube(s, "AqCarapaceHump", m.rust_iron.mat, hump_pts, [0.165, 0.235, 0.238, 0.168, 0.102], [0.108, 0.155, 0.152, 0.112, 0.068], 8u64, true, true, AQ_TORSO, 0.0)?)
+
+    parts.push(build_simple_box(s, "AqBreastPlate", m.rust_iron.mat, 0.275, 0.088, 0.215, 0.0, -0.142, 0.560, 0.18, 0.0, 0.0, AQ_TORSO)?)
+    parts.push(build_simple_box(s, "AqChestAcidA", m.acid.mat, 0.026, 0.020, 0.095, -0.045, -0.186, 0.540, 0.18, 0.0, 0.18, AQ_TORSO)?)
+    parts.push(build_simple_box(s, "AqChestAcidB", m.acid.mat, 0.024, 0.020, 0.082, 0.055, -0.184, 0.520, 0.18, 0.0, -0.22, AQ_TORSO)?)
+
+    let sp_b: [[f32; 3]; 4] = [
+        [0.0, -0.052, 0.798],
+        [0.0, 0.038, 0.788],
+        [0.0, 0.132, 0.715],
+        [0.0, 0.178, 0.598],
+    ]
+    let sp_t: [[f32; 3]; 4] = [
+        [0.0, -0.048, 0.892],
+        [0.0, 0.075, 0.886],
+        [0.0, 0.215, 0.792],
+        [0.0, 0.258, 0.658],
+    ]
+    for i in 0u64..4u64 {
+        parts.push(build_spike(s, "AqBackSpike_${i}", m.dark_iron.mat, sp_b[i], sp_t[i], 0.024, 0.018, 4u64, AQ_TORSO)?)
+    }
+
+    let rv_pos: [[f32; 3]; 6] = [
+        [-0.125, -0.178, 0.610],
+        [0.125, -0.178, 0.610],
+        [-0.112, -0.170, 0.515],
+        [0.112, -0.170, 0.515],
+        [-0.145, 0.060, 0.785],
+        [0.145, 0.060, 0.785],
+    ]
+    for i in 0u64..6u64 {
+        parts.push(build_simple_box(s, "AqTorsoRivet_${i}", m.dark_iron.mat, 0.024, 0.024, 0.024, rv_pos[i][0], rv_pos[i][1], rv_pos[i][2], 0.0, 0.0, 0.0, AQ_TORSO)?)
+    }
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.115, 0.625],
+        [0.0, -0.168, 0.688],
+        [0.0, -0.162, 0.758],
+        [0.0, -0.128, 0.798],
+    ]
+    parts.push(build_oriented_tube(s, "AqHeadDome", m.rust_iron.mat, head_pts, [0.095, 0.116, 0.104, 0.056], [0.092, 0.112, 0.098, 0.052], 7u64, true, true, AQ_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "AqMawVoid", m.obsidian.mat, 0.132, 0.062, 0.074, 0.0, -0.242, 0.662, 0.0, 0.0, 0.0, AQ_HEAD)?)
+    parts.push(build_simple_box(s, "AqMawGlow", m.acid.mat, 0.102, 0.042, 0.042, 0.0, -0.246, 0.656, 0.0, 0.0, 0.0, AQ_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "AqEye_${tag}", m.acid.mat, 0.026, 0.024, 0.018, sx * 0.042f32, -0.256, 0.728, 0.12, sx * 0.24f32, -sx * 0.22f32, AQ_HEAD)?)
+        parts.push(build_spike(s, "AqFangTop_${tag}", m.bone.mat, [sx * 0.046f32, -0.264, 0.698], [sx * 0.040f32, -0.280, 0.646], 0.014, 0.012, 4u64, AQ_HEAD)?)
+        parts.push(build_spike(s, "AqFangBot_${tag}", m.bone.mat, [sx * 0.038f32, -0.260, 0.622], [sx * 0.034f32, -0.278, 0.666], 0.013, 0.011, 4u64, AQ_HEAD)?)
+    }
+    parts.push(build_spike(s, "AqFangMidTop", m.bone.mat, [0.0, -0.268, 0.700], [0.0, -0.282, 0.654], 0.013, 0.011, 4u64, AQ_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "AqChinDripA", m.acid.mat, [[0.004, -0.258, 0.632], [-0.006, -0.262, 0.558], [-0.008, -0.254, 0.472]], [0.014, 0.008, 0.012], [0.012, 0.008, 0.012], 5u64, true, true, AQ_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "AqChinDripB", m.acid.mat, [[-0.046, -0.254, 0.630], [-0.056, -0.252, 0.574]], [0.010, 0.008], [0.010, 0.008], 4u64, true, true, AQ_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "AqChinDripC", m.acid.mat, [[0.044, -0.252, 0.630], [0.048, -0.250, 0.525]], [0.010, 0.009], [0.010, 0.009], 4u64, true, true, AQ_HEAD, 0.0)?)
+}
+
+fn build_aquator_arms(s: baku.Scene, m: AquatorMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg_a = if si == 0u64 { AQ_ARM_R } else { AQ_ARM_L }
+        let reg_h = if si == 0u64 { AQ_HAND_R } else { AQ_HAND_L }
+
+        let p_pts: Vec<[f32; 3]> = [
+            [sx * 0.185f32, -0.010, 0.752],
+            [sx * 0.278f32, -0.015, 0.688],
+            [sx * 0.328f32, -0.025, 0.568],
+        ]
+        parts.push(build_oriented_tube(s, "AqPauldron_${tag}", m.rust_iron.mat, p_pts, [0.095, 0.132, 0.106], [0.105, 0.140, 0.112], 6u64, true, true, reg_a, 0.0)?)
+        parts.push(build_spike(s, "AqPauldSpikeTop_${tag}", m.dark_iron.mat, [sx * 0.255f32, -0.012, 0.752], [sx * 0.338f32, -0.010, 0.858], 0.022, 0.020, 4u64, reg_a)?)
+        parts.push(build_spike(s, "AqPauldSpikeOut_${tag}", m.dark_iron.mat, [sx * 0.312f32, -0.048, 0.668], [sx * 0.405f32, -0.075, 0.728], 0.019, 0.018, 4u64, reg_a)?)
+        parts.push(build_simple_box(s, "AqPauldRivet_${tag}", m.dark_iron.mat, 0.026, 0.026, 0.026, sx * 0.278f32, -0.142, 0.658, 0.0, 0.0, 0.0, reg_a)?)
+
+        let sh: [f32; 3] = [sx * 0.258f32, -0.018, 0.625]
+        let elb: [f32; 3] = [sx * 0.335f32, -0.068, 0.442]
+        let wrist: [f32; 3] = [sx * 0.272f32, -0.188, 0.285]
+        parts.push(build_oriented_tube(s, "AqUpperArm_${tag}", m.dark_iron.mat, [sh, elb], [0.078, 0.068], [0.076, 0.066], 5u64, true, true, reg_a, 0.0)?)
+        parts.push(build_oriented_tube(s, "AqForearm_${tag}", m.rust_iron.mat, [elb, wrist], [0.076, 0.082], [0.074, 0.080], 5u64, true, true, reg_h, 0.0)?)
+
+        let c_x: [f32; 3] = [0.036, 0.002, -0.034]
+        let c_y: [f32; 3] = [-0.030, -0.046, -0.026]
+        for c in 0u64..3u64 {
+            let bpt: [f32; 3] = [wrist[0] + sx * c_x[c], wrist[1] + c_y[c], wrist[2] - 0.018]
+            let tpt: [f32; 3] = [wrist[0] + sx * (c_x[c] - 0.028), wrist[1] + c_y[c] - 0.048, wrist[2] - 0.112]
+            parts.push(build_spike(s, "AqClaw_${tag}_${c}", m.dark_iron.mat, bpt, tpt, 0.018, 0.015, 3u64, reg_h)?)
+        }
+
+        let d_bot_z = if si == 0u64 { 0.082f32 } else { 0.048f32 }
+        let d_top: [f32; 3] = [wrist[0] - sx * 0.018f32, wrist[1] - 0.042, wrist[2] - 0.068]
+        let d_mid: [f32; 3] = [wrist[0] - sx * 0.024f32, wrist[1] - 0.046, lerp_f(d_top[2], d_bot_z, 0.52)]
+        let d_end: [f32; 3] = [wrist[0] - sx * 0.024f32, wrist[1] - 0.046, d_bot_z]
+        parts.push(build_oriented_tube(s, "AqHandDrip_${tag}", m.acid.mat, [d_top, d_mid, d_end], [0.015, 0.009, 0.014], [0.015, 0.009, 0.014], 5u64, true, true, reg_h, 0.0)?)
+    }
+}
+
+pub fn build_aquator_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_aquator_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_aquator_puddle_and_legs(s, m, mut parts)?
+    build_aquator_carapace_and_head(s, m, mut parts)?
+    build_aquator_arms(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.rust_iron, m.dark_iron, m.obsidian, m.bone, m.acid]
+    (hero, mats)
+}
+
+pub fn bake_aquator(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_aquator_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "aquator", true)?
+}
+
+pub fn aquator_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.365, -0.010] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.485, 0.010] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.680, 0.140] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.258, 0.625, 0.018] },
+        JointDef { name: "hand_r", parent: 4, head: [-0.335, 0.442, 0.068] },
+        JointDef { name: "arm_l", parent: 2, head: [0.258, 0.625, 0.018] },
+        JointDef { name: "hand_l", parent: 6, head: [0.335, 0.442, 0.068] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.132, 0.350, -0.022] },
+        JointDef { name: "leg_l", parent: 1, head: [0.132, 0.350, -0.022] },
+    ]
+}
+
+pub fn aquator_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == AQ_ROOT { return make_w1(0u32) }
+    if reg == AQ_HEAD { return make_w1(3u32) }
+    if reg == AQ_ARM_R { return make_w1(4u32) }
+    if reg == AQ_HAND_R { return make_w1(5u32) }
+    if reg == AQ_ARM_L { return make_w1(6u32) }
+    if reg == AQ_HAND_L { return make_w1(7u32) }
+    if reg == AQ_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == AQ_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == AQ_TORSO {
+        let wp = (1.0 - smoothstep(0.42, 0.52, py)) * 0.42
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_aquator_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_lunge = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.022 * w_wind - 0.018 * w_lunge
+        let dz = -0.028 * w_wind + 0.062 * w_lunge
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.14 * w_lunge, 0.14 * w_wind - 0.16 * w_lunge, 0.0),
+            quat_euler_yxz(-0.16 * w_wind + 0.28 * w_lunge, 0.18 * w_wind - 0.22 * w_lunge, 0.0),
+            quat_euler_yxz(-0.12 * w_wind + 0.22 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.74 * w_wind + 0.52 * w_lunge, 0.22 * w_wind - 0.28 * w_lunge, 0.28 * w_wind - 0.18 * w_lunge),
+            quat_euler_yxz(-0.26 * w_wind + 0.34 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.62 * w_wind + 0.62 * w_lunge, -0.20 * w_wind + 0.26 * w_lunge, -0.24 * w_wind + 0.16 * w_lunge),
+            quat_euler_yxz(-0.22 * w_wind + 0.38 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.09 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.09 * w_lunge, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.025 * s1, 0.025 * c1, 0.0),
+        quat_euler_yxz(-0.048 * s1, -0.030 * c1, 0.0),
+        quat_euler_yxz(0.055 * s1, 0.065 * c1, 0.02 * s1),
+        quat_euler_yxz(0.06 * s1, 0.03 * c1, 0.05 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.05 * s1, -0.03 * c1, -0.05 * s1),
+        quat_euler_yxz(0.07 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.02 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.012 * s1, 0.0], rots }
+}

@@ -1,0 +1,284 @@
+use baku;
+
+const WR_BASE: u32 = 0u32;
+const WR_BODY: u32 = 1u32;
+const WR_HEAD: u32 = 2u32;
+const WR_ARM_R: u32 = 3u32;
+const WR_SICKLE: u32 = 4u32;
+const WR_ARM_L: u32 = 5u32;
+const WR_HEM_F: u32 = 6u32;
+const WR_HEM_B: u32 = 7u32;
+const WR_CORE: u32 = 8u32;
+
+struct WraithMats {
+    pub cloak: LookMat
+    pub slate: LookMat
+    pub iron: LookMat
+    pub bone: LookMat
+    pub core: LookMat
+}
+
+fn create_wraith_mats(s: baku.Scene) -> WraithMats needs { baku.Baku } fails { baku.BaError } {
+    let cloak = make_look_mat(s, LookMatSpec {
+        name: "WraithInkCloak",
+        base_col: col_ink_deep(),
+        var_col: col_ink(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.02,
+        rough_min: 0.66,
+        rough_max: 0.90,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.011,
+        edge_strength: 0.54,
+        noise_scale: 18.0,
+        bump_strength: 0.20,
+        bump_dist: 0.004,
+        coat: 0.0,
+        fold_contrast: 0.34,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let slate = make_slate_mat(s, "WraithSlate")?
+    let iron = make_iron_mat(s, "WraithIron")?
+    let bone = make_bone_mat(s, "WraithBone")?
+    let core = make_crimson_eye_mat(s, "WraithSoulCore", 2.15)?
+    WraithMats { cloak, slate, iron, bone, core }
+}
+
+fn build_wraith_base_and_cloak(s: baku.Scene, m: WraithMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let p_bot: Vec<[f32; 3]> = []
+    let p_top: Vec<[f32; 3]> = []
+    for k in 0u64..12u64 {
+        let a = tau * k.to_f32() / 12.0f32
+        let rad = 0.205 + 0.038 * std.f32.sin(a * 3.0 + 0.5) + 0.018 * std.f32.cos(a * 5.0)
+        let px = rad * std.f32.cos(a)
+        let py = rad * 0.92 * std.f32.sin(a) + 0.025
+        p_bot.push([px, py, 0.000])
+        p_top.push([px * 0.88, py * 0.88, 0.010])
+    }
+    parts.push(build_loft(s, "WrShadowPool", m.cloak.mat, [p_bot, p_top], true, true, WR_BASE, 0.0)?)
+
+    let ns = 12u64
+    let z_lvls: [f32; 7] = [0.145, 0.265, 0.395, 0.525, 0.655, 0.745, 0.785]
+    let rx_lvls: [f32; 7] = [0.215, 0.172, 0.132, 0.145, 0.185, 0.198, 0.115]
+    let ry_lvls: [f32; 7] = [0.185, 0.148, 0.112, 0.118, 0.132, 0.128, 0.095]
+    let y_off: [f32; 7] = [0.098, 0.064, 0.034, 0.012, -0.004, -0.012, -0.014]
+    let pleat: [f32; 7] = [0.036, 0.026, 0.016, 0.014, 0.014, 0.010, 0.004]
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..7u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..ns {
+            let a = tau * k.to_f32() / ns.to_f32()
+            let fl = pleat[r] * std.f32.sin(a * 6.0 + 0.4)
+            let rag = if r == 0u64 { 0.042 * std.f32.sin(a * 5.0 + 0.5) } else { 0.0f32 }
+            ring.push([
+                std.f32.cos(a) * (rx_lvls[r] + fl),
+                y_off[r] + std.f32.sin(a) * (ry_lvls[r] + fl),
+                z_lvls[r] + rag,
+            ])
+        }
+        rings.push(ring)
+    }
+    parts.push(build_loft(s, "WrCloakBody", m.cloak.mat, rings, true, true, WR_BODY, 22.0)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_oriented_tube(s, "WrShoulderMantle_${tag}", m.slate.mat, [[sx * 0.088f32, -0.012, 0.768], [sx * 0.205f32, -0.010, 0.735], [sx * 0.258f32, 0.018, 0.625]], [0.068, 0.092, 0.056], [0.078, 0.098, 0.058], 6u64, true, true, WR_BODY, 0.0)?)
+        parts.push(build_blade_strip(s, "WrCowlLapel_${tag}", m.slate.mat, [sx * 0.088f32, -0.105, 0.735], [sx * 0.078f32, -0.128, 0.465], 0.056, 0.016, WR_BODY)?)
+    }
+
+    let hem_ang: [f32; 6] = [0.28, 1.28, 2.28, 3.35, 4.45, 5.45]
+    for h in 0u64..6u64 {
+        let a = hem_ang[h]
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let hreg = if sa < 0.0f32 { WR_HEM_F } else { WR_HEM_B }
+        let p0: [f32; 3] = [ca * 0.188, 0.088 + sa * 0.165, 0.225]
+        let p1: [f32; 3] = [ca * 0.225, 0.128 + sa * 0.188, 0.145]
+        let p2: [f32; 3] = [ca * 0.245, 0.175 + sa * 0.205, 0.085]
+        parts.push(build_oriented_tube(s, "WrTatter_${h}", m.cloak.mat, [p0, p1, p2], [0.044, 0.028, 0.004], [0.014, 0.010, 0.004], 4u64, true, true, hreg, 0.0)?)
+    }
+}
+
+fn build_wraith_core_and_hood(s: baku.Scene, m: WraithMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "WrSoulCore", m.core.mat, [[0.0, -0.125, 0.515], [0.0, -0.148, 0.595], [0.0, -0.125, 0.678]], [0.012, 0.056, 0.012], [0.012, 0.048, 0.012], 6u64, true, true, WR_CORE, 0.0)?)
+    parts.push(build_simple_box(s, "WrCoreHalo", m.core.mat, 0.042, 0.024, 0.115, 0.0, -0.142, 0.595, 0.0, 0.0, 0.0, WR_CORE)?)
+    for r in 0u64..2u64 {
+        let rz = if r == 0u64 { 0.562f32 } else { 0.628f32 }
+        parts.push(build_oriented_tube(s, "WrRibR_${r}", m.bone.mat, [[-0.088, -0.112, rz], [-0.042, -0.156, rz - 0.012]], [0.012, 0.008], [0.010, 0.008], 4u64, true, true, WR_BODY, 0.0)?)
+        parts.push(build_oriented_tube(s, "WrRibL_${r}", m.bone.mat, [[0.088, -0.112, rz], [0.042, -0.156, rz - 0.012]], [0.012, 0.008], [0.010, 0.008], 4u64, true, true, WR_BODY, 0.0)?)
+    }
+
+    let hood_o: Vec<Vec<[f32; 3]>> = []
+    let hood_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..4u64 {
+        let t = r.to_f32() / 3.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.25f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.118, 0.042, t)
+            let rz = lerp_f(0.122, 0.048, t)
+            let peak = if ca > 0.0f32 { ca * ca * lerp_f(0.055, 0.085, t) } else { 0.0f32 }
+            let px = sa * rx
+            let pz = lerp_f(0.795, 0.855, t) + ca * rz + peak
+            let py = lerp_f(-0.148, 0.088, t) + (1.0f32 - ca) * 0.022f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.84, py + 0.018, pz - 0.012 * ca])
+        }
+        hood_o.push(orow)
+        hood_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "WrReaperHood", m.cloak.mat, hood_o, hood_i, WR_HEAD, 18.0)?)
+    parts.push(build_spike(s, "WrHoodPeak", m.cloak.mat, [0.0, 0.068, 0.892], [0.0, 0.145, 0.965], 0.048, 0.042, 5u64, WR_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "WrFaceVoid", m.cloak.mat, [[0.0, -0.095, 0.745], [0.0, -0.105, 0.815], [0.0, -0.092, 0.875]], [0.062, 0.072, 0.052], [0.052, 0.062, 0.045], 6u64, true, true, WR_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "WrSkullJaw", m.bone.mat, 0.054, 0.024, 0.022, 0.0, -0.136, 0.768, 0.12, 0.0, 0.0, WR_HEAD)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "WrEye_${tag}", m.core.mat, 0.028, 0.020, 0.015, sx * 0.028f32, -0.154, 0.818, 0.06, sx * 0.28f32, -sx * 0.26f32, WR_HEAD)?)
+    }
+}
+
+fn build_wraith_arms_and_sickle(s: baku.Scene, m: WraithMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.175, -0.012, 0.705]
+    let r_elb: [f32; 3] = [-0.258, -0.098, 0.595]
+    let r_hand: [f32; 3] = [-0.252, -0.228, 0.545]
+    parts.push(build_oriented_tube(s, "WrArmR", m.cloak.mat, [r_sh, r_elb, r_hand], [0.064, 0.052, 0.036], [0.068, 0.056, 0.036], 6u64, true, true, WR_ARM_R, 18.0)?)
+    parts.push(build_blade_strip(s, "WrSleeveR", m.cloak.mat, [-0.245, -0.125, 0.585], [-0.285, -0.165, 0.365], 0.088, 0.016, WR_ARM_R)?)
+    parts.push(build_oriented_tube(s, "WrHandR", m.bone.mat, [v3_lerp(r_elb, r_hand, 0.80), r_hand], [0.028, 0.026], [0.026, 0.024], 5u64, true, true, WR_SICKLE, 0.0)?)
+
+    let s_pom: [f32; 3] = [-0.225, -0.165, 0.375]
+    let s_grip: [f32; 3] = [-0.255, -0.235, 0.545]
+    let s_col: [f32; 3] = [-0.278, -0.275, 0.655]
+    parts.push(build_oriented_tube(s, "WrSickleShaft", m.iron.mat, [s_pom, s_grip, s_col], [0.022, 0.018, 0.028], [0.022, 0.018, 0.028], 6u64, true, true, WR_SICKLE, 0.0)?)
+    parts.push(build_simple_box(s, "WrSicklePommel", m.core.mat, 0.028, 0.028, 0.028, s_pom[0], s_pom[1], s_pom[2] - 0.014, 0.0, 0.0, 0.78, WR_SICKLE)?)
+
+    let b_pts: Vec<[f32; 3]> = [
+        [-0.278, -0.275, 0.652],
+        [-0.352, -0.312, 0.782],
+        [-0.278, -0.355, 0.898],
+        [-0.125, -0.375, 0.905],
+        [0.018, -0.358, 0.828],
+        [0.088, -0.332, 0.742],
+    ]
+    let b_rx: Vec<f32> = [0.028, 0.046, 0.054, 0.046, 0.028, 0.004]
+    let b_ry: Vec<f32> = [0.014, 0.014, 0.013, 0.011, 0.008, 0.003]
+    parts.push(build_oriented_tube(s, "WrSickleBlade", m.bone.mat, b_pts, b_rx, b_ry, 4u64, true, true, WR_SICKLE, 0.0)?)
+
+    let l_sh: [f32; 3] = [0.175, -0.012, 0.705]
+    let l_elb: [f32; 3] = [0.245, -0.088, 0.595]
+    let l_hand: [f32; 3] = [0.228, -0.225, 0.565]
+    parts.push(build_oriented_tube(s, "WrArmL", m.cloak.mat, [l_sh, l_elb, l_hand], [0.064, 0.052, 0.036], [0.068, 0.056, 0.036], 6u64, true, true, WR_ARM_L, 18.0)?)
+    parts.push(build_blade_strip(s, "WrSleeveL", m.cloak.mat, [0.235, -0.118, 0.585], [0.275, -0.155, 0.365], 0.086, 0.016, WR_ARM_L)?)
+    for f in 0u64..3u64 {
+        let fx = (f.to_f32() - 1.0f32) * 0.022f32
+        let bpt: [f32; 3] = [l_hand[0] + fx * 0.6, l_hand[1] - 0.012, l_hand[2]]
+        let tpt: [f32; 3] = [l_hand[0] + fx, l_hand[1] - 0.088, l_hand[2] - 0.035]
+        parts.push(build_spike(s, "WrClawL_${f}", m.bone.mat, bpt, tpt, 0.010, 0.008, 4u64, WR_ARM_L)?)
+    }
+}
+
+pub fn build_wraith_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_wraith_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_wraith_base_and_cloak(s, m, mut parts)?
+    build_wraith_core_and_hood(s, m, mut parts)?
+    build_wraith_arms_and_sickle(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.cloak, m.slate, m.iron, m.bone, m.core]
+    (hero, mats)
+}
+
+pub fn bake_wraith(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_wraith_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "wraith", true)?
+}
+
+pub fn wraith_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.540, 0.000] },
+        JointDef { name: "head", parent: 1, head: [0.000, 0.785, 0.020] },
+        JointDef { name: "arm_r", parent: 1, head: [-0.175, 0.705, 0.012] },
+        JointDef { name: "sickle", parent: 3, head: [-0.252, 0.545, 0.228] },
+        JointDef { name: "arm_l", parent: 1, head: [0.175, 0.705, 0.012] },
+        JointDef { name: "hem_f", parent: 1, head: [0.000, 0.340, 0.085] },
+        JointDef { name: "hem_b", parent: 1, head: [0.000, 0.320, -0.115] },
+        JointDef { name: "core", parent: 1, head: [0.000, 0.595, 0.135] },
+    ]
+}
+
+pub fn wraith_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = g
+    if reg == WR_BASE || py < 0.05f32 { return make_w1(0u32) }
+    if reg == WR_HEAD {
+        let wb = (1.0 - smoothstep(0.72, 0.80, py)) * 0.28
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == WR_ARM_R {
+        let wb = (1.0 - smoothstep(0.14, 0.22, abs_f(px))) * 0.32
+        return make_w2(3u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == WR_SICKLE { return make_w1(4u32) }
+    if reg == WR_ARM_L {
+        let wb = (1.0 - smoothstep(0.14, 0.22, abs_f(px))) * 0.32
+        return make_w2(5u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == WR_HEM_F { return make_w2(6u32, 0.85, 1u32, 0.15) }
+    if reg == WR_HEM_B { return make_w2(7u32, 0.85, 1u32, 0.15) }
+    if reg == WR_CORE { return make_w1(8u32) }
+    if py < 0.42f32 {
+        let wh = (1.0 - smoothstep(0.16, 0.42, py)) * 0.84
+        if pz >= 0.0f32 {
+            return make_w2(6u32, wh, 1u32, 1.0 - wh)
+        }
+        return make_w2(7u32, wh, 1u32, 1.0 - wh)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_wraith_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.52, t_norm))
+        let w_reap = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.038 * w_wind + 0.010 * w_reap
+        let dz = -0.045 * w_wind + 0.088 * w_reap
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.12 * w_wind + 0.22 * w_reap, 0.28 * w_wind - 0.32 * w_reap, 0.0),
+            quat_euler_yxz(0.10 * w_wind - 0.14 * w_reap, -0.22 * w_wind + 0.24 * w_reap, 0.0),
+            quat_euler_yxz(-0.68 * w_wind + 0.54 * w_reap, 0.34 * w_wind - 0.42 * w_reap, 0.28 * w_wind - 0.18 * w_reap),
+            quat_euler_yxz(-0.24 * w_wind + 0.42 * w_reap, 0.22 * w_wind - 0.38 * w_reap, 0.22 * w_wind - 0.28 * w_reap),
+            quat_euler_yxz(0.22 * w_wind - 0.28 * w_reap, -0.20 * w_reap, -0.18 * w_wind),
+            quat_euler_yxz(0.22 * w_reap - 0.12 * w_wind, 0.0, 0.0),
+            quat_euler_yxz(0.28 * w_reap - 0.14 * w_wind, 0.0, 0.0),
+            quat_euler_yxz(0.0, 0.35 * w_reap, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.04 * s1, 0.05 * c1, -0.04 * c1),
+        quat_euler_yxz(-0.04 * c1, 0.07 * s1, 0.04 * s1),
+        quat_euler_yxz(-0.07 * s1, 0.05 * c1, -0.04 * c1),
+        quat_euler_yxz(-0.08 * s1, 0.04 * c1, 0.06 * c1),
+        quat_euler_yxz(0.08 * s1, -0.05 * c1, 0.05 * c1),
+        quat_euler_yxz(0.11 * c1, 0.0, 0.08 * s1),
+        quat_euler_yxz(0.14 * s1, 0.0, 0.10 * c1),
+        quat_euler_yxz(0.0, 0.18 * s1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.020 * c1, 0.038 * s1, 0.012 * s1], rots }
+}

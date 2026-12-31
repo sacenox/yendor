@@ -1,0 +1,268 @@
+use baku;
+
+const FT_ROOT: u32 = 0u32;
+const FT_STALK_BASE: u32 = 1u32;
+const FT_STALK_MID: u32 = 2u32;
+const FT_HEAD: u32 = 3u32;
+const FT_JAW_UP: u32 = 4u32;
+const FT_JAW_LOW: u32 = 5u32;
+const FT_TONGUE: u32 = 6u32;
+const FT_FROND_R: u32 = 7u32;
+const FT_FROND_L: u32 = 8u32;
+
+struct FlytrapMats {
+    pub basalt: LookMat
+    pub obsidian: LookMat
+    pub flesh: LookMat
+    pub glow: LookMat
+    pub bone: LookMat
+}
+
+fn create_flytrap_mats(s: baku.Scene) -> FlytrapMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "FlytrapBasalt")?
+    let obsidian = make_obsidian_mat(s, "FlytrapObsidian")?
+    let flesh = make_crimson_gloss_mat(s, "FlytrapFlesh", 0.58)?
+    let glow = make_crimson_eye_mat(s, "FlytrapMawGlow", 2.05)?
+    let bone = make_bone_mat(s, "FlytrapBone")?
+    FlytrapMats { basalt, obsidian, flesh, glow, bone }
+}
+
+fn build_flytrap_base_and_stalk(s: baku.Scene, m: FlytrapMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let b_rings: Vec<Vec<[f32; 3]>> = []
+    let bzs: [f32; 3] = [0.000, 0.058, 0.095]
+    let brs: [f32; 3] = [0.275, 0.245, 0.165]
+    for r in 0u64..3u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..7u64 {
+            let a = tau * k.to_f32() / 7.0f32 + 0.22
+            let jag = 1.0 + 0.12 * std.f32.sin(a * 3.0)
+            ring.push([
+                brs[r] * jag * std.f32.cos(a),
+                brs[r] * jag * std.f32.sin(a),
+                bzs[r],
+            ])
+        }
+        b_rings.push(ring)
+    }
+    parts.push(build_loft(s, "FtBasaltStone", m.basalt.mat, b_rings, true, true, FT_ROOT, 0.0)?)
+    parts.push(build_simple_box(s, "FtStoneCrackA", m.glow.mat, 0.240, 0.018, 0.016, 0.0, -0.02, 0.092, 0.0, 0.0, 0.35, FT_ROOT)?)
+    parts.push(build_simple_box(s, "FtStoneCrackB", m.glow.mat, 0.180, 0.016, 0.016, 0.02, 0.01, 0.092, 0.0, 0.0, -0.78, FT_ROOT)?)
+
+    let r_ang: [f32; 5] = [-2.55, -1.35, -0.25, 0.95, 2.15]
+    for i in 0u64..5u64 {
+        let a = r_ang[i]
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let p0: [f32; 3] = [ca * 0.065, sa * 0.065, 0.135]
+        let p1: [f32; 3] = [ca * 0.175, sa * 0.175, 0.088]
+        let p2: [f32; 3] = [ca * 0.275, sa * 0.275, 0.022]
+        let p3: [f32; 3] = [ca * 0.305, sa * 0.305, 0.002]
+        parts.push(build_oriented_tube(s, "FtRoot_${i}", m.obsidian.mat, [p0, p1, p2, p3], [0.036, 0.028, 0.020, 0.010], [0.032, 0.026, 0.018, 0.008], 5u64, true, true, FT_ROOT, 0.0)?)
+    }
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let freg = if si == 0u64 { FT_FROND_R } else { FT_FROND_L }
+        let f_pts: Vec<[f32; 3]> = [
+            [sx * 0.055f32, 0.015, 0.148],
+            [sx * 0.175f32, -0.025, 0.245],
+            [sx * 0.295f32, -0.068, 0.275],
+            [sx * 0.365f32, -0.095, 0.215],
+        ]
+        parts.push(build_oriented_tube(s, "FtFrond_${tag}", m.obsidian.mat, f_pts, [0.052, 0.072, 0.052, 0.006], [0.016, 0.018, 0.014, 0.004], 4u64, true, true, freg, 0.0)?)
+        parts.push(build_spike(s, "FtFrondThorn_${tag}", m.bone.mat, [sx * 0.215f32, -0.042, 0.258], [sx * 0.252f32, -0.058, 0.332], 0.012, 0.010, 4u64, freg)?)
+    }
+
+    let st_low: Vec<[f32; 3]> = [
+        [0.0, 0.010, 0.075],
+        [0.0, 0.058, 0.195],
+        [0.0, 0.115, 0.325],
+    ]
+    parts.push(build_oriented_tube(s, "FtStalkLow", m.obsidian.mat, st_low, [0.088, 0.072, 0.062], [0.084, 0.068, 0.060], 7u64, true, true, FT_STALK_BASE, 0.0)?)
+
+    let st_hi: Vec<[f32; 3]> = [
+        [0.0, 0.115, 0.315],
+        [0.0, 0.128, 0.445],
+        [0.0, 0.068, 0.545],
+        [0.0, 0.005, 0.568],
+    ]
+    parts.push(build_oriented_tube(s, "FtStalkHigh", m.obsidian.mat, st_hi, [0.064, 0.058, 0.068, 0.088], [0.062, 0.056, 0.066, 0.086], 7u64, true, true, FT_STALK_MID, 0.0)?)
+
+    parts.push(build_spike(s, "FtThorn0", m.obsidian.mat, [0.0, 0.162, 0.345], [0.0, 0.245, 0.375], 0.018, 0.015, 4u64, FT_STALK_MID)?)
+    parts.push(build_spike(s, "FtThorn1", m.obsidian.mat, [0.0, 0.172, 0.445], [0.0, 0.258, 0.488], 0.018, 0.015, 4u64, FT_STALK_MID)?)
+    parts.push(build_spike(s, "FtThorn2", m.obsidian.mat, [0.0, 0.112, 0.535], [0.0, 0.195, 0.605], 0.018, 0.015, 4u64, FT_STALK_MID)?)
+}
+
+fn build_flytrap_blossom_head(s: baku.Scene, m: FlytrapMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "FtCalyxBulb", m.obsidian.mat, [[0.0, 0.045, 0.560], [0.0, -0.025, 0.578], [0.0, -0.085, 0.578]], [0.112, 0.148, 0.125], [0.108, 0.142, 0.118], 8u64, true, true, FT_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "FtThroatGlow", m.glow.mat, [[0.0, -0.035, 0.578], [0.0, -0.105, 0.578], [0.0, -0.145, 0.575]], [0.088, 0.108, 0.072], [0.084, 0.102, 0.068], 7u64, true, true, FT_HEAD, 18.0)?)
+
+    let sep_dirs: [[f32; 3]; 4] = [
+        [-0.95, 0.10, 0.35],
+        [0.95, 0.10, 0.35],
+        [-0.85, 0.15, -0.55],
+        [0.85, 0.15, -0.55],
+    ]
+    for i in 0u64..4u64 {
+        let d = v3_norm(sep_dirs[i])
+        let bpt = v3_add([0.0, 0.015, 0.575], v3_scale(d, 0.105))
+        let tpt = v3_add([0.0, 0.015, 0.575], v3_scale(d, 0.245))
+        parts.push(build_blade_strip(s, "FtSepal_${i}", m.obsidian.mat, bpt, tpt, 0.082, 0.016, FT_HEAD)?)
+    }
+
+    let up_o: Vec<Vec<[f32; 3]>> = []
+    let up_i: Vec<Vec<[f32; 3]>> = []
+    let uy: [f32; 4] = [-0.015, -0.115, -0.225, -0.285]
+    let uz: [f32; 4] = [0.635, 0.745, 0.775, 0.708]
+    let uw: [f32; 4] = [0.115, 0.185, 0.178, 0.118]
+    for r in 0u64..4u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let u = (c.to_f32() / 4.0f32) * 2.0f32 - 1.0f32
+            let arch = (1.0 - u * u) * 0.068
+            let px = u * uw[r]
+            let py = uy[r] + u * u * 0.042
+            let pz = uz[r] + arch
+            orow.push([px, py, pz])
+            irow.push([px * 0.88, py + 0.018, pz - 0.036])
+        }
+        up_o.push(orow)
+        up_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "FtUpperJawOuter", m.obsidian.mat, up_o, up_i, FT_JAW_UP, 0.0)?)
+    parts.push(build_oriented_tube(s, "FtUpperGum", m.flesh.mat, [[0.0, -0.055, 0.625], [0.0, -0.155, 0.700], [0.0, -0.245, 0.695]], [0.115, 0.148, 0.108], [0.034, 0.042, 0.028], 6u64, true, true, FT_JAW_UP, 18.0)?)
+    parts.push(build_spike(s, "FtUpperCrest", m.flesh.mat, [0.0, -0.145, 0.795], [0.0, -0.185, 0.825], 0.032, 0.075, 4u64, FT_JAW_UP)?)
+
+    let lo_o: Vec<Vec<[f32; 3]>> = []
+    let lo_i: Vec<Vec<[f32; 3]>> = []
+    let ly: [f32; 4] = [-0.015, -0.115, -0.220, -0.275]
+    let lz: [f32; 4] = [0.525, 0.435, 0.415, 0.468]
+    let lw: [f32; 4] = [0.110, 0.175, 0.168, 0.112]
+    for r in 0u64..4u64 {
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..5u64 {
+            let u = (c.to_f32() / 4.0f32) * 2.0f32 - 1.0f32
+            let scoop = (1.0 - u * u) * 0.058
+            let px = u * lw[r]
+            let py = ly[r] + u * u * 0.040
+            let pz = lz[r] - scoop
+            orow.push([px, py, pz])
+            irow.push([px * 0.88, py + 0.018, pz + 0.034])
+        }
+        lo_o.push(orow)
+        lo_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "FtLowerJawOuter", m.obsidian.mat, lo_i, lo_o, FT_JAW_LOW, 0.0)?)
+    parts.push(build_oriented_tube(s, "FtLowerGum", m.flesh.mat, [[0.0, -0.055, 0.525], [0.0, -0.150, 0.465], [0.0, -0.238, 0.478]], [0.108, 0.142, 0.102], [0.032, 0.040, 0.026], 6u64, true, true, FT_JAW_LOW, 18.0)?)
+
+    let tx: [f32; 7] = [-0.158, -0.118, -0.058, 0.000, 0.058, 0.118, 0.158]
+    let ty: [f32; 7] = [-0.155, -0.228, -0.268, -0.280, -0.268, -0.228, -0.155]
+    let th: [f32; 7] = [0.088, 0.098, 0.086, 0.104, 0.086, 0.098, 0.088]
+    for i in 0u64..7u64 {
+        let up_b: [f32; 3] = [tx[i], ty[i], 0.715 - abs_f(tx[i]) * 0.12]
+        let up_t: [f32; 3] = [tx[i] * 0.88, ty[i] - 0.025, up_b[2] - th[i]]
+        parts.push(build_spike(s, "FtToothUp_${i}", m.bone.mat, up_b, up_t, 0.018, 0.016, 4u64, FT_JAW_UP)?)
+
+        let lo_b: [f32; 3] = [tx[i] * 0.94, ty[i] + 0.008, 0.455 + abs_f(tx[i]) * 0.10]
+        let lo_t: [f32; 3] = [tx[i] * 0.84, ty[i] - 0.018, lo_b[2] + th[i] * 0.94]
+        parts.push(build_spike(s, "FtToothLo_${i}", m.bone.mat, lo_b, lo_t, 0.018, 0.016, 4u64, FT_JAW_LOW)?)
+    }
+
+    let t_pts: Vec<[f32; 3]> = [
+        [0.0, -0.075, 0.575],
+        [0.015, -0.168, 0.558],
+        [0.025, -0.258, 0.592],
+        [0.008, -0.335, 0.548],
+    ]
+    parts.push(build_oriented_tube(s, "FtTongue", m.glow.mat, t_pts, [0.036, 0.026, 0.018, 0.005], [0.024, 0.018, 0.014, 0.005], 5u64, true, true, FT_TONGUE, 18.0)?)
+}
+
+pub fn build_flytrap_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_flytrap_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_flytrap_base_and_stalk(s, m, mut parts)?
+    build_flytrap_blossom_head(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt, m.obsidian, m.flesh, m.glow, m.bone]
+    (hero, mats)
+}
+
+pub fn bake_flytrap(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_flytrap_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "flytrap", true)?
+}
+
+pub fn flytrap_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "stalk_base", parent: 0, head: [0.000, 0.120, -0.020] },
+        JointDef { name: "stalk_mid", parent: 1, head: [0.000, 0.340, -0.115] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.568, -0.005] },
+        JointDef { name: "jaw_upper", parent: 3, head: [0.000, 0.625, 0.020] },
+        JointDef { name: "jaw_lower", parent: 3, head: [0.000, 0.530, 0.020] },
+        JointDef { name: "tongue", parent: 3, head: [0.000, 0.575, 0.075] },
+        JointDef { name: "frond_r", parent: 1, head: [-0.060, 0.148, -0.015] },
+        JointDef { name: "frond_l", parent: 1, head: [0.060, 0.148, -0.015] },
+    ]
+}
+
+pub fn flytrap_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == FT_ROOT || py < 0.095f32 { return make_w1(0u32) }
+    if reg == FT_FROND_R { return make_w2(7u32, 0.85, 1u32, 0.15) }
+    if reg == FT_FROND_L { return make_w2(8u32, 0.85, 1u32, 0.15) }
+    if reg == FT_JAW_UP { return make_w1(4u32) }
+    if reg == FT_JAW_LOW { return make_w1(5u32) }
+    if reg == FT_TONGUE { return make_w1(6u32) }
+    if reg == FT_HEAD { return make_w1(3u32) }
+    if reg == FT_STALK_MID {
+        let wb = (1.0 - smoothstep(0.30, 0.42, py)) * 0.45
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    let wr = 1.0 - smoothstep(0.09, 0.18, py)
+    make_w2(1u32, 1.0 - wr, 0u32, wr)
+}
+
+pub fn eval_flytrap_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_coil = smoothstep(0.0, 0.28, t_norm) * (1.0 - smoothstep(0.30, 0.44, t_norm))
+        let w_lunge = smoothstep(0.28, 0.48, t_norm) * (1.0 - smoothstep(0.78, 0.98, t_norm))
+        let w_gape = smoothstep(0.10, 0.46, t_norm) * (1.0 - smoothstep(0.54, 0.64, t_norm))
+        let w_snap = smoothstep(0.56, 0.68, t_norm) * (1.0 - smoothstep(0.80, 0.98, t_norm))
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.16 * w_coil + 0.14 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.18 * w_coil + 0.16 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(0.12 * w_coil - 0.18 * w_lunge, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_gape + 0.28 * w_snap, 0.0, 0.0),
+            quat_euler_yxz(0.22 * w_gape - 0.28 * w_snap, 0.0, 0.0),
+            quat_euler_yxz(-0.12 * w_gape + 0.22 * w_lunge, 0.22 * w_lunge, 0.0),
+            quat_euler_yxz(0.0, 0.0, -0.16 * w_coil + 0.20 * w_lunge),
+            quat_euler_yxz(0.0, 0.0, 0.16 * w_coil - 0.20 * w_lunge),
+        ]
+        return PoseFrame { root_delta: [0.0, 0.0, 0.0], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.04 * s1, 0.05 * c1, 0.04 * c1),
+        quat_euler_yxz(-0.06 * s1, -0.06 * c1, -0.05 * c1),
+        quat_euler_yxz(0.05 * s1, 0.08 * c1, 0.0),
+        quat_euler_yxz(-0.08 * s2, 0.0, 0.0),
+        quat_euler_yxz(0.08 * s2, 0.0, 0.0),
+        quat_euler_yxz(0.14 * s2, 0.18 * s1, 0.0),
+        quat_euler_yxz(0.0, 0.0, 0.07 * s1),
+        quat_euler_yxz(0.0, 0.0, -0.07 * s1),
+    ]
+    PoseFrame { root_delta: [0.0, 0.0, 0.0], rots }
+}

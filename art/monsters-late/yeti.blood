@@ -1,0 +1,263 @@
+use baku;
+
+const YE_PELVIS: u32 = 1u32;
+const YE_TORSO: u32 = 2u32;
+const YE_HEAD: u32 = 3u32;
+const YE_ARM_R: u32 = 4u32;
+const YE_HAND_R: u32 = 5u32;
+const YE_ARM_L: u32 = 6u32;
+const YE_HAND_L: u32 = 7u32;
+const YE_LEG_R: u32 = 8u32;
+const YE_LEG_L: u32 = 9u32;
+
+struct YetiMats {
+    pub fur_hi: LookMat
+    pub fur_mid: LookMat
+    pub slate: LookMat
+    pub claw: LookMat
+    pub fang: LookMat
+    pub eye: LookMat
+}
+
+fn create_yeti_mats(s: baku.Scene) -> YetiMats needs { baku.Baku } fails { baku.BaError } {
+    let fur_hi = make_look_mat(s, LookMatSpec {
+        name: "YetiBoneFur",
+        base_col: col_bone_shadow(),
+        var_col: col_bone_base(),
+        edge_col: col_bone_hi(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.60,
+        rough_max: 0.86,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.012,
+        edge_strength: 0.48,
+        noise_scale: 20.0,
+        bump_strength: 0.30,
+        bump_dist: 0.005,
+        coat: 0.0,
+        fold_contrast: 0.34,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let fur_mid = make_look_mat(s, LookMatSpec {
+        name: "YetiUnderFur",
+        base_col: baku.srgb(0.490, 0.478, 0.452),
+        var_col: col_bone_shadow(),
+        edge_col: col_bone_base(),
+        ink_col: col_ink_deep(),
+        metallic: 0.0,
+        rough_min: 0.66,
+        rough_max: 0.90,
+        ao_dist: 0.15,
+        ao_strength: 0.96,
+        edge_radius: 0.011,
+        edge_strength: 0.42,
+        noise_scale: 22.0,
+        bump_strength: 0.28,
+        bump_dist: 0.005,
+        coat: 0.0,
+        fold_contrast: 0.34,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let slate = make_basalt_mat(s, "YetiBasaltSkin")?
+    let claw = make_obsidian_mat(s, "YetiClaw")?
+    let fang = make_bone_mat(s, "YetiFang")?
+    let eye = make_crimson_eye_mat(s, "YetiEye", 2.5)?
+    YetiMats { fur_hi, fur_mid, slate, claw, fang, eye }
+}
+
+fn build_yeti_legs_pelvis(s: baku.Scene, m: YetiMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { YE_LEG_R } else { YE_LEG_L }
+        let hip: [f32; 3] = [sx * 0.145f32, 0.018, 0.390]
+        let knee: [f32; 3] = [sx * 0.205f32, -0.042, 0.220]
+        let ankle: [f32; 3] = [sx * 0.185f32, 0.018, 0.072]
+        parts.push(build_oriented_tube(s, "YeThigh_${tag}", m.fur_mid.mat, [hip, knee], [0.095, 0.082], [0.092, 0.078], 5u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "YeShin_${tag}", m.fur_hi.mat, [knee, ankle], [0.088, 0.074], [0.086, 0.072], 5u64, true, true, reg, 0.0)?)
+        parts.push(build_crystal_prism(s, "YeKneeTuft_${tag}", m.fur_hi.mat, [sx * 0.195f32, -0.042, 0.245], [sx * 0.258f32, -0.068, 0.165], 0.044, 0.036, 4u64, reg)?)
+        parts.push(build_oriented_tube(s, "YeFoot_${tag}", m.slate.mat, [[sx * 0.182f32, 0.075, 0.036], [sx * 0.188f32, -0.025, 0.042], [sx * 0.200f32, -0.122, 0.028]], [0.068, 0.086, 0.066], [0.036, 0.042, 0.028], 5u64, true, true, reg, 0.0)?)
+        for tc in 0u64..3u64 {
+            let off = (tc.to_f32() - 1.0f32) * 0.036f32
+            let fb: [f32; 3] = [sx * 0.200f32 + off, -0.122, 0.030]
+            let ft: [f32; 3] = [sx * 0.204f32 + off * 1.12, -0.175, 0.008]
+            parts.push(build_spike(s, "YeToeClaw_${tag}_${tc}", m.claw.mat, fb, ft, 0.014, 0.012, 3u64, reg)?)
+        }
+    }
+
+    parts.push(build_oriented_tube(s, "YePelvis", m.fur_mid.mat, [[0.0, 0.020, 0.340], [0.0, 0.005, 0.430], [0.0, -0.012, 0.495]], [0.165, 0.192, 0.168], [0.120, 0.138, 0.122], 6u64, true, true, YE_PELVIS, 0.0)?)
+    parts.push(build_crystal_prism(s, "YeHipTuftR", m.fur_hi.mat, [-0.155, -0.010, 0.425], [-0.245, 0.015, 0.315], 0.046, 0.038, 4u64, YE_PELVIS)?)
+    parts.push(build_crystal_prism(s, "YeHipTuftL", m.fur_hi.mat, [0.155, -0.010, 0.425], [0.245, 0.015, 0.315], 0.046, 0.038, 4u64, YE_PELVIS)?)
+}
+
+fn build_yeti_torso_head(s: baku.Scene, m: YetiMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.015, 0.470],
+        [0.0, -0.015, 0.605],
+        [0.0, -0.028, 0.755],
+        [0.0, 0.010, 0.835],
+    ]
+    parts.push(build_oriented_tube(s, "YeTorsoCore", m.slate.mat, torso_pts, [0.158, 0.228, 0.252, 0.162], [0.126, 0.168, 0.172, 0.122], 7u64, true, true, YE_TORSO, 0.0)?)
+
+    let hump_pts: Vec<[f32; 3]> = [
+        [0.0, 0.105, 0.565],
+        [0.0, 0.115, 0.735],
+        [0.0, 0.045, 0.885],
+        [0.0, -0.042, 0.962],
+    ]
+    parts.push(build_oriented_tube(s, "YeBackCrag", m.fur_hi.mat, hump_pts, [0.195, 0.268, 0.228, 0.095], [0.125, 0.162, 0.145, 0.068], 6u64, true, true, YE_TORSO, 0.0)?)
+
+    parts.push(build_crystal_prism(s, "YeChestRuffR", m.fur_hi.mat, [-0.145, -0.115, 0.785], [-0.075, -0.158, 0.625], 0.076, 0.052, 4u64, YE_TORSO)?)
+    parts.push(build_crystal_prism(s, "YeChestRuffL", m.fur_hi.mat, [0.145, -0.115, 0.785], [0.075, -0.158, 0.625], 0.076, 0.052, 4u64, YE_TORSO)?)
+    parts.push(build_crystal_prism(s, "YeBackSpireC", m.fur_hi.mat, [0.0, 0.088, 0.825], [0.0, 0.125, 0.980], 0.062, 0.052, 5u64, YE_TORSO)?)
+    parts.push(build_crystal_prism(s, "YeBackSpireR", m.fur_mid.mat, [-0.115, 0.088, 0.785], [-0.215, 0.155, 0.935], 0.052, 0.044, 4u64, YE_TORSO)?)
+    parts.push(build_crystal_prism(s, "YeBackSpireL", m.fur_mid.mat, [0.115, 0.088, 0.785], [0.215, 0.155, 0.935], 0.052, 0.044, 4u64, YE_TORSO)?)
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.095, 0.725],
+        [0.0, -0.135, 0.795],
+        [0.0, -0.125, 0.865],
+        [0.0, -0.095, 0.905],
+    ]
+    parts.push(build_oriented_tube(s, "YeSkull", m.slate.mat, head_pts, [0.074, 0.094, 0.084, 0.052], [0.078, 0.098, 0.088, 0.054], 6u64, true, true, YE_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "YeJaw", m.slate.mat, [[0.0, -0.135, 0.742], [0.0, -0.205, 0.735]], [0.076, 0.058], [0.036, 0.032], 6u64, true, true, YE_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "YeMaw", m.claw.mat, 0.084, 0.034, 0.026, 0.0, -0.198, 0.762, 0.0, 0.0, 0.0, YE_HEAD)?)
+
+    parts.push(build_crystal_prism(s, "YeCrownMane", m.fur_hi.mat, [0.0, -0.115, 0.868], [0.0, -0.065, 0.968], 0.072, 0.062, 5u64, YE_HEAD)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_crystal_prism(s, "YeCheekMane_${tag}", m.fur_hi.mat, [sx * 0.072f32, -0.118, 0.798], [sx * 0.148f32, -0.138, 0.725], 0.044, 0.036, 4u64, YE_HEAD)?)
+        parts.push(build_simple_box(s, "YeBrow_${tag}", m.slate.mat, 0.056, 0.046, 0.026, sx * 0.036f32, -0.212, 0.834, 0.18, sx * 0.30f32, -sx * 0.28f32, YE_HEAD)?)
+        parts.push(build_simple_box(s, "YeEye_${tag}", m.eye.mat, 0.026, 0.020, 0.015, sx * 0.035f32, -0.218, 0.812, 0.08, sx * 0.24f32, -sx * 0.24f32, YE_HEAD)?)
+        parts.push(build_spike(s, "YeFangLow_${tag}", m.fang.mat, [sx * 0.044f32, -0.208, 0.742], [sx * 0.052f32, -0.230, 0.795], 0.013, 0.011, 4u64, YE_HEAD)?)
+        parts.push(build_spike(s, "YeFangUp_${tag}", m.fang.mat, [sx * 0.032f32, -0.210, 0.778], [sx * 0.035f32, -0.228, 0.740], 0.011, 0.010, 4u64, YE_HEAD)?)
+    }
+}
+
+fn build_yeti_arms(s: baku.Scene, m: YetiMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg_a = if si == 0u64 { YE_ARM_R } else { YE_ARM_L }
+        let reg_h = if si == 0u64 { YE_HAND_R } else { YE_HAND_L }
+
+        let sh_a: [f32; 3] = [sx * 0.210f32, -0.010, 0.725]
+        let sh_b: [f32; 3] = [sx * 0.305f32, 0.000, 0.715]
+        let elb: [f32; 3] = [sx * 0.360f32, 0.015, 0.495]
+        let wrist: [f32; 3] = [sx * 0.305f32, -0.105, 0.275]
+
+        parts.push(build_oriented_tube(s, "YeUpperArm_${tag}", m.fur_hi.mat, [sh_a, sh_b, elb], [0.098, 0.118, 0.088], [0.096, 0.114, 0.086], 5u64, true, true, reg_a, 0.0)?)
+        parts.push(build_crystal_prism(s, "YeShoulderCragA_${tag}", m.fur_hi.mat, [sx * 0.255f32, -0.010, 0.765], [sx * 0.375f32, 0.015, 0.945], 0.068, 0.056, 4u64, reg_a)?)
+        parts.push(build_crystal_prism(s, "YeShoulderCragB_${tag}", m.fur_mid.mat, [sx * 0.308f32, -0.025, 0.705], [sx * 0.445f32, -0.045, 0.815], 0.054, 0.044, 4u64, reg_a)?)
+        parts.push(build_crystal_prism(s, "YeElbowFur_${tag}", m.fur_hi.mat, [sx * 0.352f32, 0.028, 0.515], [sx * 0.445f32, 0.085, 0.415], 0.044, 0.036, 4u64, reg_a)?)
+
+        parts.push(build_oriented_tube(s, "YeForearm_${tag}", m.fur_mid.mat, [elb, v3_lerp(elb, wrist, 0.55), wrist], [0.086, 0.096, 0.072], [0.084, 0.094, 0.070], 5u64, true, true, reg_h, 0.0)?)
+        parts.push(build_oriented_tube(s, "YeHand_${tag}", m.slate.mat, [wrist, [sx * 0.285f32, -0.145, 0.215]], [0.072, 0.064], [0.062, 0.054], 5u64, true, true, reg_h, 0.0)?)
+
+        let c_off: [f32; 3] = [0.036, 0.0, -0.036]
+        for c in 0u64..3u64 {
+            let bpt: [f32; 3] = [sx * 0.285f32 + sx * c_off[c], -0.155, 0.205]
+            let tpt: [f32; 3] = [sx * 0.252f32 + sx * c_off[c] * 0.9, -0.215, 0.118]
+            parts.push(build_spike(s, "YeClaw_${tag}_${c}", m.claw.mat, bpt, tpt, 0.020, 0.016, 3u64, reg_h)?)
+        }
+    }
+}
+
+pub fn build_yeti_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_yeti_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_yeti_legs_pelvis(s, m, mut parts)?
+    build_yeti_torso_head(s, m, mut parts)?
+    build_yeti_arms(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.fur_hi, m.fur_mid, m.slate, m.claw, m.fang, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_yeti(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_yeti_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "yeti", true)?
+}
+
+pub fn yeti_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.395, -0.010] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.520, 0.010] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.775, 0.115] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.265, 0.715, 0.005] },
+        JointDef { name: "hand_r", parent: 4, head: [-0.360, 0.495, -0.015] },
+        JointDef { name: "arm_l", parent: 2, head: [0.265, 0.715, 0.005] },
+        JointDef { name: "hand_l", parent: 6, head: [0.360, 0.495, -0.015] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.145, 0.390, -0.018] },
+        JointDef { name: "leg_l", parent: 1, head: [0.145, 0.390, -0.018] },
+    ]
+}
+
+pub fn yeti_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == YE_HEAD { return make_w1(3u32) }
+    if reg == YE_ARM_R { return make_w1(4u32) }
+    if reg == YE_HAND_R { return make_w1(5u32) }
+    if reg == YE_ARM_L { return make_w1(6u32) }
+    if reg == YE_HAND_L { return make_w1(7u32) }
+    if reg == YE_LEG_R {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == YE_LEG_L {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == YE_TORSO {
+        let wp = (1.0 - smoothstep(0.45, 0.55, py)) * 0.42
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_yeti_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_rear = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_slam = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.032 * w_rear - 0.020 * w_slam
+        let dz = -0.032 * w_rear + 0.068 * w_slam
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.10 * w_rear + 0.14 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.16 * w_rear + 0.24 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.12 * w_rear - 0.14 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.68 * w_rear + 0.56 * w_slam, 0.0, 0.20 * w_rear - 0.14 * w_slam),
+            quat_euler_yxz(-0.22 * w_rear + 0.26 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(-0.68 * w_rear + 0.56 * w_slam, 0.0, -0.20 * w_rear + 0.14 * w_slam),
+            quat_euler_yxz(-0.22 * w_rear + 0.26 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_rear - 0.08 * w_slam, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_rear - 0.08 * w_slam, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.022 * s1, 0.032 * c1, 0.0),
+        quat_euler_yxz(-0.048 * s1, -0.032 * c1, 0.0),
+        quat_euler_yxz(0.036 * s1, 0.085 * c1, 0.0),
+        quat_euler_yxz(0.06 * s1, 0.0, 0.06 * s1),
+        quat_euler_yxz(-0.07 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.06 * s1, 0.0, -0.06 * s1),
+        quat_euler_yxz(-0.07 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.018 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.018 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.014 * s1, 0.0], rots }
+}

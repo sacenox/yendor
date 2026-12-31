@@ -1,0 +1,236 @@
+use baku;
+
+const TR_PELVIS: u32 = 1u32;
+const TR_TORSO: u32 = 2u32;
+const TR_HEAD: u32 = 3u32;
+const TR_ARM_R: u32 = 4u32;
+const TR_CLUB: u32 = 5u32;
+const TR_ARM_L: u32 = 6u32;
+const TR_HAND_L: u32 = 7u32;
+const TR_LEG_R: u32 = 8u32;
+const TR_LEG_L: u32 = 9u32;
+
+struct TrollMats {
+    pub basalt_dark: LookMat
+    pub basalt_mid: LookMat
+    pub iron: LookMat
+    pub bone: LookMat
+    pub vein: LookMat
+}
+
+fn create_troll_mats(s: baku.Scene) -> TrollMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt_dark = make_look_mat(s, LookMatSpec {
+        name: "TrollBasaltDark",
+        base_col: col_ink(),
+        var_col: col_basalt_dark(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.06,
+        rough_min: 0.62,
+        rough_max: 0.88,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.013,
+        edge_strength: 0.54,
+        noise_scale: 16.0,
+        bump_strength: 0.32,
+        bump_dist: 0.006,
+        coat: 0.0,
+        fold_contrast: 0.28,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let basalt_mid = make_basalt_mat(s, "TrollBasaltMid")?
+    let iron = make_iron_mat(s, "TrollIron")?
+    let bone = make_bone_mat(s, "TrollBone")?
+    let vein = make_crimson_eye_mat(s, "TrollRegenVein", 2.05)?
+    TrollMats { basalt_dark, basalt_mid, iron, bone, vein }
+}
+
+fn build_troll_legs_pelvis(s: baku.Scene, m: TrollMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { TR_LEG_R } else { TR_LEG_L }
+        let hip: [f32; 3] = [sx * 0.152f32, 0.015, 0.430]
+        let knee: [f32; 3] = [sx * 0.198f32, -0.038, 0.238]
+        let ankle: [f32; 3] = [sx * 0.188f32, 0.015, 0.075]
+        parts.push(build_oriented_tube(s, "TrThigh_${tag}", m.basalt_dark.mat, [hip, knee], [0.098, 0.086], [0.094, 0.082], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "TrShin_${tag}", m.basalt_mid.mat, [knee, ankle], [0.088, 0.078], [0.086, 0.076], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_simple_box(s, "TrKneeSlab_${tag}", m.basalt_dark.mat, 0.082, 0.044, 0.084, sx * 0.198f32, -0.092, 0.245, 0.14, 0.0, sx * 0.14f32, reg)?)
+        parts.push(build_simple_box(s, "TrLegVein_${tag}", m.vein.mat, 0.016, 0.018, 0.125, sx * 0.196f32, -0.085, 0.155, 0.08, 0.0, sx * 0.12f32, reg)?)
+        parts.push(build_oriented_tube(s, "TrFoot_${tag}", m.basalt_dark.mat, [[sx * 0.185f32, 0.078, 0.038], [sx * 0.192f32, -0.025, 0.046], [sx * 0.205f32, -0.132, 0.032]], [0.074, 0.092, 0.074], [0.038, 0.046, 0.032], 6u64, true, true, reg, 0.0)?)
+    }
+
+    parts.push(build_oriented_tube(s, "TrPelvis", m.basalt_dark.mat, [[0.0, 0.018, 0.375], [0.0, 0.005, 0.468], [0.0, -0.010, 0.535]], [0.168, 0.198, 0.172], [0.125, 0.145, 0.128], 6u64, true, true, TR_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrIronBelt", m.iron.mat, [[0.0, 0.005, 0.465], [0.0, 0.002, 0.518]], [0.208, 0.205], [0.154, 0.150], 8u64, true, true, TR_PELVIS, 0.0)?)
+    parts.push(build_blade_strip(s, "TrLoinSlab", m.basalt_mid.mat, [0.0, -0.142, 0.465], [0.0, -0.162, 0.245], 0.122, 0.022, TR_PELVIS)?)
+}
+
+fn build_troll_torso_head(s: baku.Scene, m: TrollMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.015, 0.510],
+        [0.0, -0.012, 0.655],
+        [0.0, -0.025, 0.825],
+        [0.0, 0.005, 0.905],
+    ]
+    parts.push(build_oriented_tube(s, "TrTorso", m.basalt_dark.mat, torso_pts, [0.168, 0.248, 0.278, 0.185], [0.132, 0.178, 0.182, 0.132], 8u64, true, true, TR_TORSO, 0.0)?)
+
+    parts.push(build_crystal_prism(s, "TrPecSlabR", m.basalt_mid.mat, [-0.032, -0.128, 0.635], [-0.235, -0.138, 0.855], 0.098, 0.068, 5u64, TR_TORSO)?)
+    parts.push(build_crystal_prism(s, "TrPecSlabL", m.basalt_mid.mat, [0.032, -0.128, 0.635], [0.235, -0.138, 0.855], 0.098, 0.068, 5u64, TR_TORSO)?)
+
+    parts.push(build_crystal_prism(s, "TrBackMonolithC", m.basalt_dark.mat, [0.0, 0.105, 0.785], [0.0, 0.145, 1.060], 0.088, 0.068, 5u64, TR_TORSO)?)
+    parts.push(build_crystal_prism(s, "TrBackMonolithR", m.basalt_mid.mat, [-0.118, 0.095, 0.775], [-0.215, 0.155, 0.995], 0.068, 0.054, 4u64, TR_TORSO)?)
+    parts.push(build_crystal_prism(s, "TrBackMonolithL", m.basalt_mid.mat, [0.118, 0.095, 0.775], [0.215, 0.155, 0.995], 0.068, 0.054, 4u64, TR_TORSO)?)
+
+    parts.push(build_oriented_tube(s, "TrVeinSternum", m.vein.mat, [[0.0, -0.175, 0.565], [0.0, -0.195, 0.705], [0.0, -0.185, 0.825]], [0.018, 0.022, 0.016], [0.014, 0.016, 0.012], 4u64, true, true, TR_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrVeinChestR", m.vein.mat, [[0.0, -0.192, 0.715], [-0.115, -0.188, 0.768], [-0.215, -0.148, 0.818]], [0.016, 0.014, 0.011], [0.012, 0.012, 0.010], 4u64, true, true, TR_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrVeinChestL", m.vein.mat, [[0.0, -0.192, 0.715], [0.115, -0.188, 0.768], [0.215, -0.148, 0.818]], [0.016, 0.014, 0.011], [0.012, 0.012, 0.010], 4u64, true, true, TR_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrVeinRibR", m.vein.mat, [[-0.025, -0.182, 0.635], [-0.145, -0.158, 0.655]], [0.014, 0.011], [0.012, 0.010], 4u64, true, true, TR_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrVeinRibL", m.vein.mat, [[0.025, -0.182, 0.635], [0.145, -0.158, 0.655]], [0.014, 0.011], [0.012, 0.010], 4u64, true, true, TR_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrVeinBack", m.vein.mat, [[0.0, 0.175, 0.615], [0.0, 0.185, 0.785], [0.0, 0.175, 0.935]], [0.016, 0.020, 0.014], [0.012, 0.014, 0.012], 4u64, true, true, TR_TORSO, 0.0)?)
+
+    let head_pts: Vec<[f32; 3]> = [
+        [0.0, -0.088, 0.805],
+        [0.0, -0.125, 0.885],
+        [0.0, -0.115, 0.968],
+        [0.0, -0.085, 1.015],
+    ]
+    parts.push(build_oriented_tube(s, "TrSkull", m.basalt_dark.mat, head_pts, [0.082, 0.104, 0.094, 0.056], [0.088, 0.108, 0.096, 0.058], 6u64, true, true, TR_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrJaw", m.basalt_mid.mat, [[0.0, -0.125, 0.822], [0.0, -0.212, 0.818]], [0.088, 0.068], [0.042, 0.036], 6u64, true, true, TR_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "TrBrowSlab", m.basalt_mid.mat, 0.155, 0.062, 0.036, 0.0, -0.196, 0.932, 0.16, 0.0, 0.0, TR_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "TrEye_${tag}", m.vein.mat, 0.026, 0.020, 0.015, sx * 0.038f32, -0.212, 0.906, 0.08, sx * 0.22f32, -sx * 0.22f32, TR_HEAD)?)
+        parts.push(build_spike(s, "TrTusk_${tag}", m.bone.mat, [sx * 0.052f32, -0.205, 0.825], [sx * 0.068f32, -0.238, 0.898], 0.016, 0.014, 4u64, TR_HEAD)?)
+    }
+}
+
+fn build_troll_arms_and_club(s: baku.Scene, m: TrollMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.275, -0.010, 0.795]
+    let r_elb: [f32; 3] = [-0.355, -0.048, 0.605]
+    let r_hand: [f32; 3] = [-0.295, -0.208, 0.505]
+    parts.push(build_oriented_tube(s, "TrShoulderR", m.basalt_mid.mat, [[-0.215, -0.010, 0.815], r_sh, r_elb], [0.105, 0.128, 0.088], [0.102, 0.124, 0.086], 6u64, true, true, TR_ARM_R, 0.0)?)
+    parts.push(build_crystal_prism(s, "TrShoulderCragR", m.basalt_dark.mat, [-0.275, -0.010, 0.845], [-0.375, 0.015, 0.990], 0.068, 0.056, 5u64, TR_ARM_R)?)
+    parts.push(build_oriented_tube(s, "TrArmVeinR", m.vein.mat, [[-0.315, -0.082, 0.765], [-0.378, -0.102, 0.618]], [0.015, 0.013], [0.014, 0.012], 4u64, true, true, TR_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrForearmR", m.basalt_dark.mat, [r_elb, r_hand], [0.088, 0.076], [0.086, 0.074], 6u64, true, true, TR_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrFistR", m.basalt_mid.mat, [v3_lerp(r_elb, r_hand, 0.82), r_hand], [0.068, 0.066], [0.064, 0.062], 6u64, true, true, TR_CLUB, 0.0)?)
+
+    let c_pom: [f32; 3] = [-0.252, -0.145, 0.345]
+    let c_grip: [f32; 3] = [-0.295, -0.215, 0.515]
+    let c_neck: [f32; 3] = [-0.325, -0.268, 0.625]
+    let c_boulder: [f32; 3] = [-0.365, -0.342, 0.795]
+    let c_tip: [f32; 3] = [-0.390, -0.388, 0.915]
+    parts.push(build_oriented_tube(s, "TrClubShaft", m.iron.mat, [c_pom, c_grip, c_neck], [0.036, 0.030, 0.044], [0.036, 0.030, 0.044], 6u64, true, true, TR_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrClubBoulder", m.basalt_mid.mat, [c_neck, v3_lerp(c_neck, c_boulder, 0.55), c_boulder, c_tip], [0.075, 0.132, 0.142, 0.068], [0.072, 0.118, 0.128, 0.062], 6u64, true, true, TR_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrClubIronBand", m.iron.mat, [v3_lerp(c_neck, c_boulder, 0.32), v3_lerp(c_neck, c_boulder, 0.54)], [0.128, 0.140], [0.116, 0.126], 6u64, true, true, TR_CLUB, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrClubVein", m.vein.mat, [[-0.312, -0.385, 0.705], [-0.365, -0.455, 0.815]], [0.016, 0.014], [0.014, 0.012], 4u64, true, true, TR_CLUB, 0.0)?)
+    parts.push(build_crystal_prism(s, "TrClubCragA", m.basalt_dark.mat, [-0.355, -0.320, 0.765], [-0.495, -0.345, 0.835], 0.056, 0.048, 4u64, TR_CLUB)?)
+    parts.push(build_crystal_prism(s, "TrClubCragB", m.basalt_dark.mat, [-0.345, -0.355, 0.815], [-0.265, -0.455, 0.875], 0.052, 0.044, 4u64, TR_CLUB)?)
+
+    let l_sh: [f32; 3] = [0.275, -0.010, 0.795]
+    let l_elb: [f32; 3] = [0.360, -0.032, 0.595]
+    let l_hand: [f32; 3] = [0.325, -0.148, 0.405]
+    parts.push(build_oriented_tube(s, "TrShoulderL", m.basalt_mid.mat, [[0.215, -0.010, 0.815], l_sh, l_elb], [0.105, 0.128, 0.088], [0.102, 0.124, 0.086], 6u64, true, true, TR_ARM_L, 0.0)?)
+    parts.push(build_crystal_prism(s, "TrShoulderCragL", m.basalt_dark.mat, [0.275, -0.010, 0.845], [0.375, 0.015, 0.990], 0.068, 0.056, 5u64, TR_ARM_L)?)
+    parts.push(build_oriented_tube(s, "TrArmVeinL", m.vein.mat, [[0.315, -0.082, 0.765], [0.382, -0.092, 0.608]], [0.015, 0.013], [0.014, 0.012], 4u64, true, true, TR_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrForearmL", m.basalt_dark.mat, [l_elb, l_hand], [0.088, 0.078], [0.086, 0.076], 6u64, true, true, TR_HAND_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "TrFistL", m.basalt_mid.mat, [l_hand, [0.315, -0.185, 0.345]], [0.082, 0.074], [0.074, 0.068], 6u64, true, true, TR_HAND_L, 0.0)?)
+    parts.push(build_simple_box(s, "TrFistVeinL", m.vein.mat, 0.065, 0.020, 0.018, 0.315, -0.228, 0.365, 0.0, 0.0, -0.22, TR_HAND_L)?)
+}
+
+pub fn build_troll_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_troll_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_troll_legs_pelvis(s, m, mut parts)?
+    build_troll_torso_head(s, m, mut parts)?
+    build_troll_arms_and_club(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt_dark, m.basalt_mid, m.iron, m.bone, m.vein]
+    (hero, mats)
+}
+
+pub fn bake_troll(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_troll_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "troll", true)?
+}
+
+pub fn troll_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.440, -0.010] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.560, 0.010] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.855, 0.105] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.275, 0.795, 0.010] },
+        JointDef { name: "club", parent: 4, head: [-0.355, 0.605, 0.048] },
+        JointDef { name: "arm_l", parent: 2, head: [0.275, 0.795, 0.010] },
+        JointDef { name: "hand_l", parent: 6, head: [0.360, 0.595, 0.032] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.152, 0.430, -0.015] },
+        JointDef { name: "leg_l", parent: 1, head: [0.152, 0.430, -0.015] },
+    ]
+}
+
+pub fn troll_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == TR_HEAD { return make_w1(3u32) }
+    if reg == TR_ARM_R { return make_w1(4u32) }
+    if reg == TR_CLUB { return make_w1(5u32) }
+    if reg == TR_ARM_L { return make_w1(6u32) }
+    if reg == TR_HAND_L { return make_w1(7u32) }
+    if reg == TR_LEG_R {
+        let wr = 1.0 - smoothstep(0.04, 0.16, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == TR_LEG_L {
+        let wr = 1.0 - smoothstep(0.04, 0.16, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == TR_TORSO {
+        let wp = (1.0 - smoothstep(0.48, 0.58, py)) * 0.42
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_troll_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.38, t_norm) * (1.0 - smoothstep(0.40, 0.54, t_norm))
+        let w_smash = smoothstep(0.38, 0.58, t_norm) * (1.0 - smoothstep(0.76, 0.98, t_norm))
+        let dy = 0.024 * w_wind - 0.022 * w_smash
+        let dz = -0.032 * w_wind + 0.064 * w_smash
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.14 * w_smash, 0.24 * w_wind - 0.28 * w_smash, 0.0),
+            quat_euler_yxz(-0.14 * w_wind + 0.26 * w_smash, 0.30 * w_wind - 0.36 * w_smash, 0.0),
+            quat_euler_yxz(0.10 * w_wind - 0.14 * w_smash, -0.22 * w_wind + 0.26 * w_smash, 0.0),
+            quat_euler_yxz(-0.84 * w_wind + 0.62 * w_smash, 0.22 * w_wind - 0.24 * w_smash, 0.26 * w_wind),
+            quat_euler_yxz(-0.30 * w_wind + 0.44 * w_smash, 0.0, 0.18 * w_wind - 0.20 * w_smash),
+            quat_euler_yxz(0.18 * w_wind - 0.28 * w_smash, -0.16 * w_smash, -0.14 * w_wind),
+            quat_euler_yxz(0.14 * w_wind - 0.24 * w_smash, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.09 * w_smash, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.09 * w_smash, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.018 * s1, 0.028 * c1, 0.0),
+        quat_euler_yxz(-0.042 * s1, -0.032 * c1, 0.0),
+        quat_euler_yxz(0.035 * s1, 0.072 * c1, 0.0),
+        quat_euler_yxz(-0.06 * s1, 0.03 * c1, 0.04 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.0, -0.04 * c1),
+        quat_euler_yxz(0.05 * s1, -0.03 * c1, -0.04 * s1),
+        quat_euler_yxz(-0.05 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.016 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.016 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.012 * s1, 0.0], rots }
+}
