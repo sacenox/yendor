@@ -1,10 +1,11 @@
 {
-  "version": "v0.8.4",
-  "commit": "b4591dcecc65a83c9e7fb2eb2909a69490672779",
+  "version": "v0.9.2",
+  "commit": "514e16aed3d93bc1dcdbc14256a635c67cfe8d07",
   "files": [
     "audio.js",
     "glb.js",
     "gpu.js",
+    "net.js",
     "shell.js"
   ]
 }

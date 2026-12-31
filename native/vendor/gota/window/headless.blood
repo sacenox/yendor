@@ -8,9 +8,11 @@ pub struct HeadlessState {
     pub fb_height: u32
     pub scale: f32
     pub vsync: bool
+    pub display_mode: DisplayMode
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
     pub closed: bool
+    pub clipboard: str
     pub pending: Vec<Event>
 }
 
@@ -25,9 +27,11 @@ pub fn HeadlessState.open(desc: WindowDesc) -> HeadlessState {
         fb_height: h
         scale: 1.0f32
         vsync: desc.vsync
+        display_mode: desc.display_mode
         mouse_mode: .Visible
         cursor_shape: .Default
         closed: false
+        clipboard: ""
         pending: []
     }
 }
@@ -56,6 +60,10 @@ pub fn HeadlessState.poll_events(mut s: HeadlessState, mut out: Vec<Event>) {
     s.pending.clear()
 }
 
+pub fn HeadlessState.set_display_mode(mut s: HeadlessState, mode: DisplayMode) {
+    s.display_mode = mode
+}
+
 pub fn HeadlessState.set_mouse_mode(mut s: HeadlessState, mode: MouseMode) {
     s.mouse_mode = mode
 }
@@ -66,6 +74,15 @@ pub fn HeadlessState.set_cursor_shape(mut s: HeadlessState, shape: CursorShape) 
 
 pub fn HeadlessState.set_title(mut s: HeadlessState, title: str) {
     s.title = title.clone()
+}
+
+pub fn HeadlessState.set_clipboard(mut s: HeadlessState, text: str) -> bool {
+    s.clipboard = text.clone()
+    true
+}
+
+pub fn HeadlessState.get_clipboard(s: HeadlessState) -> str {
+    s.clipboard.clone()
 }
 
 pub fn HeadlessState.close(mut s: HeadlessState) {

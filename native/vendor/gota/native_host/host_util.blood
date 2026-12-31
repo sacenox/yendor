@@ -7,6 +7,7 @@ pub struct HostUtilError {
 
 pub struct HostCli {
     pub display: gota.window.DisplayBackend = .Auto
+    pub display_mode: gota.window.DisplayMode = .Windowed
     pub audio: gota.audio_out.AudioBackend = .Auto
     pub frames: u64 = 0u64
     pub dump_png: str = ""
@@ -15,10 +16,18 @@ pub struct HostCli {
     pub vsync: bool = true
     pub show_help: bool = false
     pub asset_dir: str = ""
+    pub host: bool = false
+    pub join: str = ""
+    pub bind_port: u16 = 0u16
+    pub player_name: str = ""
 }
 
 pub fn HostCli.usage(bin_name: str) -> str {
-    "Usage: $bin_name [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--width N] [--height N] [--frames N] [--dump-png PATH] [--assets DIR] [--vsync|--no-vsync]\n"
+    "Usage: $bin_name [--display auto|wayland|x11|win32|headless] [--windowed|--borderless|--fullscreen|--mode windowed|borderless|fullscreen] [--audio auto|pulse|alsa|wasapi|null] [--width N] [--height N] [--frames N] [--dump-png PATH] [--assets DIR] [--vsync|--no-vsync] [--host] [--join CODE] [--port N] [--name NAME]\n"
+}
+
+pub fn HostCli.startup_invite(cli: HostCli) -> str {
+    cli.join.clone()
 }
 
 pub fn HostCli.parse(args: [str]) -> HostCli fails {
@@ -29,6 +38,7 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
     gota.audio_out.AudioError,
 } {
     let display = gota.window.DisplayBackend.Auto
+    let display_mode = gota.window.DisplayMode.Windowed
     let audio = gota.audio_out.AudioBackend.Auto
     let frames: u64 = 0u64
     let dump_png = ""
@@ -38,6 +48,10 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
     let vsync_set = false
     let show_help = false
     let asset_dir = ""
+    let host = false
+    let join = ""
+    let bind_port: u16 = 0u16
+    let player_name = ""
 
     let i: u64 = 0u64
     while i < args.len {
@@ -47,6 +61,18 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
             i += 1u64
         } else if a == "--display" && i + 1u64 < args.len {
             display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--windowed" {
+            display_mode = .Windowed
+            i += 1u64
+        } else if a == "--borderless" {
+            display_mode = .Borderless
+            i += 1u64
+        } else if a == "--fullscreen" {
+            display_mode = .Fullscreen
+            i += 1u64
+        } else if a == "--mode" && i + 1u64 < args.len {
+            display_mode = gota.window.DisplayMode.parse(args[i + 1u64])?
             i += 2u64
         } else if a == "--audio" && i + 1u64 < args.len {
             audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
@@ -74,6 +100,18 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
             vsync = false
             vsync_set = true
             i += 1u64
+        } else if a == "--host" {
+            host = true
+            i += 1u64
+        } else if (a == "--join" || a == "+connect_lobby") && i + 1u64 < args.len {
+            join = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--port" && i + 1u64 < args.len {
+            bind_port = std.num.parse_u16(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--name" && i + 1u64 < args.len {
+            player_name = args[i + 1u64].clone()
+            i += 2u64
         } else {
             fail HostUtilError { message: "Unknown or incomplete argument '$a'. Pass --help for usage." }
         }
@@ -85,6 +123,7 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
 
     HostCli {
         display
+        display_mode
         audio
         frames
         dump_png: move dump_png
@@ -93,19 +132,18 @@ pub fn HostCli.parse(args: [str]) -> HostCli fails {
         vsync
         show_help
         asset_dir: move asset_dir
+        host
+        join: move join
+        bind_port
+        player_name: move player_name
     }
 }
 
 priv fn parent_dir_str(path: str) -> str {
-    let parts = path.split("/")
-    if parts.len() <= 1u64 {
-        return ""
+    match (try std.path.parent(path)) {
+        .Ok(p) => p
+        .Err(_) => ""
     }
-    let dirs: Vec<str> = []
-    for i in 0u64..(parts.len() - 1u64) {
-        dirs.push(parts[i].clone())
-    }
-    std.text.join(dirs, "/")
 }
 
 priv fn write_file_0644(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -185,23 +223,54 @@ pub fn dump_framebuffer_png(
     write_file_0644(out_path, png.view_of())?
 }
 
-pub fn xdg_state_path(app_name: str, file_name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let base = match std.sys.Env.var("XDG_STATE_HOME") {
-        .Some(v) => {
-            let t = v.trim()
-            if t.len() > 0u64 { t.clone() } else { "" }
+pub fn resolve_state_base_dir(is_windows: bool) -> str needs { std.sys.Env } {
+    if is_windows {
+        match std.sys.Env.var("LOCALAPPDATA") {
+            .Some(v) => {
+                let t = v.trim()
+                if t.len() > 0u64 { return t.clone() }
+            }
+            .None => {}
         }
-        .None => ""
-    }
-    if base.len() == 0u64 {
-        base = match std.sys.Env.var("HOME") {
+        match std.sys.Env.var("APPDATA") {
+            .Some(v) => {
+                let t = v.trim()
+                if t.len() > 0u64 { return t.clone() }
+            }
+            .None => {}
+        }
+        match std.sys.Env.var("USERPROFILE") {
             .Some(h) => {
                 let t = h.trim()
-                if t.len() > 0u64 { std.path.join(t, ".local/state") } else { ".local/state" }
+                if t.len() > 0u64 { return std.path.join(std.path.join(t, "AppData"), "Local") }
             }
-            .None => ".local/state"
+            .None => {}
         }
+        return ".local/state"
     }
+    match std.sys.Env.var("XDG_STATE_HOME") {
+        .Some(v) => {
+            let t = v.trim()
+            if t.len() > 0u64 { return t.clone() }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("HOME") {
+        .Some(h) => {
+            let t = h.trim()
+            if t.len() > 0u64 { return std.path.join(t, ".local/state") }
+        }
+        .None => {}
+    }
+    ".local/state"
+}
+
+pub fn xdg_state_path(app_name: str, file_name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let is_win = match std.os.target() {
+        .Windows => true
+        _ => false
+    }
+    let base = resolve_state_base_dir(is_win)
     let app_dir = std.path.join(base, app_name)
     std.sys.Fs.make_dir_all(app_dir)?
     std.path.join(app_dir, file_name)

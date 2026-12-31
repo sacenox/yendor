@@ -1,0 +1,85 @@
+namespace gota.window
+
+priv fn win32_last_error_str() -> str needs { Dl } {
+    match std.os.target() {
+        .Windows => {
+            let code = Dl.get_last_error()
+            "Win32 error $code"
+        }
+        _ => "unsupported platform"
+    }
+}
+
+priv fn win32_dl_open(name: str) -> u64 needs { std.Unsafe, Dl } fails { WindowError } {
+    match std.os.target() {
+        .Windows => {
+            let handle: u64 = provide { std.mem.Arena } {
+                let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+                    std.Malformed { .. } => fail WindowError.LibraryLoadFailed {
+                        name: name.clone()
+                        detail: "library name contains interior NUL byte"
+                    }
+                }
+                Dl.load_library(c_name)
+            }
+            if handle == 0u64 {
+                let detail = win32_last_error_str()
+                fail WindowError.LibraryLoadFailed { name: name.clone(), detail: move detail }
+            }
+            handle
+        }
+        _ => fail WindowError.LibraryLoadFailed { name: name.clone(), detail: "Win32 loader unavailable on this OS" }
+    }
+}
+
+priv fn win32_dl_sym(handle: u64, lib_name: str, symbol: str) -> u64 needs { std.Unsafe, Dl } fails { WindowError } {
+    match std.os.target() {
+        .Windows => {
+            let addr: u64 = provide { std.mem.Arena } {
+                let c_sym = try { std.ffi.CStr.from_str(symbol)? } catch {
+                    std.Malformed { .. } => fail WindowError.SymbolMissing {
+                        library: lib_name.clone()
+                        symbol: symbol.clone()
+                    }
+                }
+                Dl.get_proc_address(handle, c_sym)
+            }
+            if addr == 0u64 {
+                fail WindowError.SymbolMissing {
+                    library: lib_name.clone()
+                    symbol: symbol.clone()
+                }
+            }
+            addr
+        }
+        _ => fail WindowError.SymbolMissing { library: lib_name.clone(), symbol: symbol.clone() }
+    }
+}
+
+priv fn win32_dl_sym_opt(handle: u64, symbol: str) -> u64 needs { std.Unsafe, Dl } {
+    match std.os.target() {
+        .Windows => {
+            if handle == 0u64 {
+                return 0u64
+            }
+            provide { std.mem.Arena } {
+                let c_sym = try { std.ffi.CStr.from_str(symbol)? } catch {
+                    std.Malformed { .. } => return 0u64
+                }
+                Dl.get_proc_address(handle, c_sym)
+            }
+        }
+        _ => 0u64
+    }
+}
+
+priv fn win32_dl_close(handle: u64) needs { Dl } {
+    match std.os.target() {
+        .Windows => {
+            if handle != 0u64 {
+                let _ = Dl.free_library(handle)
+            }
+        }
+        _ => {}
+    }
+}

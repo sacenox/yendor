@@ -4,6 +4,7 @@ priv enum WindowInner {
     Headless { state: HeadlessState }
     X11 { state: X11State }
     Wayland { state: WaylandState }
+    Win32 { state: Win32State }
 }
 
 pub struct Window {
@@ -14,28 +15,38 @@ pub fn Window.open(desc: WindowDesc) -> Window needs { std.Unsafe, std.sys.Env, 
     let backend = DisplayBackend.resolve_env(desc.backend)?
     match backend {
         .Headless => Window { inner: .Headless { state: HeadlessState.open(desc) } }
-        .X11 => Window { inner: .X11 { state: X11State.open(desc)? } }
-        .Wayland => {
-            if desc.backend is .Auto {
-                try {
-                    Window { inner: .Wayland { state: WaylandState.open(desc)? } }
-                } catch {
-                    WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => {
-                        match std.sys.Env.var("DISPLAY") {
-                            .Some(v) => {
-                                if v.trim().len() > 0 {
-                                    Window { inner: .X11 { state: X11State.open(desc)? } }
-                                } else {
-                                    Window { inner: .Headless { state: HeadlessState.open(desc) } }
+        .Win32 => match std.os.target() {
+            .Windows => Window { inner: .Win32 { state: Win32State.open(desc)? } }
+            _ => fail WindowError.UnsupportedBackend { name: "win32" }
+        }
+        .X11 => match std.os.target() {
+            .Linux => Window { inner: .X11 { state: X11State.open(desc)? } }
+            _ => fail WindowError.UnsupportedBackend { name: "x11" }
+        }
+        .Wayland => match std.os.target() {
+            .Linux => {
+                if desc.backend is .Auto {
+                    try {
+                        Window { inner: .Wayland { state: WaylandState.open(desc)? } }
+                    } catch {
+                        WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => {
+                            match std.sys.Env.var("DISPLAY") {
+                                .Some(v) => {
+                                    if v.trim().len() > 0 {
+                                        Window { inner: .X11 { state: X11State.open(desc)? } }
+                                    } else {
+                                        Window { inner: .Headless { state: HeadlessState.open(desc) } }
+                                    }
                                 }
+                                .None => Window { inner: .Headless { state: HeadlessState.open(desc) } }
                             }
-                            .None => Window { inner: .Headless { state: HeadlessState.open(desc) } }
                         }
                     }
+                } else {
+                    Window { inner: .Wayland { state: WaylandState.open(desc)? } }
                 }
-            } else {
-                Window { inner: .Wayland { state: WaylandState.open(desc)? } }
             }
+            _ => fail WindowError.UnsupportedBackend { name: "wayland" }
         }
         .Auto => Window { inner: .Headless { state: HeadlessState.open(desc) } }
     }
@@ -50,6 +61,7 @@ pub fn Window.backend(w: Window) -> DisplayBackend {
         .Headless { .. } => .Headless
         .X11 { .. } => .X11
         .Wayland { .. } => .Wayland
+        .Win32 { .. } => .Win32
     }
 }
 
@@ -58,6 +70,7 @@ pub fn Window.native_surface(w: Window) -> NativeSurface {
         .Headless { .. } => .Headless
         .X11 { state } => .X11 { display: state.display, window: state.window }
         .Wayland { state } => .Wayland { display: state.display, surface: state.surface, egl_window: state.egl_window }
+        .Win32 { state } => .Win32 { hwnd: state.hwnd, hdc: state.hdc }
     }
 }
 
@@ -66,6 +79,7 @@ pub fn Window.width(w: Window) -> u32 {
         .Headless { state } => state.width
         .X11 { state } => state.width
         .Wayland { state } => state.width
+        .Win32 { state } => state.width
     }
 }
 
@@ -74,6 +88,7 @@ pub fn Window.height(w: Window) -> u32 {
         .Headless { state } => state.height
         .X11 { state } => state.height
         .Wayland { state } => state.height
+        .Win32 { state } => state.height
     }
 }
 
@@ -82,6 +97,7 @@ pub fn Window.fb_width(w: Window) -> u32 {
         .Headless { state } => state.fb_width
         .X11 { state } => state.width
         .Wayland { state } => state.fb_width
+        .Win32 { state } => state.fb_width
     }
 }
 
@@ -90,6 +106,7 @@ pub fn Window.fb_height(w: Window) -> u32 {
         .Headless { state } => state.fb_height
         .X11 { state } => state.height
         .Wayland { state } => state.fb_height
+        .Win32 { state } => state.fb_height
     }
 }
 
@@ -98,6 +115,7 @@ pub fn Window.scale(w: Window) -> f32 {
         .Headless { state } => state.scale
         .X11 { .. } => 1.0f32
         .Wayland { state } => state.scale
+        .Win32 { state } => state.scale
     }
 }
 
@@ -106,6 +124,16 @@ pub fn Window.vsync(w: Window) -> bool {
         .Headless { state } => state.vsync
         .X11 { state } => state.vsync
         .Wayland { state } => state.vsync
+        .Win32 { state } => state.vsync
+    }
+}
+
+pub fn Window.display_mode(w: Window) -> DisplayMode {
+    match w.inner {
+        .Headless { state } => state.display_mode
+        .X11 { state } => state.display_mode
+        .Wayland { state } => state.display_mode
+        .Win32 { state } => state.display_mode
     }
 }
 
@@ -114,6 +142,7 @@ pub fn Window.mouse_mode(w: Window) -> MouseMode {
         .Headless { state } => state.mouse_mode
         .X11 { state } => state.mouse_mode
         .Wayland { state } => state.mouse_mode
+        .Win32 { state } => state.mouse_mode
     }
 }
 
@@ -122,6 +151,7 @@ pub fn Window.cursor_shape(w: Window) -> CursorShape {
         .Headless { state } => state.cursor_shape
         .X11 { state } => state.cursor_shape
         .Wayland { state } => state.cursor_shape
+        .Win32 { state } => state.cursor_shape
     }
 }
 
@@ -130,6 +160,7 @@ pub fn Window.should_close(w: Window) -> bool {
         .Headless { state } => state.closed
         .X11 { state } => state.closed
         .Wayland { state } => state.closed
+        .Win32 { state } => state.closed
     }
 }
 
@@ -150,6 +181,45 @@ pub fn Window.request_close(mut w: Window) {
             s.closed = true
             w.inner = .Wayland { state: move s }
         }
+        .Win32 { state } => {
+            let s = move state
+            s.closed = true
+            w.inner = .Win32 { state: move s }
+        }
+    }
+}
+
+pub fn Window.set_display_mode(mut w: Window, mode: DisplayMode) needs { std.Unsafe, WindowSys } {
+    match move w.inner {
+        .Headless { state } => {
+            let s = move state
+            s.set_display_mode(mode)
+            w.inner = .Headless { state: move s }
+        }
+        .X11 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Linux => s.set_display_mode(mode)
+                _ => {}
+            }
+            w.inner = .X11 { state: move s }
+        }
+        .Wayland { state } => {
+            let s = move state
+            match std.os.target() {
+                .Linux => s.set_display_mode(mode)
+                _ => {}
+            }
+            w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.set_display_mode(mode)
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
+        }
     }
 }
 
@@ -162,13 +232,27 @@ pub fn Window.set_mouse_mode(mut w: Window, mode: MouseMode) needs { std.Unsafe,
         }
         .X11 { state } => {
             let s = move state
-            s.set_mouse_mode(mode)
+            match std.os.target() {
+                .Linux => s.set_mouse_mode(mode)
+                _ => {}
+            }
             w.inner = .X11 { state: move s }
         }
         .Wayland { state } => {
             let s = move state
-            s.set_mouse_mode(mode)
+            match std.os.target() {
+                .Linux => s.set_mouse_mode(mode)
+                _ => {}
+            }
             w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.set_mouse_mode(mode)
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
         }
     }
 }
@@ -182,13 +266,27 @@ pub fn Window.set_cursor_shape(mut w: Window, shape: CursorShape) needs { std.Un
         }
         .X11 { state } => {
             let s = move state
-            s.set_cursor_shape(shape)
+            match std.os.target() {
+                .Linux => s.set_cursor_shape(shape)
+                _ => {}
+            }
             w.inner = .X11 { state: move s }
         }
         .Wayland { state } => {
             let s = move state
-            s.set_cursor_shape(shape)
+            match std.os.target() {
+                .Linux => s.set_cursor_shape(shape)
+                _ => {}
+            }
             w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.set_cursor_shape(shape)
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
         }
     }
 }
@@ -202,13 +300,103 @@ pub fn Window.set_title(mut w: Window, title: str) needs { std.Unsafe, WindowSys
         }
         .X11 { state } => {
             let s = move state
-            s.set_title(title)
+            match std.os.target() {
+                .Linux => s.set_title(title)
+                _ => {}
+            }
             w.inner = .X11 { state: move s }
         }
         .Wayland { state } => {
             let s = move state
-            s.set_title(title)
+            match std.os.target() {
+                .Linux => s.set_title(title)
+                _ => {}
+            }
             w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.set_title(title)
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
+        }
+    }
+}
+
+pub fn Window.set_clipboard(mut w: Window, text: str) -> bool needs { std.Unsafe, WindowSys } {
+    match move w.inner {
+        .Headless { state } => {
+            let s = move state
+            let ok = s.set_clipboard(text)
+            w.inner = .Headless { state: move s }
+            ok
+        }
+        .X11 { state } => {
+            let s = move state
+            let ok = match std.os.target() {
+                .Linux => s.set_clipboard(text)
+                _ => false
+            }
+            w.inner = .X11 { state: move s }
+            ok
+        }
+        .Wayland { state } => {
+            let s = move state
+            let ok = match std.os.target() {
+                .Linux => s.set_clipboard(text)
+                _ => false
+            }
+            w.inner = .Wayland { state: move s }
+            ok
+        }
+        .Win32 { state } => {
+            let s = move state
+            let ok = match std.os.target() {
+                .Windows => s.set_clipboard(text)
+                _ => false
+            }
+            w.inner = .Win32 { state: move s }
+            ok
+        }
+    }
+}
+
+pub fn Window.get_clipboard(mut w: Window) -> str needs { std.Unsafe, WindowSys } {
+    match move w.inner {
+        .Headless { state } => {
+            let s = move state
+            let txt = s.get_clipboard()
+            w.inner = .Headless { state: move s }
+            txt
+        }
+        .X11 { state } => {
+            let s = move state
+            let txt = match std.os.target() {
+                .Linux => s.get_clipboard()
+                _ => ""
+            }
+            w.inner = .X11 { state: move s }
+            txt
+        }
+        .Wayland { state } => {
+            let s = move state
+            let txt = match std.os.target() {
+                .Linux => s.get_clipboard()
+                _ => ""
+            }
+            w.inner = .Wayland { state: move s }
+            txt
+        }
+        .Win32 { state } => {
+            let s = move state
+            let txt = match std.os.target() {
+                .Windows => s.get_clipboard()
+                _ => ""
+            }
+            w.inner = .Win32 { state: move s }
+            txt
         }
     }
 }
@@ -222,13 +410,27 @@ pub fn Window.poll_events(mut w: Window, mut out: Vec<Event>) needs { std.Unsafe
         }
         .X11 { state } => {
             let s = move state
-            s.poll_events(mut out)
+            match std.os.target() {
+                .Linux => s.poll_events(mut out)
+                _ => {}
+            }
             w.inner = .X11 { state: move s }
         }
         .Wayland { state } => {
             let s = move state
-            s.poll_events(mut out)
+            match std.os.target() {
+                .Linux => s.poll_events(mut out)
+                _ => {}
+            }
             w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.poll_events(mut out)
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
         }
     }
 }
@@ -246,6 +448,9 @@ pub fn Window.inject_headless_event(mut w: Window, ev: Event) {
         .Wayland { state } => {
             w.inner = .Wayland { state: move state }
         }
+        .Win32 { state } => {
+            w.inner = .Win32 { state: move state }
+        }
     }
 }
 
@@ -258,13 +463,27 @@ pub fn Window.close(mut w: Window) needs { std.Unsafe, Dl, WindowSys } {
         }
         .X11 { state } => {
             let s = move state
-            s.close()
+            match std.os.target() {
+                .Linux => s.close()
+                _ => {}
+            }
             w.inner = .X11 { state: move s }
         }
         .Wayland { state } => {
             let s = move state
-            s.close()
+            match std.os.target() {
+                .Linux => s.close()
+                _ => {}
+            }
             w.inner = .Wayland { state: move s }
+        }
+        .Win32 { state } => {
+            let s = move state
+            match std.os.target() {
+                .Windows => s.close()
+                _ => {}
+            }
+            w.inner = .Win32 { state: move s }
         }
     }
 }

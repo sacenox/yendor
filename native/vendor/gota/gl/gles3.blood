@@ -9,6 +9,7 @@ pub struct ColorMask {
 }
 
 pub struct Gl {
+    pub is_desktop_gl: bool
     priv get_error_fp: u64
     priv get_string_fp: u64
     priv get_integerv_fp: u64
@@ -18,6 +19,7 @@ pub struct Gl {
     priv scissor_fp: u64
     priv clear_color_fp: u64
     priv clear_depthf_fp: u64
+    priv clear_depth_fp: u64
     priv clear_fp: u64
     priv color_mask_fp: u64
     priv depth_mask_fp: u64
@@ -121,137 +123,176 @@ pub struct Gl {
     priv read_pixels_fp: u64
 }
 
-priv fn load_proc(egl_gpa: u64, gles_lib: u64, name: str) -> u64 needs { std.Unsafe, GlSys } fails { GlError } {
-    let addr: u64 = provide { std.mem.Arena } {
+priv fn is_valid_wgl_proc(p: u64) -> bool {
+    p != 0u64 && p != 1u64 && p != 2u64 && p != 3u64 && p != std.u64.MAX
+}
+
+priv fn load_proc_opt(gpa: u64, lib: u64, is_wgl: bool, name: str) -> u64 needs { std.Unsafe, GlSys } {
+    provide { std.mem.Arena } {
         let c_name = try { std.ffi.CStr.from_str(name)? } catch {
-            std.Malformed { .. } => fail GlError.SymbolMissing { library: "libGLESv2.so.2", symbol: name.clone() }
+            std.Malformed { .. } => return 0u64
         }
-        let p = GlSys.egl_get_proc_address(egl_gpa, c_name)
-        if p != 0u64 {
-            p
+        if is_wgl {
+            let p = GlSys.wgl_get_proc_address(gpa, c_name)
+            if is_valid_wgl_proc(p) {
+                return p
+            }
+            match std.os.target() {
+                .Windows => GlSys.get_proc_address(lib, c_name)
+                _ => 0u64
+            }
         } else {
-            GlSys.dlsym(gles_lib, c_name)
+            let p = GlSys.egl_get_proc_address(gpa, c_name)
+            if p != 0u64 {
+                return p
+            }
+            match std.os.target() {
+                .Linux => GlSys.dlsym(lib, c_name)
+                _ => 0u64
+            }
         }
     }
+}
+
+priv fn load_proc_with(gpa: u64, lib: u64, is_wgl: bool, lib_name: str, name: str) -> u64 needs { std.Unsafe, GlSys } fails { GlError } {
+    let addr = load_proc_opt(gpa, lib, is_wgl, name)
     if addr == 0u64 {
-        fail GlError.SymbolMissing { library: "libGLESv2.so.2", symbol: name.clone() }
+        fail GlError.SymbolMissing { library: lib_name.clone(), symbol: name.clone() }
     }
     addr
 }
 
-pub fn Gl.load(egl_gpa: u64, gles_lib: u64) -> Gl needs { std.Unsafe, GlSys } fails { GlError } {
-    Gl {
-        get_error_fp: load_proc(egl_gpa, gles_lib, "glGetError")?
-        get_string_fp: load_proc(egl_gpa, gles_lib, "glGetString")?
-        get_integerv_fp: load_proc(egl_gpa, gles_lib, "glGetIntegerv")?
-        enable_fp: load_proc(egl_gpa, gles_lib, "glEnable")?
-        disable_fp: load_proc(egl_gpa, gles_lib, "glDisable")?
-        viewport_fp: load_proc(egl_gpa, gles_lib, "glViewport")?
-        scissor_fp: load_proc(egl_gpa, gles_lib, "glScissor")?
-        clear_color_fp: load_proc(egl_gpa, gles_lib, "glClearColor")?
-        clear_depthf_fp: load_proc(egl_gpa, gles_lib, "glClearDepthf")?
-        clear_fp: load_proc(egl_gpa, gles_lib, "glClear")?
-        color_mask_fp: load_proc(egl_gpa, gles_lib, "glColorMask")?
-        depth_mask_fp: load_proc(egl_gpa, gles_lib, "glDepthMask")?
-        depth_func_fp: load_proc(egl_gpa, gles_lib, "glDepthFunc")?
-        blend_func_fp: load_proc(egl_gpa, gles_lib, "glBlendFunc")?
-        blend_func_separate_fp: load_proc(egl_gpa, gles_lib, "glBlendFuncSeparate")?
-        blend_equation_fp: load_proc(egl_gpa, gles_lib, "glBlendEquation")?
-        cull_face_fp: load_proc(egl_gpa, gles_lib, "glCullFace")?
-        front_face_fp: load_proc(egl_gpa, gles_lib, "glFrontFace")?
-        polygon_offset_fp: load_proc(egl_gpa, gles_lib, "glPolygonOffset")?
-        pixel_storei_fp: load_proc(egl_gpa, gles_lib, "glPixelStorei")?
-        flush_fp: load_proc(egl_gpa, gles_lib, "glFlush")?
-        finish_fp: load_proc(egl_gpa, gles_lib, "glFinish")?
-
-        create_shader_fp: load_proc(egl_gpa, gles_lib, "glCreateShader")?
-        delete_shader_fp: load_proc(egl_gpa, gles_lib, "glDeleteShader")?
-        shader_source_fp: load_proc(egl_gpa, gles_lib, "glShaderSource")?
-        compile_shader_fp: load_proc(egl_gpa, gles_lib, "glCompileShader")?
-        get_shaderiv_fp: load_proc(egl_gpa, gles_lib, "glGetShaderiv")?
-        get_shader_info_log_fp: load_proc(egl_gpa, gles_lib, "glGetShaderInfoLog")?
-        create_program_fp: load_proc(egl_gpa, gles_lib, "glCreateProgram")?
-        delete_program_fp: load_proc(egl_gpa, gles_lib, "glDeleteProgram")?
-        attach_shader_fp: load_proc(egl_gpa, gles_lib, "glAttachShader")?
-        detach_shader_fp: load_proc(egl_gpa, gles_lib, "glDetachShader")?
-        link_program_fp: load_proc(egl_gpa, gles_lib, "glLinkProgram")?
-        get_programiv_fp: load_proc(egl_gpa, gles_lib, "glGetProgramiv")?
-        get_program_info_log_fp: load_proc(egl_gpa, gles_lib, "glGetProgramInfoLog")?
-        use_program_fp: load_proc(egl_gpa, gles_lib, "glUseProgram")?
-        get_uniform_location_fp: load_proc(egl_gpa, gles_lib, "glGetUniformLocation")?
-        get_attrib_location_fp: load_proc(egl_gpa, gles_lib, "glGetAttribLocation")?
-
-        uniform1i_fp: load_proc(egl_gpa, gles_lib, "glUniform1i")?
-        uniform1f_fp: load_proc(egl_gpa, gles_lib, "glUniform1f")?
-        uniform2f_fp: load_proc(egl_gpa, gles_lib, "glUniform2f")?
-        uniform3f_fp: load_proc(egl_gpa, gles_lib, "glUniform3f")?
-        uniform4f_fp: load_proc(egl_gpa, gles_lib, "glUniform4f")?
-        uniform1fv_fp: load_proc(egl_gpa, gles_lib, "glUniform1fv")?
-        uniform2fv_fp: load_proc(egl_gpa, gles_lib, "glUniform2fv")?
-        uniform3fv_fp: load_proc(egl_gpa, gles_lib, "glUniform3fv")?
-        uniform4fv_fp: load_proc(egl_gpa, gles_lib, "glUniform4fv")?
-        uniform_matrix3fv_fp: load_proc(egl_gpa, gles_lib, "glUniformMatrix3fv")?
-        uniform_matrix4fv_fp: load_proc(egl_gpa, gles_lib, "glUniformMatrix4fv")?
-
-        gen_buffers_fp: load_proc(egl_gpa, gles_lib, "glGenBuffers")?
-        delete_buffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteBuffers")?
-        bind_buffer_fp: load_proc(egl_gpa, gles_lib, "glBindBuffer")?
-        buffer_data_fp: load_proc(egl_gpa, gles_lib, "glBufferData")?
-        buffer_sub_data_fp: load_proc(egl_gpa, gles_lib, "glBufferSubData")?
-
-        gen_vertex_arrays_fp: load_proc(egl_gpa, gles_lib, "glGenVertexArrays")?
-        delete_vertex_arrays_fp: load_proc(egl_gpa, gles_lib, "glDeleteVertexArrays")?
-        bind_vertex_array_fp: load_proc(egl_gpa, gles_lib, "glBindVertexArray")?
-        enable_vertex_attrib_array_fp: load_proc(egl_gpa, gles_lib, "glEnableVertexAttribArray")?
-        disable_vertex_attrib_array_fp: load_proc(egl_gpa, gles_lib, "glDisableVertexAttribArray")?
-        vertex_attrib_pointer_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribPointer")?
-        vertex_attrib_i_pointer_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribIPointer")?
-        vertex_attrib_divisor_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribDivisor")?
-        vertex_attrib2f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib2f")?
-        vertex_attrib3f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib3f")?
-        vertex_attrib4f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib4f")?
-
-        gen_textures_fp: load_proc(egl_gpa, gles_lib, "glGenTextures")?
-        delete_textures_fp: load_proc(egl_gpa, gles_lib, "glDeleteTextures")?
-        active_texture_fp: load_proc(egl_gpa, gles_lib, "glActiveTexture")?
-        bind_texture_fp: load_proc(egl_gpa, gles_lib, "glBindTexture")?
-        tex_parameteri_fp: load_proc(egl_gpa, gles_lib, "glTexParameteri")?
-        tex_parameterf_fp: load_proc(egl_gpa, gles_lib, "glTexParameterf")?
-        tex_image_2d_fp: load_proc(egl_gpa, gles_lib, "glTexImage2D")?
-        tex_sub_image_2d_fp: load_proc(egl_gpa, gles_lib, "glTexSubImage2D")?
-        tex_storage_2d_fp: load_proc(egl_gpa, gles_lib, "glTexStorage2D")?
-        tex_storage_3d_fp: load_proc(egl_gpa, gles_lib, "glTexStorage3D")?
-        tex_sub_image_3d_fp: load_proc(egl_gpa, gles_lib, "glTexSubImage3D")?
-        copy_tex_sub_image_2d_fp: load_proc(egl_gpa, gles_lib, "glCopyTexSubImage2D")?
-        generate_mipmap_fp: load_proc(egl_gpa, gles_lib, "glGenerateMipmap")?
-
-        gen_samplers_fp: load_proc(egl_gpa, gles_lib, "glGenSamplers")?
-        delete_samplers_fp: load_proc(egl_gpa, gles_lib, "glDeleteSamplers")?
-        bind_sampler_fp: load_proc(egl_gpa, gles_lib, "glBindSampler")?
-        sampler_parameteri_fp: load_proc(egl_gpa, gles_lib, "glSamplerParameteri")?
-
-        gen_framebuffers_fp: load_proc(egl_gpa, gles_lib, "glGenFramebuffers")?
-        delete_framebuffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteFramebuffers")?
-        bind_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glBindFramebuffer")?
-        framebuffer_texture_2d_fp: load_proc(egl_gpa, gles_lib, "glFramebufferTexture2D")?
-        framebuffer_renderbuffer_fp: load_proc(egl_gpa, gles_lib, "glFramebufferRenderbuffer")?
-        check_framebuffer_status_fp: load_proc(egl_gpa, gles_lib, "glCheckFramebufferStatus")?
-        draw_buffers_fp: load_proc(egl_gpa, gles_lib, "glDrawBuffers")?
-        read_buffer_fp: load_proc(egl_gpa, gles_lib, "glReadBuffer")?
-        blit_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glBlitFramebuffer")?
-        invalidate_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glInvalidateFramebuffer")?
-
-        gen_renderbuffers_fp: load_proc(egl_gpa, gles_lib, "glGenRenderbuffers")?
-        delete_renderbuffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteRenderbuffers")?
-        bind_renderbuffer_fp: load_proc(egl_gpa, gles_lib, "glBindRenderbuffer")?
-        renderbuffer_storage_fp: load_proc(egl_gpa, gles_lib, "glRenderbufferStorage")?
-
-        draw_arrays_fp: load_proc(egl_gpa, gles_lib, "glDrawArrays")?
-        draw_arrays_instanced_fp: load_proc(egl_gpa, gles_lib, "glDrawArraysInstanced")?
-        draw_elements_fp: load_proc(egl_gpa, gles_lib, "glDrawElements")?
-        draw_elements_instanced_fp: load_proc(egl_gpa, gles_lib, "glDrawElementsInstanced")?
-        read_pixels_fp: load_proc(egl_gpa, gles_lib, "glReadPixels")?
+priv fn load_gl_table(gpa: u64, lib: u64, is_wgl: bool, lib_name: str) -> Gl needs { std.Unsafe, GlSys } fails { GlError } {
+    let clear_depthf_fp = load_proc_opt(gpa, lib, is_wgl, "glClearDepthf")
+    let clear_depth_fp = load_proc_opt(gpa, lib, is_wgl, "glClearDepth")
+    if clear_depthf_fp == 0u64 && clear_depth_fp == 0u64 {
+        fail GlError.SymbolMissing { library: lib_name.clone(), symbol: "glClearDepthf" }
     }
+    let tex_storage_2d_fp = load_proc_opt(gpa, lib, is_wgl, "glTexStorage2D")
+    let tex_storage_3d_fp = load_proc_opt(gpa, lib, is_wgl, "glTexStorage3D")
+    let invalidate_framebuffer_fp = load_proc_opt(gpa, lib, is_wgl, "glInvalidateFramebuffer")
+    Gl {
+        is_desktop_gl: is_wgl
+        get_error_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetError")?
+        get_string_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetString")?
+        get_integerv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetIntegerv")?
+        enable_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glEnable")?
+        disable_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDisable")?
+        viewport_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glViewport")?
+        scissor_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glScissor")?
+        clear_color_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glClearColor")?
+        clear_depthf_fp
+        clear_depth_fp
+        clear_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glClear")?
+        color_mask_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glColorMask")?
+        depth_mask_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDepthMask")?
+        depth_func_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDepthFunc")?
+        blend_func_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBlendFunc")?
+        blend_func_separate_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBlendFuncSeparate")?
+        blend_equation_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBlendEquation")?
+        cull_face_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCullFace")?
+        front_face_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glFrontFace")?
+        polygon_offset_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glPolygonOffset")?
+        pixel_storei_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glPixelStorei")?
+        flush_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glFlush")?
+        finish_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glFinish")?
+
+        create_shader_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCreateShader")?
+        delete_shader_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteShader")?
+        shader_source_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glShaderSource")?
+        compile_shader_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCompileShader")?
+        get_shaderiv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetShaderiv")?
+        get_shader_info_log_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetShaderInfoLog")?
+        create_program_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCreateProgram")?
+        delete_program_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteProgram")?
+        attach_shader_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glAttachShader")?
+        detach_shader_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDetachShader")?
+        link_program_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glLinkProgram")?
+        get_programiv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetProgramiv")?
+        get_program_info_log_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetProgramInfoLog")?
+        use_program_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUseProgram")?
+        get_uniform_location_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetUniformLocation")?
+        get_attrib_location_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetAttribLocation")?
+
+        uniform1i_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform1i")?
+        uniform1f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform1f")?
+        uniform2f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform2f")?
+        uniform3f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform3f")?
+        uniform4f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform4f")?
+        uniform1fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform1fv")?
+        uniform2fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform2fv")?
+        uniform3fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform3fv")?
+        uniform4fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniform4fv")?
+        uniform_matrix3fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniformMatrix3fv")?
+        uniform_matrix4fv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glUniformMatrix4fv")?
+
+        gen_buffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenBuffers")?
+        delete_buffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteBuffers")?
+        bind_buffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindBuffer")?
+        buffer_data_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBufferData")?
+        buffer_sub_data_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBufferSubData")?
+
+        gen_vertex_arrays_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenVertexArrays")?
+        delete_vertex_arrays_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteVertexArrays")?
+        bind_vertex_array_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindVertexArray")?
+        enable_vertex_attrib_array_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glEnableVertexAttribArray")?
+        disable_vertex_attrib_array_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDisableVertexAttribArray")?
+        vertex_attrib_pointer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttribPointer")?
+        vertex_attrib_i_pointer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttribIPointer")?
+        vertex_attrib_divisor_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttribDivisor")?
+        vertex_attrib2f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttrib2f")?
+        vertex_attrib3f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttrib3f")?
+        vertex_attrib4f_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glVertexAttrib4f")?
+
+        gen_textures_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenTextures")?
+        delete_textures_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteTextures")?
+        active_texture_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glActiveTexture")?
+        bind_texture_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindTexture")?
+        tex_parameteri_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glTexParameteri")?
+        tex_parameterf_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glTexParameterf")?
+        tex_image_2d_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glTexImage2D")?
+        tex_sub_image_2d_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glTexSubImage2D")?
+        tex_storage_2d_fp
+        tex_storage_3d_fp
+        tex_sub_image_3d_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glTexSubImage3D")?
+        copy_tex_sub_image_2d_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCopyTexSubImage2D")?
+        generate_mipmap_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenerateMipmap")?
+
+        gen_samplers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenSamplers")?
+        delete_samplers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteSamplers")?
+        bind_sampler_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindSampler")?
+        sampler_parameteri_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glSamplerParameteri")?
+
+        gen_framebuffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenFramebuffers")?
+        delete_framebuffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteFramebuffers")?
+        bind_framebuffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindFramebuffer")?
+        framebuffer_texture_2d_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glFramebufferTexture2D")?
+        framebuffer_renderbuffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glFramebufferRenderbuffer")?
+        check_framebuffer_status_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glCheckFramebufferStatus")?
+        draw_buffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDrawBuffers")?
+        read_buffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glReadBuffer")?
+        blit_framebuffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBlitFramebuffer")?
+        invalidate_framebuffer_fp
+
+        gen_renderbuffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGenRenderbuffers")?
+        delete_renderbuffers_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDeleteRenderbuffers")?
+        bind_renderbuffer_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glBindRenderbuffer")?
+        renderbuffer_storage_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glRenderbufferStorage")?
+
+        draw_arrays_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDrawArrays")?
+        draw_arrays_instanced_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDrawArraysInstanced")?
+        draw_elements_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDrawElements")?
+        draw_elements_instanced_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDrawElementsInstanced")?
+        read_pixels_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glReadPixels")?
+    }
+}
+
+pub fn Gl.load(egl_gpa: u64, gles_lib: u64) -> Gl needs { std.Unsafe, GlSys } fails { GlError } {
+    load_gl_table(egl_gpa, gles_lib, false, "libGLESv2.so.2")?
+}
+
+pub fn Gl.load_wgl(wgl_gpa: u64, opengl32_lib: u64) -> Gl needs { std.Unsafe, GlSys } fails { GlError } {
+    load_gl_table(wgl_gpa, opengl32_lib, true, "opengl32.dll")?
 }
 
 pub fn Gl.get_error(gl: Gl) -> u32 needs { std.Unsafe, GlSys } { GlSys.gl_get_error(gl.get_error_fp) }
@@ -266,7 +307,13 @@ pub fn Gl.disable(gl: Gl, cap: u32) needs { std.Unsafe, GlSys } { GlSys.gl_disab
 pub fn Gl.viewport(gl: Gl, x: i32, y: i32, w: i32, h: i32) needs { std.Unsafe, GlSys } { GlSys.gl_viewport(gl.viewport_fp, x, y, w, h) }
 pub fn Gl.scissor(gl: Gl, x: i32, y: i32, w: i32, h: i32) needs { std.Unsafe, GlSys } { GlSys.gl_scissor(gl.scissor_fp, x, y, w, h) }
 pub fn Gl.clear_color(gl: Gl, r: f32, g: f32, b: f32, a: f32) needs { std.Unsafe, GlSys } { GlSys.gl_clear_color(gl.clear_color_fp, r, g, b, a) }
-pub fn Gl.clear_depthf(gl: Gl, d: f32) needs { std.Unsafe, GlSys } { GlSys.gl_clear_depthf(gl.clear_depthf_fp, d) }
+pub fn Gl.clear_depthf(gl: Gl, d: f32) needs { std.Unsafe, GlSys } {
+    if gl.clear_depthf_fp != 0u64 {
+        GlSys.gl_clear_depthf(gl.clear_depthf_fp, d)
+    } else if gl.clear_depth_fp != 0u64 {
+        GlSys.gl_clear_depth(gl.clear_depth_fp, d.to_f64())
+    }
+}
 pub fn Gl.clear(gl: Gl, mask: u32) needs { std.Unsafe, GlSys } { GlSys.gl_clear(gl.clear_fp, mask) }
 pub fn Gl.color_mask(gl: Gl, mask: ColorMask) needs { std.Unsafe, GlSys } {
     GlSys.gl_color_mask(gl.color_mask_fp, if mask.r { GL_TRUE } else { GL_FALSE }, if mask.g { GL_TRUE } else { GL_FALSE }, if mask.b { GL_TRUE } else { GL_FALSE }, if mask.a { GL_TRUE } else { GL_FALSE })
@@ -402,10 +449,38 @@ pub fn Gl.tex_sub_image_2d_rgba32f(gl: Gl, target: u32, level: i32, xoff: i32, y
     GlSys.gl_tex_sub_image_2d_f32(gl.tex_sub_image_2d_fp, target, level, xoff, yoff, w, h, GL_RGBA, GL_FLOAT, pixels)
 }
 pub fn Gl.tex_storage_2d(gl: Gl, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32) needs { std.Unsafe, GlSys } {
-    GlSys.gl_tex_storage_2d(gl.tex_storage_2d_fp, target, levels, internal_fmt, w, h)
+    if gl.tex_storage_2d_fp != 0u64 {
+        GlSys.gl_tex_storage_2d(gl.tex_storage_2d_fp, target, levels, internal_fmt, w, h)
+    } else {
+        let fmt: u32 = if internal_fmt == GL_DEPTH_COMPONENT24 || internal_fmt == GL_DEPTH_COMPONENT16 {
+            GL_DEPTH_COMPONENT
+        } else if internal_fmt == GL_R8 || internal_fmt == GL_R32F {
+            GL_RED
+        } else {
+            GL_RGBA
+        }
+        let gl_type: u32 = if internal_fmt == GL_DEPTH_COMPONENT24 || internal_fmt == GL_DEPTH_COMPONENT16 {
+            GL_UNSIGNED_INT
+        } else if internal_fmt == GL_RGBA16F || internal_fmt == GL_RGBA32F || internal_fmt == GL_R32F {
+            GL_FLOAT
+        } else {
+            GL_UNSIGNED_BYTE
+        }
+        let lw = w
+        let lh = h
+        let lv: i32 = 0
+        while lv < levels {
+            GlSys.gl_tex_image_2d(gl.tex_image_2d_fp, target, lv, internal_fmt.to_i32(), lw, lh, 0, fmt, gl_type, .None)
+            lw = if lw > 1 { lw / 2 } else { 1 }
+            lh = if lh > 1 { lh / 2 } else { 1 }
+            lv += 1
+        }
+    }
 }
 pub fn Gl.tex_storage_3d(gl: Gl, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32, d: i32) needs { std.Unsafe, GlSys } {
-    GlSys.gl_tex_storage_3d(gl.tex_storage_3d_fp, target, levels, internal_fmt, w, h, d)
+    if gl.tex_storage_3d_fp != 0u64 {
+        GlSys.gl_tex_storage_3d(gl.tex_storage_3d_fp, target, levels, internal_fmt, w, h, d)
+    }
 }
 pub fn Gl.tex_sub_image_3d(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, zoff: i32, w: i32, h: i32, d: i32, fmt: u32, gl_type: u32, pixels: [u8]) needs { std.Unsafe, GlSys } {
     GlSys.gl_tex_sub_image_3d(gl.tex_sub_image_3d_fp, target, level, xoff, yoff, zoff, w, h, d, fmt, gl_type, pixels)
@@ -455,7 +530,9 @@ pub fn Gl.blit_framebuffer(gl: Gl, sx0: i32, sy0: i32, sx1: i32, sy1: i32, dx0: 
     GlSys.gl_blit_framebuffer(gl.blit_framebuffer_fp, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter)
 }
 pub fn Gl.invalidate_framebuffer(gl: Gl, target: u32, attachments: [u32]) needs { std.Unsafe, GlSys } {
-    GlSys.gl_invalidate_framebuffer(gl.invalidate_framebuffer_fp, target, attachments.len.to_i32(), attachments)
+    if gl.invalidate_framebuffer_fp != 0u64 {
+        GlSys.gl_invalidate_framebuffer(gl.invalidate_framebuffer_fp, target, attachments.len.to_i32(), attachments)
+    }
 }
 
 pub fn Gl.create_renderbuffer(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
@@ -483,21 +560,51 @@ pub fn Gl.draw_elements_instanced(gl: Gl, mode: u32, count: i32, gl_type: u32, o
     GlSys.gl_draw_elements_instanced(gl.draw_elements_instanced_fp, mode, count, gl_type, offset, instance_count)
 }
 
+pub fn translate_glsl_es300_to_330_core(source: str) -> str {
+    let lines = source.split("\n")
+    let out = std.bytes.Bytes.with_capacity(source.len() + 16u64)
+    for i in 0u64..lines.len() {
+        if i > 0u64 {
+            out.push_byte(10u8)
+        }
+        let line = lines[i]
+        let trimmed = line.trim()
+        if trimmed == "#version 300 es" || trimmed.starts_with("#version 300 es ") {
+            out.push_str("#version 330 core")
+        } else if trimmed.starts_with("precision ") && trimmed.ends_with(";") {
+            let rest = trimmed[10u64..trimmed.len()].trim()
+            if rest.starts_with("highp ") || rest.starts_with("mediump ") || rest.starts_with("lowp ") {
+                out.push_str("")
+            } else {
+                out.push_str(line)
+            }
+        } else {
+            out.push_str(line)
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => source.clone() }
+}
+
 pub fn Gl.compile_shader(gl: Gl, shader_type: u32, source: str) -> u32 needs { std.Unsafe, GlSys } fails { GlError } {
     let stage = if shader_type == GL_VERTEX_SHADER { "vertex" } else if shader_type == GL_FRAGMENT_SHADER { "fragment" } else { "shader" }
     let shader = gl.create_shader(shader_type)
     if shader == 0u32 {
         fail GlError.ShaderCompileFailed { stage, log: "glCreateShader returned 0" }
     }
+    let effective_src = if gl.is_desktop_gl {
+        translate_glsl_es300_to_330_core(source)
+    } else {
+        source.clone()
+    }
     provide { std.mem.Arena } {
-        let c_src = try { std.ffi.CStr.from_str(source)? } catch {
+        let c_src = try { std.ffi.CStr.from_str(effective_src)? } catch {
             std.Malformed { .. } => {
                 gl.delete_shader(shader)
                 fail GlError.ShaderCompileFailed { stage, log: "shader source contains interior NUL byte" }
             }
         }
         let ptrs: [u64; 1] = [c_src.as_ptr()]
-        let lens: [i32; 1] = [source.len().to_i32()]
+        let lens: [i32; 1] = [effective_src.len().to_i32()]
         GlSys.gl_shader_source(gl.shader_source_fp, shader, 1, ptrs, lens)
     }
     GlSys.gl_compile_shader(gl.compile_shader_fp, shader)

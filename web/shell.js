@@ -1,6 +1,7 @@
 import { createGpuShell } from './gpu.js';
 import { loadGlb } from './glb.js';
 import { createAudioShell } from './audio.js';
+import { createNetShell } from './net.js';
 
 const SPECIAL_KEYS = {
   ArrowUp: 256,
@@ -123,6 +124,7 @@ export async function bootGame(config) {
     mode2d = false,
     pointerLock = false,
     wantsPointerLock = null,
+    net = null,
     onInit = null,
     assetOptions = null,
     onFrame = null,
@@ -192,6 +194,10 @@ export async function bootGame(config) {
     const fnInputPointerLock = optFn('input_pointer_lock');
     const fnInputGamepad = optFn('input_gamepad');
     const fnWantsPointerLock = optFn('wants_pointer_lock');
+    const fnNetInCap = optFn('net_in_capacity');
+    const fnNetOutCap = optFn('net_out_capacity');
+    const fnNetApply = optFn('net_apply');
+    const fnNetDrain = optFn('net_drain');
 
     function shouldLockPointer() {
       if (typeof wantsPointerLock === 'function') {
@@ -218,6 +224,17 @@ export async function bootGame(config) {
     const idxPtr = blood.blood_alloc(idxCap * 4, 16) >>> 0;
     if (!statePtr || !cmdPtr || !dataPtr || !idxPtr) {
       throw new Error('Allocating WASM buffers failed.');
+    }
+
+    const hasNetExports = Boolean(fnNetApply && fnNetDrain);
+    const netEnabled = net !== false && (Boolean(net) || hasNetExports);
+    const netShell = netEnabled && hasNetExports ? createNetShell(typeof net === 'object' ? net : {}) : null;
+    const netInCap = netShell ? (fnNetInCap ? fnNetInCap() >>> 0 : 24576) : 0;
+    const netOutCap = netShell ? (fnNetOutCap ? fnNetOutCap() >>> 0 : 24576) : 0;
+    const netInPtr = netShell ? (blood.blood_alloc(netInCap, 16) >>> 0) : 0;
+    const netOutPtr = netShell ? (blood.blood_alloc(netOutCap, 16) >>> 0) : 0;
+    if (netShell && (!netInPtr || !netOutPtr)) {
+      throw new Error('Allocating WASM network buffers failed.');
     }
 
     fnInit(statePtr);
@@ -351,6 +368,8 @@ export async function bootGame(config) {
     let cmdView = null;
     let dataView = null;
     let idxView = null;
+    let netInView = null;
+    let netOutView = null;
 
     function syncViews() {
       const buf = blood.memory.buffer;
@@ -360,6 +379,10 @@ export async function bootGame(config) {
         cmdView = new Uint32Array(buf, cmdPtr, cmdCap);
         dataView = new Float32Array(buf, dataPtr, dataCap);
         idxView = new Uint32Array(buf, idxPtr, idxCap);
+        if (netShell) {
+          netInView = new Uint8Array(buf, netInPtr, netInCap);
+          netOutView = new Uint8Array(buf, netOutPtr, netOutCap);
+        }
       }
     }
 
@@ -515,6 +538,14 @@ export async function bootGame(config) {
           Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
         } catch {}
       },
+      net: netShell ? {
+        mode: netShell.mode,
+        state: () => netShell.state(),
+        roomCode: () => netShell.roomCode(),
+        inviteUrl: () => netShell.inviteUrl(),
+        peers: () => netShell.peers(),
+        close: () => netShell.close(),
+      } : null,
     };
     if (typeof debugHooks === 'function') {
       Object.assign(api, debugHooks({ blood, statePtr, gpu, audio, canvas }) || {});
@@ -529,6 +560,11 @@ export async function bootGame(config) {
       if (!contextLost) {
         resize();
         pollGamepad();
+        if (netShell) {
+          syncViews();
+          const inLen = netShell.writeInboxWire(netInView);
+          fnNetApply(statePtr, netInPtr, inLen);
+        }
         const written = Math.min(
           cmdCap,
           fnStep(
@@ -544,6 +580,11 @@ export async function bootGame(config) {
             idxCap,
           ) >>> 0,
         );
+        if (netShell) {
+          const outLen = Math.min(netOutCap, fnNetDrain(statePtr, netOutPtr, netOutCap) >>> 0);
+          syncViews();
+          if (outLen > 0) netShell.consumeOutboxWire(netOutView, outLen);
+        }
         if (document.pointerLockElement === canvas && !shouldLockPointer()) {
           try {
             document.exitPointerLock?.();

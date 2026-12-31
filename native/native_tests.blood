@@ -28,9 +28,10 @@ test "map_yendor_button and quit shortcut" {
 }
 
 test "parse_cli handles all native yendor flags" {
-    let args: [str; 15] = [
+    let args: [str; 16] = [
         "--display", "headless",
         "--audio", "null",
+        "--borderless",
         "--shot", "5",
         "--seed", "4207",
         "--frames", "12",
@@ -39,10 +40,11 @@ test "parse_cli handles all native yendor flags" {
         "--height",
     ]
     let full: Vec<str> = []
-    for i in 0u64..15u64 { full.push(args[i].clone()) }
+    for i in 0u64..16u64 { full.push(args[i].clone()) }
     full.push("1080")
     let cfg = parse_cli(full.view_of())?
     assert cfg.display == gota.window.DisplayBackend.Headless
+    assert cfg.display_mode == gota.window.DisplayMode.Borderless
     assert cfg.audio == gota.audio_out.AudioBackend.Null
     assert cfg.shot == .Some(5u32)
     assert cfg.seed == 4207u32
@@ -51,6 +53,7 @@ test "parse_cli handles all native yendor flags" {
     assert cfg.width == 1920u32
     assert cfg.height == 1080u32
     assert !cfg.vsync
+    assert parent_dir("build/out.png") == "build"
 }
 
 test "gota.native_host.parse_asset_manifest includes asset id zero and doubleSided" {

@@ -9,6 +9,11 @@ Package {
             "dlsym"
             "dlclose"
             "dlerror"
+            "LoadLibraryA"
+            "GetProcAddress"
+            "FreeLibrary"
+            "GetLastError"
+            "GetModuleHandleA"
             "calloc"
             "free"
             "mmap"
@@ -16,7 +21,11 @@ Package {
             "close"
             "poll"
             "gota_window_wl_dispatch"
+            "gota_window_win32_wndproc"
             "@indirect"
         ]
+        windows: Link {
+            libs: ["kernel32"]
+        }
     }
 }

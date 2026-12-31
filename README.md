@@ -6,7 +6,7 @@ Play live at [yendor.xonecas.io](https://yendor.xonecas.io).
 
 ![Yendor RIP monolith screen](assets/gameplay-rip.png)
 
-A 3D WebGL2 and native Linux OpenGL ES 3.0 adaptation of classic Unix Rogue v5.4.4, written in Blood (`wasm32`, 361 KB / 369,496 bytes, and native x86_64) on [Gota v0.8.4](https://github.com/sacenox/gota).
+A 3D WebGL2, native Linux OpenGL ES 3.0, and native Windows OpenGL 3.3 adaptation of classic Unix Rogue v5.4.4, written in Blood (`wasm32`, 361 KB / 369,496 bytes, and native x86_64) on [Gota v0.9.2](https://github.com/sacenox/gota).
 
 The simulation implements 26 subterranean levels, procedural 3x3 monolith chambers and causeway corridors, lit and dark rooms, field of view, hunger, 6 classic traps, unidentified potions, stone-tablet scrolls, rings, wands and staffs, curses, permadeath, and ascending with the Amulet of Yendor. All 26 Rogue monsters (`A` to `Z`), the Wanderer (`@`), dungeon geometry, items, traps, HUD console, and RIP monolith build and bake in Blood via Baku (52 `.glb` assets in `web/models/`), paired with 15 synthesized `.wav` sound effects in `web/audio/`. The HUD, pack, discoveries codex, help screen, and RIP screen render inside the engine with no HTML gameplay overlays.
 
@@ -20,21 +20,30 @@ Building `web/yendor.wasm` requires the Blood compiler (`blood`) with the `wasm3
 
 Open `http://127.0.0.1:4189` (or pass a custom port to `./scripts/serve.sh <port>`).
 
-## Run native on Linux
+## Run native on Linux and Windows
 
-Building `build/yendor-native` requires the Blood compiler (`blood`). The binary links only `libc.so.6` and loads Wayland, X11, EGL/GLES 3.0, and PulseAudio/ALSA libraries dynamically at runtime, falling back to headless GLES 3.0 when no display server runs. High scores persist to `$XDG_STATE_HOME/yendor/scores.json` (`~/.local/state/yendor/scores.json`).
+Building `build/yendor-native` on Linux or `build\yendor.exe` on Windows requires the Blood compiler (`blood`). On Linux, the binary links only `libc.so.6` and loads Wayland, X11, EGL/GLES 3.0, and PulseAudio/ALSA dynamically at runtime, falling back to headless GLES 3.0 when no display server runs. On Windows 11, `yendor.exe` loads Win32, WGL OpenGL 3.3 Core, and WASAPI dynamically at runtime. High scores persist to `$XDG_STATE_HOME/yendor/scores.json` (`~/.local/state/yendor/scores.json`) on Linux and `%LOCALAPPDATA%\yendor\scores.json` on Windows.
+
+Linux:
 
 ```sh
 ./scripts/build-native.sh
 ./build/yendor-native
 ```
 
-Optional flags: `--display auto|wayland|x11|headless`, `--audio auto|pulse|alsa|null`, `--width W`, `--height H`, `--vsync` / `--no-vsync`, `--seed N`, `--shot N`, `--frames N`, and `--dump-png <path>`. Press `Ctrl+Q` or close the window to exit.
+Windows (PowerShell):
+
+```powershell
+pwsh -File scripts\build-windows.ps1
+.\build\yendor.exe
+```
+
+Optional flags: `--display auto|wayland|x11|win32|headless`, `--windowed`, `--borderless`, `--fullscreen`, `--mode windowed|borderless|fullscreen`, `--audio auto|pulse|alsa|wasapi|null`, `--width W`, `--height H`, `--vsync` / `--no-vsync`, `--seed N`, `--shot N`, `--frames N`, and `--dump-png <path>`. Press `Ctrl+Q` or close the window to exit.
 
 Run the 32 simulation, state, and native host tests in Blood:
 
 ```sh
-blood test yendor yendor_native
+blood test
 ```
 
 ## Controls
@@ -66,8 +75,8 @@ Click tiles to step, attack adjacent monsters, or BFS auto-walk along explored t
 ## Layout
 
 - `game/`: Pure `caps: []` Blood simulation and renderer (`yendor.blood`), headless Rogue 5.4.4 rules (`game/sim/`), 3D presentation and HUD (`game/view/`), and keyboard/mouse input (`game/input/`)
-- `native/`: Native Linux Wayland, X11, and headless GLES 3.0 host (`main.blood`, `shaders.blood`, `assets.blood`, `persistence.blood`, `input_map.blood`) plus vendored Gota v0.8.4 native FFI packages (`native/vendor/gota/`)
-- `web/`: Thin Gota v0.8.4 WebGL2 and WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 `.glb` models, SDF font atlas, and 15 `.wav` sound effects
+- `native/`: Native Linux (Wayland, X11, headless GLES 3.0) and Windows (Win32, WGL OpenGL 3.3, WASAPI) host (`main.blood`, `shaders.blood`, `assets.blood`, `persistence.blood`, `input_map.blood`) plus vendored Gota v0.9.2 native FFI packages (`native/vendor/gota/`)
+- `web/`: Thin Gota v0.9.2 WebGL2 and WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 `.glb` models, SDF font atlas, and 15 `.wav` sound effects
 - `art/`: Baku Blood scripts that build, rig, bake, and verify each 3D asset group
 - `tools/`: Blood utilities for SDF font generation, SFX synthesis, and asset bindings
 - `docs/`: Visual theme bible (`docs/theme-bible.md`) and pre-production concept plates (`docs/concepts/`)

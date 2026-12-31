@@ -23,6 +23,15 @@ priv const XDG_TOPLEVEL_SET_TITLE: u32 = 2
 priv const XDG_TOPLEVEL_SET_APP_ID: u32 = 3
 priv const XDG_TOPLEVEL_SET_MAX_SIZE: u32 = 7
 priv const XDG_TOPLEVEL_SET_MIN_SIZE: u32 = 8
+priv const XDG_TOPLEVEL_SET_FULLSCREEN: u32 = 11
+priv const XDG_TOPLEVEL_UNSET_FULLSCREEN: u32 = 12
+
+priv const DEC_MGR_DESTROY: u32 = 0
+priv const DEC_MGR_GET_TOPLEVEL_DECORATION: u32 = 1
+priv const TOPLEVEL_DEC_DESTROY: u32 = 0
+priv const TOPLEVEL_DEC_SET_MODE: u32 = 1
+priv const ZXDG_TOPLEVEL_DECORATION_MODE_CLIENT_SIDE: u32 = 1
+priv const ZXDG_TOPLEVEL_DECORATION_MODE_SERVER_SIDE: u32 = 2
 
 priv const REL_PTR_MGR_GET_RELATIVE_POINTER: u32 = 1
 priv const REL_PTR_DESTROY: u32 = 0
@@ -86,6 +95,8 @@ priv struct WaylandInbox {
     pub frac_scale_mgr_ver: u32
     pub viewporter_name: u32
     pub viewporter_ver: u32
+    pub dec_mgr_name: u32
+    pub dec_mgr_ver: u32
 
     pub output_names: Vec<u32>
     pub output_vers: Vec<u32>
@@ -190,6 +201,8 @@ pub struct WaylandState {
     priv frac_scale: u64
     priv viewporter: u64
     priv viewport: u64
+    priv decoration_mgr: u64
+    priv toplevel_decoration: u64
     priv outputs: Vec<u64>
     priv compositor_ver: u32
 
@@ -204,9 +217,11 @@ pub struct WaylandState {
     pub fb_height: u32
     pub scale: f32
     pub vsync: bool
+    pub display_mode: DisplayMode
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
     pub closed: bool
+    pub clipboard: str
 }
 
 pub fn compute_hidpi_fb_size(width: u32, height: u32, scale: f32) -> (u32, u32) {
@@ -244,6 +259,7 @@ priv fn map_evdev_button(btn: u32) -> u32 {
     }
 }
 
+@target(os: "linux")
 @c_fn("gota_window_wl_dispatch")
 pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u64) -> i32 {
     if box_id == 0u64 || target == 0u64 {
@@ -284,6 +300,9 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
                 } else if iface == "wp_viewporter" {
                     inbox.viewporter_name = name
                     inbox.viewporter_ver = ver
+                } else if iface == "zxdg_decoration_manager_v1" {
+                    inbox.dec_mgr_name = name
+                    inbox.dec_mgr_ver = ver
                 } else if iface == "wl_output" {
                     inbox.output_names.push(name)
                     inbox.output_vers.push(ver)
@@ -947,6 +966,8 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         frac_scale_mgr_ver: 0u32
         viewporter_name: 0u32
         viewporter_ver: 0u32
+        dec_mgr_name: 0u32
+        dec_mgr_ver: 0u32
         output_names: []
         output_vers: []
         outputs: []
@@ -1026,6 +1047,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     let cs_name: u32 = 0
     let fs_name: u32 = 0
     let vp_name: u32 = 0
+    let dec_name: u32 = 0
     let out_names: Vec<u32> = []
     let out_vers: Vec<u32> = []
     match std.hot.try_box_take<WaylandInbox>(box_id) {
@@ -1041,6 +1063,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
             cs_name = ib.cursor_shape_name
             fs_name = ib.frac_scale_mgr_name
             vp_name = ib.viewporter_name
+            dec_name = ib.dec_mgr_name
             for oi in 0u64..ib.output_names.len() {
                 out_names.push(ib.output_names[oi])
                 out_vers.push(ib.output_vers[oi])
@@ -1087,6 +1110,8 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         frac_scale: 0u64
         viewporter: 0u64
         viewport: 0u64
+        decoration_mgr: 0u64
+        toplevel_decoration: 0u64
         outputs: []
         compositor_ver: 0u32
         xkb_ctx
@@ -1099,9 +1124,11 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         fb_height: h
         scale: 1.0f32
         vsync: desc.vsync
+        display_mode: desc.display_mode
         mouse_mode: .Visible
         cursor_shape: .Default
         closed: false
+        clipboard: ""
     }
 
     if comp_name == 0u32 || wm_name == 0u32 {
@@ -1156,6 +1183,9 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     }
     if vp_name != 0u32 {
         state.viewporter = wl_bind_global(state.procs, state.registry, vp_name, state.tables.viewporter, c"wp_viewporter", 1u32)
+    }
+    if dec_name != 0u32 {
+        state.decoration_mgr = wl_bind_global(state.procs, state.registry, dec_name, state.tables.decoration_mgr, c"zxdg_decoration_manager_v1", 1u32)
     }
     for oi in 0u64..out_names.len() {
         let over = if out_vers[oi] > 3u32 { 3u32 } else { out_vers[oi] }
@@ -1251,6 +1281,16 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         let _ = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_toplevel, XDG_TOPLEVEL_SET_MIN_SIZE, 0u64, top_ver, 0u32, sz_args)
         let _ = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_toplevel, XDG_TOPLEVEL_SET_MAX_SIZE, 0u64, top_ver, 0u32, sz_args)
     }
+
+    if state.decoration_mgr != 0u64 && state.xdg_toplevel != 0u64 {
+        let dec_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.decoration_mgr)
+        let dec_args: [u64; 2] = [0u64, state.xdg_toplevel]
+        state.toplevel_decoration = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.decoration_mgr, DEC_MGR_GET_TOPLEVEL_DECORATION, state.tables.toplevel_decoration, dec_ver, 0u32, dec_args)
+        if state.toplevel_decoration != 0u64 {
+            wl_attach_dispatcher(state.procs, state.toplevel_decoration, state.box_id)
+        }
+    }
+    wl_apply_display_mode(state, desc.display_mode, false)
 
     wl_commit_surface(state.procs, state.surface)
     let _ = WindowSys.wl_display_roundtrip(state.procs.display_roundtrip, state.display)
@@ -1356,12 +1396,75 @@ pub fn WaylandState.set_cursor_shape(mut s: WaylandState, shape: CursorShape) ne
     }
 }
 
+priv fn wl_apply_display_mode(s: WaylandState, mode: DisplayMode, was_fullscreen: bool) needs { std.Unsafe, WindowSys } {
+    if s.xdg_toplevel == 0u64 {
+        return
+    }
+    let top_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_toplevel)
+    match mode {
+        .Windowed => {
+            if was_fullscreen {
+                let args: [u64; 1] = [0u64]
+                let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_toplevel, XDG_TOPLEVEL_UNSET_FULLSCREEN, 0u64, top_ver, 0u32, args)
+            }
+            if s.toplevel_decoration != 0u64 {
+                let dec_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.toplevel_decoration)
+                let dargs: [u64; 1] = [ZXDG_TOPLEVEL_DECORATION_MODE_SERVER_SIDE.to_u64()]
+                let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.toplevel_decoration, TOPLEVEL_DEC_SET_MODE, 0u64, dec_ver, 0u32, dargs)
+            }
+        }
+        .Borderless => {
+            if was_fullscreen {
+                let args: [u64; 1] = [0u64]
+                let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_toplevel, XDG_TOPLEVEL_UNSET_FULLSCREEN, 0u64, top_ver, 0u32, args)
+            }
+            if s.toplevel_decoration != 0u64 {
+                let dec_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.toplevel_decoration)
+                let dargs: [u64; 1] = [ZXDG_TOPLEVEL_DECORATION_MODE_CLIENT_SIDE.to_u64()]
+                let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.toplevel_decoration, TOPLEVEL_DEC_SET_MODE, 0u64, dec_ver, 0u32, dargs)
+            }
+        }
+        .Fullscreen => {
+            if s.toplevel_decoration != 0u64 {
+                let dec_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.toplevel_decoration)
+                let dargs: [u64; 1] = [ZXDG_TOPLEVEL_DECORATION_MODE_CLIENT_SIDE.to_u64()]
+                let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.toplevel_decoration, TOPLEVEL_DEC_SET_MODE, 0u64, dec_ver, 0u32, dargs)
+            }
+            let args: [u64; 1] = [0u64]
+            let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_toplevel, XDG_TOPLEVEL_SET_FULLSCREEN, 0u64, top_ver, 0u32, args)
+        }
+    }
+}
+
+pub fn WaylandState.set_display_mode(mut s: WaylandState, mode: DisplayMode) needs { std.Unsafe, WindowSys } {
+    if s.display_mode == mode {
+        return
+    }
+    let was_fs = s.display_mode is .Fullscreen
+    s.display_mode = mode
+    if s.display == 0u64 || s.xdg_toplevel == 0u64 {
+        return
+    }
+    wl_apply_display_mode(s, mode, was_fs)
+    wl_commit_surface(s.procs, s.surface)
+    let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
 pub fn WaylandState.set_title(mut s: WaylandState, title: str) needs { std.Unsafe, WindowSys } {
     if s.display == 0u64 || s.xdg_toplevel == 0u64 {
         return
     }
     wl_set_title_raw(s.procs, s.xdg_toplevel, title)
     let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
+pub fn WaylandState.set_clipboard(mut s: WaylandState, text: str) -> bool {
+    s.clipboard = text.clone()
+    true
+}
+
+pub fn WaylandState.get_clipboard(s: WaylandState) -> str {
+    s.clipboard.clone()
 }
 
 pub fn WaylandState.poll_events(mut s: WaylandState, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
@@ -1394,6 +1497,18 @@ pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys
     if s.egl_window != 0u64 {
         WindowSys.wl_egl_window_destroy(s.procs.egl_window_destroy, s.egl_window)
         s.egl_window = 0u64
+    }
+    if s.toplevel_decoration != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.toplevel_decoration)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.toplevel_decoration, TOPLEVEL_DEC_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.toplevel_decoration = 0u64
+    }
+    if s.decoration_mgr != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.decoration_mgr)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.decoration_mgr, DEC_MGR_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.decoration_mgr = 0u64
     }
     if s.xdg_toplevel != 0u64 {
         let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_toplevel)

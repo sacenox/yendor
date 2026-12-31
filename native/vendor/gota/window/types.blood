@@ -34,7 +34,15 @@ pub enum DisplayBackend {
     Auto
     Wayland
     X11
+    Win32
     Headless
+}
+
+@derive(Copy, Eq, Show)
+pub enum DisplayMode {
+    Windowed
+    Borderless
+    Fullscreen
 }
 
 @derive(Copy, Eq, Show)
@@ -55,6 +63,7 @@ pub enum CursorShape {
 pub enum NativeSurface {
     Wayland { display: u64, surface: u64, egl_window: u64 }
     X11 { display: u64, window: u64 }
+    Win32 { hwnd: u64, hdc: u64 }
     Headless
 }
 
@@ -78,6 +87,7 @@ pub struct WindowDesc {
     pub resizable: bool = true
     pub vsync: bool = true
     pub backend: DisplayBackend = .Auto
+    pub display_mode: DisplayMode = .Windowed
 }
 
 pub fn DisplayBackend.parse(name: str) -> DisplayBackend fails { WindowError } {
@@ -88,6 +98,8 @@ pub fn DisplayBackend.parse(name: str) -> DisplayBackend fails { WindowError } {
         .Wayland
     } else if lower == "x11" {
         .X11
+    } else if lower == "win32" || lower == "windows" {
+        .Win32
     } else if lower == "headless" {
         .Headless
     } else {
@@ -100,7 +112,29 @@ pub fn DisplayBackend.name(b: DisplayBackend) -> str {
         .Auto => "auto"
         .Wayland => "wayland"
         .X11 => "x11"
+        .Win32 => "win32"
         .Headless => "headless"
+    }
+}
+
+pub fn DisplayMode.parse(name: str) -> DisplayMode fails { WindowError } {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "windowed" || lower.len() == 0 {
+        .Windowed
+    } else if lower == "borderless" {
+        .Borderless
+    } else if lower == "fullscreen" {
+        .Fullscreen
+    } else {
+        fail WindowError.UnsupportedBackend { name: name.clone() }
+    }
+}
+
+pub fn DisplayMode.name(m: DisplayMode) -> str {
+    match m {
+        .Windowed => "windowed"
+        .Borderless => "borderless"
+        .Fullscreen => "fullscreen"
     }
 }
 
@@ -119,21 +153,26 @@ pub fn DisplayBackend.resolve_env(requested: DisplayBackend) -> DisplayBackend n
         }
         .None => {}
     }
-    match std.sys.Env.var("WAYLAND_DISPLAY") {
-        .Some(v) => {
-            if v.trim().len() > 0 {
-                return .Wayland
+    match std.os.target() {
+        .Windows => .Win32
+        _ => {
+            match std.sys.Env.var("WAYLAND_DISPLAY") {
+                .Some(v) => {
+                    if v.trim().len() > 0 {
+                        return .Wayland
+                    }
+                }
+                .None => {}
             }
-        }
-        .None => {}
-    }
-    match std.sys.Env.var("DISPLAY") {
-        .Some(v) => {
-            if v.trim().len() > 0 {
-                return .X11
+            match std.sys.Env.var("DISPLAY") {
+                .Some(v) => {
+                    if v.trim().len() > 0 {
+                        return .X11
+                    }
+                }
+                .None => {}
             }
+            .Headless
         }
-        .None => {}
     }
-    .Headless
 }

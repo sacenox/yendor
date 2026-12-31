@@ -15,6 +15,8 @@ pub struct WlProtoTables {
     pub frac_scale: u64
     pub viewporter: u64
     pub viewport: u64
+    pub decoration_mgr: u64
+    pub toplevel_decoration: u64
 }
 
 priv fn alloc_zero(mut allocs: Vec<u64>, count: u64, elem_size: u64) -> u64 needs { WindowSys } fails { WindowError } {
@@ -101,6 +103,8 @@ pub fn WlProtoTables.build(
     let frac_scale = alloc_zero(mut allocs, 1u64, 40u64)?
     let viewporter = alloc_zero(mut allocs, 1u64, 40u64)?
     let viewport = alloc_zero(mut allocs, 1u64, 40u64)?
+    let decoration_mgr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let toplevel_decoration = alloc_zero(mut allocs, 1u64, 40u64)?
 
     let null_types = write_u64_table(mut allocs, [0u64, 0u64, 0u64, 0u64, 0u64, 0u64])?
     let wm_get_surf_types = write_u64_table(mut allocs, [xdg_surface, wl_surface_iface])?
@@ -118,6 +122,7 @@ pub fn WlProtoTables.build(
     let cs_get_ptr_types = write_u64_table(mut allocs, [cursor_shape_dev, wl_pointer_iface])?
     let fs_get_types = write_u64_table(mut allocs, [frac_scale, wl_surface_iface])?
     let vp_get_types = write_u64_table(mut allocs, [viewport, wl_surface_iface])?
+    let dec_get_types = write_u64_table(mut allocs, [toplevel_decoration, xdg_toplevel])?
 
     let wm_methods = write_messages(mut allocs, [
         msg(c"destroy", c"", null_types)
@@ -238,6 +243,22 @@ pub fn WlProtoTables.build(
     ])?
     write_iface(viewport, c"wp_viewport", 1, 3, vp_methods, 0, 0u64)
 
+    let dec_mgr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_toplevel_decoration", c"no", dec_get_types)
+    ])?
+    write_iface(decoration_mgr, c"zxdg_decoration_manager_v1", 1, 2, dec_mgr_methods, 0, 0u64)
+
+    let dec_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"set_mode", c"u", null_types)
+        msg(c"unset_mode", c"", null_types)
+    ])?
+    let dec_events = write_messages(mut allocs, [
+        msg(c"configure", c"u", null_types)
+    ])?
+    write_iface(toplevel_decoration, c"zxdg_toplevel_decoration_v1", 1, 3, dec_methods, 1, dec_events)
+
     WlProtoTables {
         allocs: move allocs
         xdg_wm_base
@@ -253,6 +274,8 @@ pub fn WlProtoTables.build(
         frac_scale
         viewporter
         viewport
+        decoration_mgr
+        toplevel_decoration
     }
 }
 
@@ -276,4 +299,6 @@ pub fn WlProtoTables.free_all(mut t: WlProtoTables) needs { WindowSys } {
     t.frac_scale = 0u64
     t.viewporter = 0u64
     t.viewport = 0u64
+    t.decoration_mgr = 0u64
+    t.toplevel_decoration = 0u64
 }

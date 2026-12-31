@@ -18,10 +18,10 @@ priv struct AlsaDevice {
     pub close_fp: u64
 }
 
-@derive(Copy)
 priv enum DeviceInner {
     Pulse { dev: PulseDevice }
     Alsa { dev: AlsaDevice }
+    Wasapi { dev: WasapiDevice }
     Null
 }
 
@@ -37,25 +37,25 @@ priv fn open_pulse(cfg: AudioConfig) -> PulseDevice needs { std.Unsafe, AudioSys
     let lib = dl_open("libpulse-simple.so.0")?
     let new_fp = try { dl_sym(lib, "libpulse-simple.so.0", "pa_simple_new")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let write_fp = try { dl_sym(lib, "libpulse-simple.so.0", "pa_simple_write")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let drain_fp = try { dl_sym(lib, "libpulse-simple.so.0", "pa_simple_drain")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let free_fp = try { dl_sym(lib, "libpulse-simple.so.0", "pa_simple_free")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
@@ -83,7 +83,7 @@ priv fn open_pulse(cfg: AudioConfig) -> PulseDevice needs { std.Unsafe, AudioSys
         AudioSys.pa_simple_new(new_fp, 0u64, c_app, PA_STREAM_PLAYBACK, 0u64, c_stream, ss, 0u64, attr, mut err)
     }
     if pa == 0u64 {
-        let _ = AudioSys.dlclose(lib)
+        dl_close(lib)
         fail AudioError.DeviceOpenFailed { backend: "pulse", detail: "pa_simple_new failed (code $err)" }
     }
     PulseDevice { lib, pa, write_fp, drain_fp, free_fp }
@@ -93,31 +93,31 @@ priv fn open_alsa(cfg: AudioConfig) -> AlsaDevice needs { std.Unsafe, AudioSys }
     let lib = dl_open("libasound.so.2")?
     let open_fp = try { dl_sym(lib, "libasound.so.2", "snd_pcm_open")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let params_fp = try { dl_sym(lib, "libasound.so.2", "snd_pcm_set_params")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let writei_fp = try { dl_sym(lib, "libasound.so.2", "snd_pcm_writei")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let prepare_fp = try { dl_sym(lib, "libasound.so.2", "snd_pcm_prepare")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
     let close_fp = try { dl_sym(lib, "libasound.so.2", "snd_pcm_close")? } catch {
         e => {
-            let _ = AudioSys.dlclose(lib)
+            dl_close(lib)
             fail e
         }
     }
@@ -125,14 +125,14 @@ priv fn open_alsa(cfg: AudioConfig) -> AlsaDevice needs { std.Unsafe, AudioSys }
     let pcm: u64 = 0u64
     let rc = AudioSys.snd_pcm_open(open_fp, mut pcm, c"default", SND_PCM_STREAM_PLAYBACK, 0)
     if rc < 0 || pcm == 0u64 {
-        let _ = AudioSys.dlclose(lib)
+        dl_close(lib)
         fail AudioError.DeviceOpenFailed { backend: "alsa", detail: "snd_pcm_open failed (code $rc)" }
     }
     let latency_us = (cfg.block_frames.to_u64() * 2_000_000u64 / std.num.max(1u64, cfg.sample_rate.to_u64())).to_u32()
     let prc = AudioSys.snd_pcm_set_params(params_fp, pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2u32, cfg.sample_rate, 1, latency_us)
     if prc < 0 {
         let _ = AudioSys.snd_pcm_close(close_fp, pcm)
-        let _ = AudioSys.dlclose(lib)
+        dl_close(lib)
         fail AudioError.DeviceOpenFailed { backend: "alsa", detail: "snd_pcm_set_params failed (code $prc)" }
     }
     AlsaDevice { lib, pcm, writei_fp, prepare_fp, close_fp }
@@ -151,24 +151,41 @@ pub fn AudioDevice.open(cfg: AudioConfig) -> AudioDevice needs { std.Unsafe, Aud
     }
     let inner: DeviceInner = match cfg.backend {
         .Null => .Null
-        .Pulse => .Pulse { dev: open_pulse(norm_cfg)? }
-        .Alsa => .Alsa { dev: open_alsa(norm_cfg)? }
-        .Auto => {
-            match (try open_pulse(norm_cfg)) {
+        .Wasapi => match std.os.target() {
+            .Windows => .Wasapi { dev: open_wasapi(norm_cfg)? }
+            _ => fail AudioError.UnsupportedBackend { name: "wasapi" }
+        }
+        .Pulse => match std.os.target() {
+            .Linux => .Pulse { dev: open_pulse(norm_cfg)? }
+            _ => fail AudioError.UnsupportedBackend { name: "pulse" }
+        }
+        .Alsa => match std.os.target() {
+            .Linux => .Alsa { dev: open_alsa(norm_cfg)? }
+            _ => fail AudioError.UnsupportedBackend { name: "alsa" }
+        }
+        .Auto => match std.os.target() {
+            .Windows => match (try open_wasapi(norm_cfg)) {
+                .Ok(wd) => .Wasapi { dev: move wd }
+                .Err(_) => .Null
+            }
+            .Linux => match (try open_pulse(norm_cfg)) {
                 .Ok(pd) => .Pulse { dev: move pd }
-                .Err(_) => {
-                    match (try open_alsa(norm_cfg)) {
-                        .Ok(ad) => .Alsa { dev: move ad }
-                        .Err(_) => .Null
-                    }
+                .Err(_) => match (try open_alsa(norm_cfg)) {
+                    .Ok(ad) => .Alsa { dev: move ad }
+                    .Err(_) => .Null
                 }
             }
+            _ => .Null
         }
+    }
+    let effective_rate = match inner {
+        .Wasapi { dev } => dev.actual_rate
+        _ => rate
     }
     AudioDevice {
         inner: move inner
         app_name: cfg.app_name.clone()
-        sample_rate: rate
+        sample_rate: effective_rate
         block_frames: blk
         written_frames: 0u64
     }
@@ -178,6 +195,7 @@ pub fn AudioDevice.backend(d: AudioDevice) -> AudioBackend {
     match d.inner {
         .Pulse { .. } => .Pulse
         .Alsa { .. } => .Alsa
+        .Wasapi { .. } => .Wasapi
         .Null => .Null
     }
 }
@@ -212,6 +230,17 @@ pub fn AudioDevice.write_interleaved_i16(mut d: AudioDevice, samples: [i16]) -> 
                 true
             }
         }
+        .Wasapi { dev } => {
+            let ok = match std.os.target() {
+                .Windows => wasapi_write_i16(dev, samples)
+                _ => false
+            }
+            if !ok {
+                return false
+            }
+            d.written_frames += frames
+            true
+        }
         .Null => {
             d.written_frames += frames
             true
@@ -227,17 +256,20 @@ pub fn AudioDevice.close(mut d: AudioDevice) needs { std.Unsafe, AudioSys } {
                 let _ = AudioSys.pa_simple_drain(dev.drain_fp, dev.pa, mut err)
                 AudioSys.pa_simple_free(dev.free_fp, dev.pa)
             }
-            if dev.lib != 0u64 {
-                let _ = AudioSys.dlclose(dev.lib)
-            }
+            dl_close(dev.lib)
             d.inner = .Null
         }
         .Alsa { dev } => {
             if dev.pcm != 0u64 {
                 let _ = AudioSys.snd_pcm_close(dev.close_fp, dev.pcm)
             }
-            if dev.lib != 0u64 {
-                let _ = AudioSys.dlclose(dev.lib)
+            dl_close(dev.lib)
+            d.inner = .Null
+        }
+        .Wasapi { dev } => {
+            match std.os.target() {
+                .Windows => wasapi_close(dev)
+                _ => {}
             }
             d.inner = .Null
         }

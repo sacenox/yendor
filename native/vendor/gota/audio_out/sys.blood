@@ -25,11 +25,43 @@ pub struct PaBufferAttr {
     pub fragsize: u32
 }
 
+@repr(C) @derive(Copy)
+pub struct ComGuid {
+    pub data1: u32
+    pub data2: u16
+    pub data3: u16
+    pub data4: [u8; 8]
+}
+
+@repr(C) @derive(Copy)
+pub struct WaveFormatEx {
+    pub w_format_tag: u16
+    pub n_channels: u16
+    pub n_samples_per_sec: u32
+    pub n_avg_bytes_per_sec: u32
+    pub n_block_align: u16
+    pub w_bits_per_sample: u16
+    pub cb_size: u16
+}
+
 pub shareable extern service AudioSys {
+    @target(os: "linux")
     fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    @target(os: "linux")
     fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @target(os: "linux")
     fn dlclose(handle: u64) -> i32 = "dlclose"
+    @target(os: "linux")
     fn dlerror() -> u64 = "dlerror"
+
+    @target(os: "windows")
+    fn load_library(path: std.ffi.CStr) -> u64 = "LoadLibraryA"
+    @target(os: "windows")
+    fn get_proc_address(handle: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    @target(os: "windows")
+    fn free_library(handle: u64) -> i32 = "FreeLibrary"
+    @target(os: "windows")
+    fn get_last_error() -> u32 = "GetLastError"
 
     @indirect fn pa_simple_new(
         fp: u64,
@@ -52,6 +84,30 @@ pub shareable extern service AudioSys {
     @indirect fn snd_pcm_writei(fp: u64, pcm: u64, @ptr buf: [i16], frames: u64) -> i64
     @indirect fn snd_pcm_prepare(fp: u64, pcm: u64) -> i32
     @indirect fn snd_pcm_close(fp: u64, pcm: u64) -> i32
+
+    @indirect fn ole_co_initialize_ex(fp: u64, reserved: u64, co_init: u32) -> i32
+    @indirect fn ole_co_uninitialize(fp: u64)
+    @indirect fn ole_co_create_instance(fp: u64, rclsid: ComGuid, outer: u64, cls_ctx: u32, riid: ComGuid, mut ppv: u64) -> i32
+    @indirect fn ole_co_task_mem_free(fp: u64, pv: u64)
+
+    @indirect fn k32_create_event_w(fp: u64, attrs: u64, manual_reset: i32, initial_state: i32, name: u64) -> u64
+    @indirect fn k32_wait_for_single_object(fp: u64, handle: u64, timeout_ms: u32) -> u32
+    @indirect fn k32_close_handle(fp: u64, handle: u64) -> i32
+
+    @indirect fn com_release(fp: u64, this: u64) -> u32
+    @indirect fn imm_get_default_endpoint(fp: u64, this: u64, data_flow: i32, role: i32, mut endpoint: u64) -> i32
+    @indirect fn imm_activate(fp: u64, this: u64, iid: ComGuid, cls_ctx: u32, params: u64, mut iface: u64) -> i32
+    @indirect fn ac_initialize_wfx(fp: u64, this: u64, share_mode: i32, flags: u32, buf_dur: i64, period: i64, fmt: WaveFormatEx, session: u64) -> i32
+    @indirect fn ac_initialize_ptr(fp: u64, this: u64, share_mode: i32, flags: u32, buf_dur: i64, period: i64, fmt_ptr: u64, session: u64) -> i32
+    @indirect fn ac_get_buffer_size(fp: u64, this: u64, mut frames: u32) -> i32
+    @indirect fn ac_get_current_padding(fp: u64, this: u64, mut frames: u32) -> i32
+    @indirect fn ac_get_mix_format(fp: u64, this: u64, mut fmt_ptr: u64) -> i32
+    @indirect fn ac_start(fp: u64, this: u64) -> i32
+    @indirect fn ac_stop(fp: u64, this: u64) -> i32
+    @indirect fn ac_set_event_handle(fp: u64, this: u64, event_handle: u64) -> i32
+    @indirect fn ac_get_service(fp: u64, this: u64, riid: ComGuid, mut ppv: u64) -> i32
+    @indirect fn rc_get_buffer(fp: u64, this: u64, frames: u32, mut data_ptr: u64) -> i32
+    @indirect fn rc_release_buffer(fp: u64, this: u64, frames: u32, flags: u32) -> i32
 }
 
 priv fn read_cstr(addr: u64) -> str needs { std.Unsafe } {
@@ -71,32 +127,77 @@ priv fn read_cstr(addr: u64) -> str needs { std.Unsafe } {
 }
 
 priv fn dl_open(name: str) -> u64 needs { std.Unsafe, AudioSys } fails { AudioError } {
-    let _ = AudioSys.dlerror()
-    let handle: u64 = provide { std.mem.Arena } {
-        let c_name = try { std.ffi.CStr.from_str(name)? } catch {
-            std.Malformed { .. } => fail AudioError.LibraryLoadFailed {
-                name: name.clone()
-                detail: "library name contains NUL byte"
+    match std.os.target() {
+        .Windows => {
+            let handle: u64 = provide { std.mem.Arena } {
+                let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+                    std.Malformed { .. } => fail AudioError.LibraryLoadFailed {
+                        name: name.clone()
+                        detail: "library name contains NUL byte"
+                    }
+                }
+                AudioSys.load_library(c_name)
             }
+            if handle == 0u64 {
+                let code = AudioSys.get_last_error()
+                fail AudioError.LibraryLoadFailed { name: name.clone(), detail: "Win32 error $code" }
+            }
+            handle
         }
-        AudioSys.dlopen(c_name, 2)
+        .Linux => {
+            let _ = AudioSys.dlerror()
+            let handle: u64 = provide { std.mem.Arena } {
+                let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+                    std.Malformed { .. } => fail AudioError.LibraryLoadFailed {
+                        name: name.clone()
+                        detail: "library name contains NUL byte"
+                    }
+                }
+                AudioSys.dlopen(c_name, 2)
+            }
+            if handle == 0u64 {
+                let detail = read_cstr(AudioSys.dlerror())
+                fail AudioError.LibraryLoadFailed { name: name.clone(), detail: move detail }
+            }
+            handle
+        }
+        _ => fail AudioError.LibraryLoadFailed { name: name.clone(), detail: "unsupported OS" }
     }
-    if handle == 0u64 {
-        let detail = read_cstr(AudioSys.dlerror())
-        fail AudioError.LibraryLoadFailed { name: name.clone(), detail: move detail }
-    }
-    handle
 }
 
 priv fn dl_sym(handle: u64, lib_name: str, sym: str) -> u64 needs { std.Unsafe, AudioSys } fails { AudioError } {
-    let addr: u64 = provide { std.mem.Arena } {
-        let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
-            std.Malformed { .. } => fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+    let addr: u64 = match std.os.target() {
+        .Windows => provide { std.mem.Arena } {
+            let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
+                std.Malformed { .. } => fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+            }
+            AudioSys.get_proc_address(handle, c_sym)
         }
-        AudioSys.dlsym(handle, c_sym)
+        .Linux => provide { std.mem.Arena } {
+            let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
+                std.Malformed { .. } => fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+            }
+            AudioSys.dlsym(handle, c_sym)
+        }
+        _ => 0u64
     }
     if addr == 0u64 {
         fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
     }
     addr
+}
+
+priv fn dl_close(handle: u64) needs { AudioSys } {
+    if handle == 0u64 {
+        return
+    }
+    match std.os.target() {
+        .Windows => {
+            let _ = AudioSys.free_library(handle)
+        }
+        .Linux => {
+            let _ = AudioSys.dlclose(handle)
+        }
+        _ => {}
+    }
 }

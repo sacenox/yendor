@@ -7,6 +7,7 @@ pub struct AppError {
 
 pub struct CliConfig {
     pub display: gota.window.DisplayBackend
+    pub display_mode: gota.window.DisplayMode
     pub audio: gota.audio_out.AudioBackend
     pub shot: Option<u32>
     pub seed: u32
@@ -19,15 +20,10 @@ pub struct CliConfig {
 }
 
 pub fn parent_dir(path: str) -> str {
-    let parts = path.split("/")
-    if parts.len() <= 1u64 {
-        return ""
+    match (try std.path.parent(path)) {
+        .Ok(p) => p
+        .Err(_) => ""
     }
-    let dirs: Vec<str> = []
-    for i in 0u64..(parts.len() - 1u64) {
-        dirs.push(parts[i].clone())
-    }
-    std.text.join(dirs, "/")
 }
 
 priv fn fmt_f64_1(v: f64) -> str {
@@ -39,6 +35,7 @@ priv fn fmt_f64_1(v: f64) -> str {
 
 pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.Overflow, gota.window.WindowError, gota.audio_out.AudioError } {
     let display = gota.window.DisplayBackend.Auto
+    let display_mode = gota.window.DisplayMode.Windowed
     let audio = gota.audio_out.AudioBackend.Auto
     let shot: Option<u32> = .None
     let seed: u32 = 0u32
@@ -58,6 +55,18 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
             i += 1u64
         } else if a == "--display" && i + 1u64 < args.len {
             display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--windowed" {
+            display_mode = .Windowed
+            i += 1u64
+        } else if a == "--borderless" {
+            display_mode = .Borderless
+            i += 1u64
+        } else if a == "--fullscreen" {
+            display_mode = .Fullscreen
+            i += 1u64
+        } else if a == "--mode" && i + 1u64 < args.len {
+            display_mode = gota.window.DisplayMode.parse(args[i + 1u64])?
             i += 2u64
         } else if a == "--audio" && i + 1u64 < args.len {
             audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
@@ -102,6 +111,7 @@ pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.
 
     CliConfig {
         display
+        display_mode
         audio
         shot
         seed
@@ -139,6 +149,7 @@ priv fn run_app(cfg: CliConfig) -> u8 needs {
         resizable: true
         vsync: cfg.vsync
         backend: cfg.display
+        display_mode: cfg.display_mode
     })?
     defer win.close()
 
@@ -431,7 +442,7 @@ pub fn main() -> u8 {
 
         if cfg.show_help {
             return try {
-                std.sys.Stdio.write_out("Usage: yendor-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--shot N] [--seed N] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
+                std.sys.Stdio.write_out("Usage: yendor-native [--display auto|wayland|x11|win32|headless] [--windowed|--borderless|--fullscreen|--mode windowed|borderless|fullscreen] [--audio auto|pulse|alsa|wasapi|null] [--shot N] [--seed N] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
                 0u8
             } catch {
                 std.sys.IoError { .. } => 1u8

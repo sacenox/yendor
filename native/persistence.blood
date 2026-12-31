@@ -3,11 +3,22 @@ namespace yendor_native
 pub const SCORE_INTS: u64 = 50
 
 pub fn xdg_scores_path() -> Option<str> needs { std.sys.Env } {
+    let is_win = match std.os.target() {
+        .Windows => true
+        _ => false
+    }
+    if is_win {
+        let base = gota.native_host.resolve_state_base_dir(true)
+        if base.len() > 0u64 {
+            return .Some(std.path.join(std.path.join(base, "yendor"), "scores.json"))
+        }
+        return .None
+    }
     match std.sys.Env.var("XDG_STATE_HOME") {
         .Some(v) => {
             let trimmed = v.trim()
             if trimmed.len() > 0u64 {
-                return .Some(std.path.join(trimmed, "yendor/scores.json"))
+                return .Some(std.path.join(std.path.join(trimmed, "yendor"), "scores.json"))
             }
         }
         .None => {}
@@ -16,7 +27,7 @@ pub fn xdg_scores_path() -> Option<str> needs { std.sys.Env } {
         .Some(h) => {
             let trimmed = h.trim()
             if trimmed.len() > 0u64 {
-                return .Some(std.path.join(trimmed, ".local/state/yendor/scores.json"))
+                return .Some(std.path.join(std.path.join(std.path.join(trimmed, ".local/state"), "yendor"), "scores.json"))
             }
         }
         .None => {}

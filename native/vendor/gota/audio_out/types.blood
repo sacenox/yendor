@@ -22,6 +22,7 @@ pub enum AudioBackend {
     Auto
     Pulse
     Alsa
+    Wasapi
     Null
 }
 
@@ -33,6 +34,8 @@ pub fn AudioBackend.parse(name: str) -> AudioBackend fails { AudioError } {
         .Pulse
     } else if lower == "alsa" {
         .Alsa
+    } else if lower == "wasapi" || lower == "windows" {
+        .Wasapi
     } else if lower == "null" || lower == "headless" || lower == "none" {
         .Null
     } else {
@@ -45,6 +48,7 @@ pub fn AudioBackend.name(b: AudioBackend) -> str {
         .Auto => "auto"
         .Pulse => "pulse"
         .Alsa => "alsa"
+        .Wasapi => "wasapi"
         .Null => "null"
     }
 }

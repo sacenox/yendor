@@ -1,0 +1,1145 @@
+namespace gota.window
+
+priv const CS_VREDRAW: u32 = 0x0001
+priv const CS_HREDRAW: u32 = 0x0002
+priv const CS_OWNDC: u32 = 0x0020
+
+priv const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000
+priv const WS_THICKFRAME: u32 = 0x00040000
+priv const WS_MAXIMIZEBOX: u32 = 0x00010000
+priv const WS_POPUP: u32 = 0x80000000
+priv const WS_VISIBLE: u32 = 0x10000000
+priv const WS_EX_APPWINDOW: u32 = 0x00040000
+
+priv const CW_USEDEFAULT: i32 = -2147483648
+priv const SW_SHOW: i32 = 5
+priv const PM_REMOVE: u32 = 0x0001
+
+priv const GWL_STYLE: i32 = -16
+priv const GWLP_USERDATA: i32 = -21
+
+priv const SWP_NOZORDER: u32 = 0x0004
+priv const SWP_NOACTIVATE: u32 = 0x0010
+priv const SWP_FRAMECHANGED: u32 = 0x0020
+priv const SWP_SHOWWINDOW: u32 = 0x0040
+priv const SWP_NOOWNERZORDER: u32 = 0x0200
+
+priv const MONITOR_DEFAULTTONEAREST: u32 = 2
+priv const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: i64 = -4
+
+priv const IDC_ARROW: u64 = 32512
+priv const IDC_HAND: u64 = 32649
+priv const IDC_SIZEALL: u64 = 32646
+priv const HTCLIENT: i64 = 1
+
+priv const RID_INPUT: u32 = 0x10000003
+priv const RIM_TYPEMOUSE: u32 = 0
+priv const MOUSE_MOVE_ABSOLUTE: u16 = 0x0001
+
+priv const CF_UNICODETEXT: u32 = 13
+priv const GMEM_MOVEABLE: u32 = 0x0002
+
+priv const WM_SIZE: u32 = 0x0005
+priv const WM_SETFOCUS: u32 = 0x0007
+priv const WM_KILLFOCUS: u32 = 0x0008
+priv const WM_CLOSE: u32 = 0x0010
+priv const WM_SETCURSOR: u32 = 0x0020
+priv const WM_NCCREATE: u32 = 0x0081
+priv const WM_INPUT: u32 = 0x00FF
+priv const WM_KEYDOWN: u32 = 0x0100
+priv const WM_KEYUP: u32 = 0x0101
+priv const WM_SYSKEYDOWN: u32 = 0x0104
+priv const WM_SYSKEYUP: u32 = 0x0105
+priv const WM_MOUSEMOVE: u32 = 0x0200
+priv const WM_LBUTTONDOWN: u32 = 0x0201
+priv const WM_LBUTTONUP: u32 = 0x0202
+priv const WM_RBUTTONDOWN: u32 = 0x0204
+priv const WM_RBUTTONUP: u32 = 0x0205
+priv const WM_MBUTTONDOWN: u32 = 0x0207
+priv const WM_MBUTTONUP: u32 = 0x0208
+priv const WM_MOUSEWHEEL: u32 = 0x020A
+priv const WM_MOUSEHWHEEL: u32 = 0x020E
+priv const WM_DPICHANGED: u32 = 0x02E0
+
+priv const SIZE_MINIMIZED: u64 = 1
+
+pub fn utf8_to_utf16_nul(s: str) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(s.len() + 1u64)
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b0 = s.byte(i).to_u32()
+        let cp: u32 = 0u32
+        if b0 < 0x80u32 {
+            cp = b0
+            i += 1u64
+        } else if (b0 & 0xE0u32) == 0xC0u32 && i + 1u64 < n {
+            let b1 = s.byte(i + 1u64).to_u32()
+            cp = ((b0 & 0x1Fu32) << 6) | (b1 & 0x3Fu32)
+            i += 2u64
+        } else if (b0 & 0xF0u32) == 0xE0u32 && i + 2u64 < n {
+            let b1 = s.byte(i + 1u64).to_u32()
+            let b2 = s.byte(i + 2u64).to_u32()
+            cp = ((b0 & 0x0Fu32) << 12) | ((b1 & 0x3Fu32) << 6) | (b2 & 0x3Fu32)
+            i += 3u64
+        } else if (b0 & 0xF8u32) == 0xF0u32 && i + 3u64 < n {
+            let b1 = s.byte(i + 1u64).to_u32()
+            let b2 = s.byte(i + 2u64).to_u32()
+            let b3 = s.byte(i + 3u64).to_u32()
+            cp = ((b0 & 0x07u32) << 18) | ((b1 & 0x3Fu32) << 12) | ((b2 & 0x3Fu32) << 6) | (b3 & 0x3Fu32)
+            i += 4u64
+        } else {
+            cp = 0xFFFDu32
+            i += 1u64
+        }
+        if cp <= 0xFFFFu32 {
+            out.push(cp.to_u16())
+        } else {
+            let v = cp - 0x10000u32
+            out.push((0xD800u32 + (v >> 10)).to_u16())
+            out.push((0xDC00u32 + (v & 0x3FFu32)).to_u16())
+        }
+    }
+    out.push(0u16)
+    out
+}
+
+pub fn utf16_to_utf8(units: [u16]) -> str {
+    let buf = std.bytes.Bytes.with_capacity(units.len)
+    let i: u64 = 0u64
+    while i < units.len {
+        let u = units[i].to_u32()
+        if u == 0u32 {
+            break
+        }
+        let cp: u32 = u
+        if u >= 0xD800u32 && u <= 0xDBFFu32 && i + 1u64 < units.len {
+            let lo = units[i + 1u64].to_u32()
+            if lo >= 0xDC00u32 && lo <= 0xDFFFu32 {
+                cp = 0x10000u32 + (((u - 0xD800u32) << 10) | (lo - 0xDC00u32))
+                i += 1u64
+            }
+        }
+        if cp < 0x80u32 {
+            buf.push_byte(cp.to_u8())
+        } else if cp < 0x800u32 {
+            buf.push_byte((0xC0u32 | (cp >> 6)).to_u8())
+            buf.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+        } else if cp < 0x10000u32 {
+            buf.push_byte((0xE0u32 | (cp >> 12)).to_u8())
+            buf.push_byte((0x80u32 | ((cp >> 6) & 0x3Fu32)).to_u8())
+            buf.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+        } else {
+            buf.push_byte((0xF0u32 | (cp >> 18)).to_u8())
+            buf.push_byte((0x80u32 | ((cp >> 12) & 0x3Fu32)).to_u8())
+            buf.push_byte((0x80u32 | ((cp >> 6) & 0x3Fu32)).to_u8())
+            buf.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+        }
+        i += 1u64
+    }
+    match (try buf.to_str()) {
+        .Ok(s) => s
+        .Err(_) => ""
+    }
+}
+
+pub fn win32_vk_to_keysym(vk: u32) -> u32 {
+    if vk == 0x1Bu32 { KEY_ESCAPE }
+    else if vk == 0x09u32 { KEY_TAB }
+    else if vk == 0x0Du32 { KEY_RETURN }
+    else if vk == 0x20u32 { KEY_SPACE }
+    else if vk == 0x08u32 { KEY_BACKSPACE }
+    else if vk == 0x25u32 { KEY_LEFT }
+    else if vk == 0x26u32 { KEY_UP }
+    else if vk == 0x27u32 { KEY_RIGHT }
+    else if vk == 0x28u32 { KEY_DOWN }
+    else if vk == 0x10u32 || vk == 0xA0u32 { 0xffe1u32 }
+    else if vk == 0xA1u32 { 0xffe2u32 }
+    else if vk >= 0x41u32 && vk <= 0x5Au32 { vk + 32u32 }
+    else if vk >= 0x30u32 && vk <= 0x39u32 { vk }
+    else if vk >= 0x60u32 && vk <= 0x69u32 { 0xffb0u32 + (vk - 0x60u32) }
+    else if vk == 0x6Au32 { 0xffaau32 }
+    else if vk == 0x6Bu32 { 0xffabu32 }
+    else if vk == 0x6Du32 { 0xffadu32 }
+    else if vk == 0x6Eu32 { 0xffaeu32 }
+    else if vk == 0x6Fu32 { 0xffafu32 }
+    else if vk == 0xBAu32 { 59u32 }
+    else if vk == 0xBBu32 { 61u32 }
+    else if vk == 0xBCu32 { 44u32 }
+    else if vk == 0xBDu32 { 45u32 }
+    else if vk == 0xBEu32 { 46u32 }
+    else if vk == 0xBFu32 { 47u32 }
+    else if vk == 0xC0u32 { 96u32 }
+    else if vk == 0xDBu32 { 91u32 }
+    else if vk == 0xDCu32 { 92u32 }
+    else if vk == 0xDDu32 { 93u32 }
+    else if vk == 0xDEu32 { 39u32 }
+    else { vk }
+}
+
+priv fn alloc_utf16_nul(s: str) -> u64 needs { std.Unsafe, WindowSys } {
+    let units = utf8_to_utf16_nul(s)
+    let ptr = WindowSys.calloc(units.len(), 2u64)
+    if ptr == 0u64 {
+        return 0u64
+    }
+    let dst = std.ffi.MutPtr.from_raw<u16>(ptr)
+    for i in 0u64..units.len() {
+        dst.write_at(i, units[i])
+    }
+    ptr
+}
+
+priv fn read_u16_le(buf: [u8], off: u64) -> u16 {
+    buf[off].to_u16() | (buf[off + 1u64].to_u16() << 8)
+}
+
+priv fn read_u32_le(buf: [u8], off: u64) -> u32 {
+    buf[off].to_u32()
+        | (buf[off + 1u64].to_u32() << 8)
+        | (buf[off + 2u64].to_u32() << 16)
+        | (buf[off + 3u64].to_u32() << 24)
+}
+
+priv fn read_i32_le(buf: [u8], off: u64) -> i32 {
+    read_u32_le(buf, off).to_i32()
+}
+
+priv fn sign_extend_16(v: u64) -> i32 {
+    let u = (v & 0xFFFFu64).to_u32()
+    if (u & 0x8000u32) != 0u32 {
+        (u | 0xFFFF0000u32).to_i32()
+    } else {
+        u.to_i32()
+    }
+}
+
+priv struct Win32Procs {
+    pub register_class_ex_w: u64
+    pub unregister_class_w: u64
+    pub create_window_ex_w: u64
+    pub destroy_window: u64
+    pub show_window: u64
+    pub update_window: u64
+    pub set_window_text_w: u64
+    pub peek_message_w: u64
+    pub translate_message: u64
+    pub dispatch_message_w: u64
+    pub def_window_proc_w: u64
+    pub get_dc: u64
+    pub release_dc: u64
+    pub get_window_long_ptr_w: u64
+    pub set_window_long_ptr_w: u64
+    pub set_window_pos: u64
+    pub get_window_rect: u64
+    pub get_client_rect: u64
+    pub adjust_window_rect_ex: u64
+    pub client_to_screen: u64
+    pub monitor_from_window: u64
+    pub get_monitor_info_w: u64
+    pub set_process_dpi_awareness_context: u64
+    pub get_dpi_for_window: u64
+    pub load_cursor_w: u64
+    pub set_cursor: u64
+    pub show_cursor: u64
+    pub clip_cursor: u64
+    pub register_raw_input_devices: u64
+    pub get_raw_input_data: u64
+    pub get_key_state: u64
+    pub open_clipboard: u64
+    pub close_clipboard: u64
+    pub empty_clipboard: u64
+    pub get_clipboard_data: u64
+    pub set_clipboard_data: u64
+    pub global_alloc: u64
+    pub global_free: u64
+    pub global_lock: u64
+    pub global_unlock: u64
+}
+
+priv struct Win32Inbox {
+    pub width: u32
+    pub height: u32
+    pub fb_width: u32
+    pub fb_height: u32
+    pub scale: f32
+    pub closed: bool
+    pub mouse_mode: MouseMode
+    pub cursor_shape: CursorShape
+    pub cursor_arrow: u64
+    pub cursor_hand: u64
+    pub cursor_sizeall: u64
+    pub def_window_proc_w: u64
+    pub get_raw_input_data: u64
+    pub set_cursor: u64
+    pub clip_cursor: u64
+    pub get_client_rect: u64
+    pub client_to_screen: u64
+    pub get_key_state: u64
+    pub set_window_pos: u64
+    pub events: Vec<Event>
+}
+
+pub struct Win32State {
+    priv user32_lib: DynLib
+    priv kernel32_lib: DynLib
+    priv procs: Win32Procs
+    priv box_id: u64
+    priv hinstance: u64
+    priv class_name_w: u64
+    pub hwnd: u64
+    pub hdc: u64
+    pub width: u32
+    pub height: u32
+    pub fb_width: u32
+    pub fb_height: u32
+    pub scale: f32
+    pub resizable: bool
+    pub vsync: bool
+    pub display_mode: DisplayMode
+    pub mouse_mode: MouseMode
+    pub cursor_shape: CursorShape
+    pub closed: bool
+    priv cursor_hidden: bool
+    priv saved_rect: WinRect
+    priv has_saved_rect: bool
+    priv clipboard: str
+}
+
+priv fn win32_windowed_style(resizable: bool) -> u32 {
+    if resizable {
+        WS_OVERLAPPEDWINDOW
+    } else {
+        WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX)
+    }
+}
+
+priv fn win32_query_mods(get_key_state_fp: u64) -> u32 needs { std.Unsafe, WindowSys } {
+    if get_key_state_fp == 0u64 {
+        return 0u32
+    }
+    let m: u32 = 0u32
+    if WindowSys.win_get_key_state(get_key_state_fp, 0x10) < 0i16 { m |= MOD_SHIFT }
+    if WindowSys.win_get_key_state(get_key_state_fp, 0x11) < 0i16 { m |= MOD_CTRL }
+    if WindowSys.win_get_key_state(get_key_state_fp, 0x12) < 0i16 { m |= MOD_ALT }
+    if WindowSys.win_get_key_state(get_key_state_fp, 0x5B) < 0i16 || WindowSys.win_get_key_state(get_key_state_fp, 0x5C) < 0i16 {
+        m |= MOD_SUPER
+    }
+    m
+}
+
+priv fn win32_clip_to_client(
+    clip_cursor_fp: u64,
+    get_client_rect_fp: u64,
+    client_to_screen_fp: u64,
+    hwnd: u64,
+) needs { std.Unsafe, WindowSys } {
+    if clip_cursor_fp == 0u64 || get_client_rect_fp == 0u64 || client_to_screen_fp == 0u64 || hwnd == 0u64 {
+        return
+    }
+    let rc = WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+    if WindowSys.win_get_client_rect(get_client_rect_fp, hwnd, mut rc) == 0 {
+        return
+    }
+    let tl = WinPoint { x: rc.left, y: rc.top }
+    let br = WinPoint { x: rc.right, y: rc.bottom }
+    let _ = WindowSys.win_client_to_screen(client_to_screen_fp, hwnd, mut tl)
+    let _ = WindowSys.win_client_to_screen(client_to_screen_fp, hwnd, mut br)
+    let clip = WinRect { left: tl.x, top: tl.y, right: br.x, bottom: br.y }
+    let _ = WindowSys.win_clip_cursor(clip_cursor_fp, clip)
+}
+
+@target(os: "windows")
+@c_fn("gota_window_win32_wndproc")
+pub fn win32_wndproc(hwnd: u64, msg: u32, wparam: u64, lparam: i64) -> i64 {
+    provide { std.Unsafe, Dl, WindowSys } {
+        let user32 = Dl.get_module_handle(c"user32.dll".as_ptr())
+        if user32 == 0u64 {
+            return 0i64
+        }
+        let def_fp = Dl.get_proc_address(user32, c"DefWindowProcW")
+        let get_wl_fp = Dl.get_proc_address(user32, c"GetWindowLongPtrW")
+        let set_wl_fp = Dl.get_proc_address(user32, c"SetWindowLongPtrW")
+
+        if msg == WM_NCCREATE {
+            if lparam != 0i64 && set_wl_fp != 0u64 {
+                let create_param = std.ffi.Ptr.from_raw<u64>(lparam.to_u64()).read()
+                if create_param != 0u64 {
+                    let _ = WindowSys.win_set_window_long_ptr_w(set_wl_fp, hwnd, GWLP_USERDATA, create_param.to_i64())
+                }
+            }
+            if def_fp != 0u64 {
+                return WindowSys.win_def_window_proc_w(def_fp, hwnd, msg, wparam, lparam)
+            }
+            return 1i64
+        }
+
+        let box_id = if get_wl_fp != 0u64 {
+            WindowSys.win_get_window_long_ptr_w(get_wl_fp, hwnd, GWLP_USERDATA).to_u64()
+        } else {
+            0u64
+        }
+        if box_id == 0u64 {
+            if def_fp != 0u64 {
+                return WindowSys.win_def_window_proc_w(def_fp, hwnd, msg, wparam, lparam)
+            }
+            return 0i64
+        }
+
+        let inbox = match std.hot.try_box_take<Win32Inbox>(box_id) {
+            .Some(v) => v
+            .None => {
+                if def_fp != 0u64 {
+                    return WindowSys.win_def_window_proc_w(def_fp, hwnd, msg, wparam, lparam)
+                }
+                return 0i64
+            }
+        }
+
+        if msg == WM_CLOSE {
+            inbox.closed = true
+            inbox.events.push(Event.CloseRequested)
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_SIZE {
+            if wparam != SIZE_MINIMIZED {
+                let fw = (lparam.to_u64() & 0xFFFFu64).to_u32()
+                let fh = ((lparam.to_u64() >> 16) & 0xFFFFu64).to_u32()
+                if fw > 0u32 && fh > 0u32 {
+                    let sc = if inbox.scale > 0.25f32 { inbox.scale } else { 1.0f32 }
+                    let lw = std.num.max(1u32, std.f64.round(fw.to_f64() / sc.to_f64()).to_u32())
+                    let lh = std.num.max(1u32, std.f64.round(fh.to_f64() / sc.to_f64()).to_u32())
+                    inbox.fb_width = fw
+                    inbox.fb_height = fh
+                    inbox.width = lw
+                    inbox.height = lh
+                    inbox.events.push(Event.Resize { width: lw, height: lh, fb_width: fw, fb_height: fh, scale: sc })
+                    let captured = inbox.mouse_mode is .Captured
+                    let clip_fp = inbox.clip_cursor
+                    let gcr_fp = inbox.get_client_rect
+                    let cts_fp = inbox.client_to_screen
+                    let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+                    if captured {
+                        win32_clip_to_client(clip_fp, gcr_fp, cts_fp, hwnd)
+                    }
+                    return 0i64
+                }
+            }
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_DPICHANGED {
+            let dpi = (wparam & 0xFFFFu64).to_u32()
+            let new_scale = if dpi > 0u32 { dpi.to_f32() / 96.0f32 } else { 1.0f32 }
+            inbox.scale = new_scale
+            let swp_fp = inbox.set_window_pos
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            if lparam != 0i64 && swp_fp != 0u64 {
+                let sug = std.ffi.Ptr.from_raw<WinRect>(lparam.to_u64()).read()
+                let _ = WindowSys.win_set_window_pos(
+                    swp_fp,
+                    hwnd,
+                    0u64,
+                    sug.left,
+                    sug.top,
+                    sug.right - sug.left,
+                    sug.bottom - sug.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            }
+            return 0i64
+        } else if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+            let vk = (wparam & 0xFFFFu64).to_u32()
+            let scancode = ((lparam.to_u64() >> 16) & 0xFFu64).to_u32()
+            let mods = win32_query_mods(inbox.get_key_state)
+            let sym = win32_vk_to_keysym(vk)
+            inbox.events.push(Event.KeyDown { scancode, keycode: sym, mods })
+            let d_fp = inbox.def_window_proc_w
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            if msg == WM_SYSKEYDOWN && vk == 0x73u32 && d_fp != 0u64 {
+                return WindowSys.win_def_window_proc_w(d_fp, hwnd, msg, wparam, lparam)
+            }
+            return 0i64
+        } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
+            let vk = (wparam & 0xFFFFu64).to_u32()
+            let scancode = ((lparam.to_u64() >> 16) & 0xFFu64).to_u32()
+            let mods = win32_query_mods(inbox.get_key_state)
+            let sym = win32_vk_to_keysym(vk)
+            inbox.events.push(Event.KeyUp { scancode, keycode: sym, mods })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_MOUSEMOVE {
+            if !(inbox.mouse_mode is .Captured) {
+                let x = sign_extend_16(lparam.to_u64()).to_f32()
+                let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
+                inbox.events.push(Event.MouseMove { x, y })
+            }
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP {
+            inbox.events.push(Event.MouseButton { button: MOUSE_LEFT, down: msg == WM_LBUTTONDOWN })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP {
+            inbox.events.push(Event.MouseButton { button: MOUSE_RIGHT, down: msg == WM_RBUTTONDOWN })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP {
+            inbox.events.push(Event.MouseButton { button: MOUSE_MIDDLE, down: msg == WM_MBUTTONDOWN })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_MOUSEWHEEL {
+            let delta = sign_extend_16(wparam >> 16).to_f32() / 120.0f32
+            inbox.events.push(Event.MouseWheel { dx: 0.0f32, dy: delta })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_MOUSEHWHEEL {
+            let delta = sign_extend_16(wparam >> 16).to_f32() / 120.0f32
+            inbox.events.push(Event.MouseWheel { dx: delta, dy: 0.0f32 })
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            return 0i64
+        } else if msg == WM_INPUT {
+            if (inbox.mouse_mode is .Captured) && inbox.get_raw_input_data != 0u64 {
+                let raw_buf: [u8; 64] = [0u8; 64]
+                let raw_size: u32 = 64u32
+                let got = WindowSys.win_get_raw_input_data(
+                    inbox.get_raw_input_data,
+                    lparam.to_u64(),
+                    RID_INPUT,
+                    mut raw_buf,
+                    mut raw_size,
+                    24u32,
+                )
+                if got >= 44u32 && got != 0xFFFFFFFFu32 {
+                    let dw_type = read_u32_le(raw_buf, 0u64)
+                    let us_flags = read_u16_le(raw_buf, 24u64)
+                    if dw_type == RIM_TYPEMOUSE && (us_flags & MOUSE_MOVE_ABSOLUTE) == 0u16 {
+                        let dx = read_i32_le(raw_buf, 36u64).to_f32()
+                        let dy = read_i32_le(raw_buf, 40u64).to_f32()
+                        if dx != 0.0f32 || dy != 0.0f32 {
+                            inbox.events.push(Event.MouseDelta { dx, dy })
+                        }
+                    }
+                }
+            }
+            let d_fp = inbox.def_window_proc_w
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            if d_fp != 0u64 {
+                return WindowSys.win_def_window_proc_w(d_fp, hwnd, msg, wparam, lparam)
+            }
+            return 0i64
+        } else if msg == WM_SETFOCUS {
+            inbox.events.push(Event.Focus { focused: true })
+            let captured = inbox.mouse_mode is .Captured
+            let clip_fp = inbox.clip_cursor
+            let gcr_fp = inbox.get_client_rect
+            let cts_fp = inbox.client_to_screen
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            if captured {
+                win32_clip_to_client(clip_fp, gcr_fp, cts_fp, hwnd)
+            }
+            return 0i64
+        } else if msg == WM_KILLFOCUS {
+            inbox.events.push(Event.Focus { focused: false })
+            let clip_fp = inbox.clip_cursor
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+            if clip_fp != 0u64 {
+                let _ = WindowSys.win_unclip_cursor(clip_fp, 0u64)
+            }
+            return 0i64
+        } else if msg == WM_SETCURSOR {
+            if (lparam & 0xFFFFi64) == HTCLIENT && inbox.set_cursor != 0u64 {
+                let hcur = match inbox.mouse_mode {
+                    .Visible => match inbox.cursor_shape {
+                        .Default => inbox.cursor_arrow
+                        .Pointer => inbox.cursor_hand
+                        .Grabbing => inbox.cursor_sizeall
+                    }
+                    .Hidden | .Captured => 0u64
+                }
+                let sc_fp = inbox.set_cursor
+                let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+                let _ = WindowSys.win_set_cursor(sc_fp, hcur)
+                return 1i64
+            }
+        }
+
+        let d_fp = inbox.def_window_proc_w
+        let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
+        if d_fp != 0u64 {
+            WindowSys.win_def_window_proc_w(d_fp, hwnd, msg, wparam, lparam)
+        } else if def_fp != 0u64 {
+            WindowSys.win_def_window_proc_w(def_fp, hwnd, msg, wparam, lparam)
+        } else {
+            0i64
+        }
+    }
+}
+
+priv fn load_win32_procs(user32: DynLib, kernel32: DynLib) -> Win32Procs needs { std.Unsafe, Dl } fails { WindowError } {
+    Win32Procs {
+        register_class_ex_w: user32.sym("RegisterClassExW")?
+        unregister_class_w: user32.sym("UnregisterClassW")?
+        create_window_ex_w: user32.sym("CreateWindowExW")?
+        destroy_window: user32.sym("DestroyWindow")?
+        show_window: user32.sym("ShowWindow")?
+        update_window: user32.sym("UpdateWindow")?
+        set_window_text_w: user32.sym("SetWindowTextW")?
+        peek_message_w: user32.sym("PeekMessageW")?
+        translate_message: user32.sym("TranslateMessage")?
+        dispatch_message_w: user32.sym("DispatchMessageW")?
+        def_window_proc_w: user32.sym("DefWindowProcW")?
+        get_dc: user32.sym("GetDC")?
+        release_dc: user32.sym("ReleaseDC")?
+        get_window_long_ptr_w: user32.sym("GetWindowLongPtrW")?
+        set_window_long_ptr_w: user32.sym("SetWindowLongPtrW")?
+        set_window_pos: user32.sym("SetWindowPos")?
+        get_window_rect: user32.sym("GetWindowRect")?
+        get_client_rect: user32.sym("GetClientRect")?
+        adjust_window_rect_ex: user32.sym("AdjustWindowRectEx")?
+        client_to_screen: user32.sym("ClientToScreen")?
+        monitor_from_window: user32.sym("MonitorFromWindow")?
+        get_monitor_info_w: user32.sym("GetMonitorInfoW")?
+        set_process_dpi_awareness_context: user32.sym_opt("SetProcessDpiAwarenessContext")
+        get_dpi_for_window: user32.sym_opt("GetDpiForWindow")
+        load_cursor_w: user32.sym("LoadCursorW")?
+        set_cursor: user32.sym("SetCursor")?
+        show_cursor: user32.sym("ShowCursor")?
+        clip_cursor: user32.sym("ClipCursor")?
+        register_raw_input_devices: user32.sym_opt("RegisterRawInputDevices")
+        get_raw_input_data: user32.sym_opt("GetRawInputData")
+        get_key_state: user32.sym("GetKeyState")?
+        open_clipboard: user32.sym_opt("OpenClipboard")
+        close_clipboard: user32.sym_opt("CloseClipboard")
+        empty_clipboard: user32.sym_opt("EmptyClipboard")
+        get_clipboard_data: user32.sym_opt("GetClipboardData")
+        set_clipboard_data: user32.sym_opt("SetClipboardData")
+        global_alloc: kernel32.sym_opt("GlobalAlloc")
+        global_free: kernel32.sym_opt("GlobalFree")
+        global_lock: kernel32.sym_opt("GlobalLock")
+        global_unlock: kernel32.sym_opt("GlobalUnlock")
+    }
+}
+
+pub fn Win32State.open(desc: WindowDesc) -> Win32State needs { std.Unsafe, Dl, WindowSys } fails { WindowError } {
+    let user32_lib = DynLib.open("user32.dll")?
+    let kernel32_lib = try { DynLib.open("kernel32.dll")? } catch {
+        e => {
+            user32_lib.close()
+            fail e
+        }
+    }
+    let procs = try { load_win32_procs(user32_lib, kernel32_lib)? } catch {
+        e => {
+            kernel32_lib.close()
+            user32_lib.close()
+            fail e
+        }
+    }
+
+    if procs.set_process_dpi_awareness_context != 0u64 {
+        let _ = WindowSys.win_set_process_dpi_awareness_context(
+            procs.set_process_dpi_awareness_context,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        )
+    }
+
+    let hinstance: u64 = match std.os.target() {
+        .Windows => Dl.get_module_handle(0u64)
+        _ => 0u64
+    }
+    let wndproc_ptr: u64 = match std.os.target() {
+        .Windows => WindowSys.win32_wndproc_sym().raw()
+        _ => 0u64
+    }
+
+    let cursor_arrow = WindowSys.win_load_cursor_w(procs.load_cursor_w, 0u64, IDC_ARROW)
+    let cursor_hand = WindowSys.win_load_cursor_w(procs.load_cursor_w, 0u64, IDC_HAND)
+    let cursor_sizeall = WindowSys.win_load_cursor_w(procs.load_cursor_w, 0u64, IDC_SIZEALL)
+
+    let class_name_w = alloc_utf16_nul("GotaWindowClass")
+    if class_name_w == 0u64 {
+        kernel32_lib.close()
+        user32_lib.close()
+        fail WindowError.WindowCreateFailed { backend: "win32", detail: "failed allocating window class name" }
+    }
+
+    let wc = WndClassExW {
+        cb_size: 80u32
+        style: CS_OWNDC | CS_HREDRAW | CS_VREDRAW
+        wnd_proc: wndproc_ptr
+        cb_cls_extra: 0
+        cb_wnd_extra: 0
+        hinstance
+        hicon: 0u64
+        hcursor: cursor_arrow
+        hbr_background: 0u64
+        lpsz_menu_name: 0u64
+        lpsz_class_name: class_name_w
+        hicon_sm: 0u64
+    }
+    let _ = WindowSys.win_register_class_ex_w(procs.register_class_ex_w, wc)
+
+    let w = if desc.width == 0u32 { 1u32 } else { desc.width }
+    let h = if desc.height == 0u32 { 1u32 } else { desc.height }
+
+    let inbox = Win32Inbox {
+        width: w
+        height: h
+        fb_width: w
+        fb_height: h
+        scale: 1.0f32
+        closed: false
+        mouse_mode: .Visible
+        cursor_shape: .Default
+        cursor_arrow
+        cursor_hand
+        cursor_sizeall
+        def_window_proc_w: procs.def_window_proc_w
+        get_raw_input_data: procs.get_raw_input_data
+        set_cursor: procs.set_cursor
+        clip_cursor: procs.clip_cursor
+        get_client_rect: procs.get_client_rect
+        client_to_screen: procs.client_to_screen
+        get_key_state: procs.get_key_state
+        set_window_pos: procs.set_window_pos
+        events: []
+    }
+    let box_id = match std.hot.try_box_new<Win32Inbox>(move inbox) {
+        .Ok(id) => id
+        .Err(_) => {
+            WindowSys.free(class_name_w)
+            kernel32_lib.close()
+            user32_lib.close()
+            fail WindowError.WindowCreateFailed { backend: "win32", detail: "failed allocating Win32 inbox slot" }
+        }
+    }
+
+    let style = match desc.display_mode {
+        .Windowed => win32_windowed_style(desc.resizable)
+        .Borderless | .Fullscreen => WS_POPUP
+    }
+    let adj = WinRect { left: 0, top: 0, right: w.to_i32(), bottom: h.to_i32() }
+    let _ = WindowSys.win_adjust_window_rect_ex(procs.adjust_window_rect_ex, mut adj, style, 0, WS_EX_APPWINDOW)
+    let win_w = adj.right - adj.left
+    let win_h = adj.bottom - adj.top
+
+    let title_w = alloc_utf16_nul(desc.title)
+    let hwnd = WindowSys.win_create_window_ex_w(
+        procs.create_window_ex_w,
+        WS_EX_APPWINDOW,
+        class_name_w,
+        title_w,
+        style,
+        CW_USEDEFAULT,
+        CW_USEDEFAULT,
+        win_w,
+        win_h,
+        0u64,
+        0u64,
+        hinstance,
+        box_id,
+    )
+    if title_w != 0u64 {
+        WindowSys.free(title_w)
+    }
+    if hwnd == 0u64 {
+        let _ = std.hot.try_box_drop<Win32Inbox>(box_id)
+        WindowSys.free(class_name_w)
+        kernel32_lib.close()
+        user32_lib.close()
+        fail WindowError.WindowCreateFailed { backend: "win32", detail: "CreateWindowExW returned null" }
+    }
+
+    let hdc = WindowSys.win_get_dc(procs.get_dc, hwnd)
+    if hdc == 0u64 {
+        let _ = WindowSys.win_destroy_window(procs.destroy_window, hwnd)
+        let _ = std.hot.try_box_drop<Win32Inbox>(box_id)
+        WindowSys.free(class_name_w)
+        kernel32_lib.close()
+        user32_lib.close()
+        fail WindowError.WindowCreateFailed { backend: "win32", detail: "GetDC returned null" }
+    }
+
+    let dpi = if procs.get_dpi_for_window != 0u64 {
+        WindowSys.win_get_dpi_for_window(procs.get_dpi_for_window, hwnd)
+    } else {
+        96u32
+    }
+    let scale = if dpi > 0u32 { dpi.to_f32() / 96.0f32 } else { 1.0f32 }
+
+    let cli_rc = WinRect { left: 0, top: 0, right: w.to_i32(), bottom: h.to_i32() }
+    let _ = WindowSys.win_get_client_rect(procs.get_client_rect, hwnd, mut cli_rc)
+    let fb_w = std.num.max(1u32, (cli_rc.right - cli_rc.left).to_u32())
+    let fb_h = std.num.max(1u32, (cli_rc.bottom - cli_rc.top).to_u32())
+    let lw = std.num.max(1u32, std.f64.round(fb_w.to_f64() / scale.to_f64()).to_u32())
+    let lh = std.num.max(1u32, std.f64.round(fb_h.to_f64() / scale.to_f64()).to_u32())
+
+    match std.hot.try_box_take<Win32Inbox>(box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.scale = scale
+            m.fb_width = fb_w
+            m.fb_height = fb_h
+            m.width = lw
+            m.height = lh
+            let _ = std.hot.try_box_put<Win32Inbox>(box_id, move m)
+        }
+        .None => {}
+    }
+
+    if procs.register_raw_input_devices != 0u64 {
+        let rid: [RawInputDevice; 1] = [
+            RawInputDevice { usage_page: 1u16, usage: 2u16, flags: 0u32, hwnd_target: hwnd },
+        ]
+        let _ = WindowSys.win_register_raw_input_devices(procs.register_raw_input_devices, rid, 1u32, 16u32)
+    }
+
+    let saved_rect = WinRect { left: 0, top: 0, right: win_w, bottom: win_h }
+    let has_saved = WindowSys.win_get_window_rect(procs.get_window_rect, hwnd, mut saved_rect) != 0
+
+    let state = Win32State {
+        user32_lib: move user32_lib
+        kernel32_lib: move kernel32_lib
+        procs: move procs
+        box_id
+        hinstance
+        class_name_w
+        hwnd
+        hdc
+        width: lw
+        height: lh
+        fb_width: fb_w
+        fb_height: fb_h
+        scale
+        resizable: desc.resizable
+        vsync: desc.vsync
+        display_mode: desc.display_mode
+        mouse_mode: .Visible
+        cursor_shape: .Default
+        closed: false
+        cursor_hidden: false
+        saved_rect
+        has_saved_rect: has_saved
+        clipboard: ""
+    }
+
+    if desc.display_mode is .Fullscreen {
+        win32_apply_fullscreen_rect(mut state)
+    } else {
+        let _ = WindowSys.win_show_window(state.procs.show_window, state.hwnd, SW_SHOW)
+        let _ = WindowSys.win_update_window(state.procs.update_window, state.hwnd)
+    }
+    state
+}
+
+priv fn win32_apply_fullscreen_rect(mut s: Win32State) needs { std.Unsafe, WindowSys } {
+    let hmon = WindowSys.win_monitor_from_window(s.procs.monitor_from_window, s.hwnd, MONITOR_DEFAULTTONEAREST)
+    let mi = WinMonitorInfo {
+        cb_size: 40u32
+        rc_monitor: WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+        rc_work: WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+        dw_flags: 0u32
+    }
+    let _ = WindowSys.win_set_window_long_ptr_w(s.procs.set_window_long_ptr_w, s.hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE).to_i64())
+    if hmon != 0u64 && WindowSys.win_get_monitor_info_w(s.procs.get_monitor_info_w, hmon, mut mi) != 0 {
+        let mr = mi.rc_monitor
+        let _ = WindowSys.win_set_window_pos(
+            s.procs.set_window_pos,
+            s.hwnd,
+            0u64,
+            mr.left,
+            mr.top,
+            mr.right - mr.left,
+            mr.bottom - mr.top,
+            SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW,
+        )
+    } else {
+        let _ = WindowSys.win_show_window(s.procs.show_window, s.hwnd, SW_SHOW)
+    }
+}
+
+pub fn Win32State.set_display_mode(mut s: Win32State, mode: DisplayMode) needs { std.Unsafe, WindowSys } {
+    if s.display_mode == mode {
+        return
+    }
+    if !(s.display_mode is .Fullscreen) && s.hwnd != 0u64 {
+        let rc = WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+        if WindowSys.win_get_window_rect(s.procs.get_window_rect, s.hwnd, mut rc) != 0 {
+            s.saved_rect = rc
+            s.has_saved_rect = true
+        }
+    }
+    s.display_mode = mode
+    if s.hwnd == 0u64 {
+        return
+    }
+    match mode {
+        .Fullscreen => {
+            win32_apply_fullscreen_rect(mut s)
+        }
+        .Borderless => {
+            let _ = WindowSys.win_set_window_long_ptr_w(s.procs.set_window_long_ptr_w, s.hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE).to_i64())
+            if s.has_saved_rect {
+                let r = s.saved_rect
+                let _ = WindowSys.win_set_window_pos(
+                    s.procs.set_window_pos,
+                    s.hwnd,
+                    0u64,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_SHOWWINDOW,
+                )
+            }
+        }
+        .Windowed => {
+            let style = win32_windowed_style(s.resizable) | WS_VISIBLE
+            let _ = WindowSys.win_set_window_long_ptr_w(s.procs.set_window_long_ptr_w, s.hwnd, GWL_STYLE, style.to_i64())
+            if s.has_saved_rect {
+                let r = s.saved_rect
+                let _ = WindowSys.win_set_window_pos(
+                    s.procs.set_window_pos,
+                    s.hwnd,
+                    0u64,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_SHOWWINDOW,
+                )
+            }
+        }
+    }
+}
+
+pub fn Win32State.set_mouse_mode(mut s: Win32State, mode: MouseMode) needs { std.Unsafe, WindowSys } {
+    if s.mouse_mode == mode {
+        return
+    }
+    s.mouse_mode = mode
+    if s.box_id != 0u64 {
+        match std.hot.try_box_take<Win32Inbox>(s.box_id) {
+            .Some(ib) => {
+                let m = ib
+                m.mouse_mode = mode
+                let _ = std.hot.try_box_put<Win32Inbox>(s.box_id, move m)
+            }
+            .None => {}
+        }
+    }
+    if s.hwnd == 0u64 {
+        return
+    }
+    match mode {
+        .Visible => {
+            let _ = WindowSys.win_unclip_cursor(s.procs.clip_cursor, 0u64)
+            if s.cursor_hidden {
+                let _ = WindowSys.win_show_cursor(s.procs.show_cursor, 1)
+                s.cursor_hidden = false
+            }
+        }
+        .Hidden => {
+            let _ = WindowSys.win_unclip_cursor(s.procs.clip_cursor, 0u64)
+            if !s.cursor_hidden {
+                let _ = WindowSys.win_show_cursor(s.procs.show_cursor, 0)
+                s.cursor_hidden = true
+            }
+        }
+        .Captured => {
+            if !s.cursor_hidden {
+                let _ = WindowSys.win_show_cursor(s.procs.show_cursor, 0)
+                s.cursor_hidden = true
+            }
+            win32_clip_to_client(s.procs.clip_cursor, s.procs.get_client_rect, s.procs.client_to_screen, s.hwnd)
+        }
+    }
+}
+
+pub fn Win32State.set_cursor_shape(mut s: Win32State, shape: CursorShape) needs { std.Unsafe, WindowSys } {
+    if s.cursor_shape == shape {
+        return
+    }
+    s.cursor_shape = shape
+    let hcur: u64 = 0u64
+    if s.box_id != 0u64 {
+        match std.hot.try_box_take<Win32Inbox>(s.box_id) {
+            .Some(ib) => {
+                let m = ib
+                m.cursor_shape = shape
+                hcur = match shape {
+                    .Default => m.cursor_arrow
+                    .Pointer => m.cursor_hand
+                    .Grabbing => m.cursor_sizeall
+                }
+                let _ = std.hot.try_box_put<Win32Inbox>(s.box_id, move m)
+            }
+            .None => {}
+        }
+    }
+    if (s.mouse_mode is .Visible) && hcur != 0u64 {
+        let _ = WindowSys.win_set_cursor(s.procs.set_cursor, hcur)
+    }
+}
+
+pub fn Win32State.set_title(mut s: Win32State, title: str) needs { std.Unsafe, WindowSys } {
+    if s.hwnd == 0u64 {
+        return
+    }
+    let title_w = alloc_utf16_nul(title)
+    if title_w != 0u64 {
+        let _ = WindowSys.win_set_window_text_w(s.procs.set_window_text_w, s.hwnd, title_w)
+        WindowSys.free(title_w)
+    }
+}
+
+pub fn Win32State.set_clipboard(mut s: Win32State, text: str) -> bool needs { std.Unsafe, WindowSys } {
+    s.clipboard = text.clone()
+    if s.hwnd == 0u64
+        || s.procs.open_clipboard == 0u64
+        || s.procs.close_clipboard == 0u64
+        || s.procs.empty_clipboard == 0u64
+        || s.procs.set_clipboard_data == 0u64
+        || s.procs.global_alloc == 0u64
+        || s.procs.global_lock == 0u64
+        || s.procs.global_unlock == 0u64
+    {
+        return true
+    }
+    if WindowSys.win_open_clipboard(s.procs.open_clipboard, s.hwnd) == 0 {
+        return false
+    }
+    let _ = WindowSys.win_empty_clipboard(s.procs.empty_clipboard)
+    let units = utf8_to_utf16_nul(text)
+    let byte_len = units.len() * 2u64
+    let hmem = WindowSys.win_global_alloc(s.procs.global_alloc, GMEM_MOVEABLE, byte_len)
+    if hmem == 0u64 {
+        let _ = WindowSys.win_close_clipboard(s.procs.close_clipboard)
+        return false
+    }
+    let ptr = WindowSys.win_global_lock(s.procs.global_lock, hmem)
+    if ptr != 0u64 {
+        let dst = std.ffi.MutPtr.from_raw<u16>(ptr)
+        for i in 0u64..units.len() {
+            dst.write_at(i, units[i])
+        }
+        let _ = WindowSys.win_global_unlock(s.procs.global_unlock, hmem)
+    }
+    let res = WindowSys.win_set_clipboard_data(s.procs.set_clipboard_data, CF_UNICODETEXT, hmem)
+    if res == 0u64 && s.procs.global_free != 0u64 {
+        let _ = WindowSys.win_global_free(s.procs.global_free, hmem)
+    }
+    let _ = WindowSys.win_close_clipboard(s.procs.close_clipboard)
+    res != 0u64
+}
+
+pub fn Win32State.get_clipboard(mut s: Win32State) -> str needs { std.Unsafe, WindowSys } {
+    if s.hwnd == 0u64
+        || s.procs.open_clipboard == 0u64
+        || s.procs.close_clipboard == 0u64
+        || s.procs.get_clipboard_data == 0u64
+        || s.procs.global_lock == 0u64
+        || s.procs.global_unlock == 0u64
+    {
+        return s.clipboard.clone()
+    }
+    if WindowSys.win_open_clipboard(s.procs.open_clipboard, s.hwnd) == 0 {
+        return s.clipboard.clone()
+    }
+    let hdata = WindowSys.win_get_clipboard_data(s.procs.get_clipboard_data, CF_UNICODETEXT)
+    if hdata != 0u64 {
+        let ptr = WindowSys.win_global_lock(s.procs.global_lock, hdata)
+        if ptr != 0u64 {
+            let src = std.ffi.Ptr.from_raw<u16>(ptr)
+            let units: Vec<u16> = []
+            let i: u64 = 0u64
+            while i < 65536u64 {
+                let u = src.read_at(i)
+                if u == 0u16 {
+                    break
+                }
+                units.push(u)
+                i += 1u64
+            }
+            let _ = WindowSys.win_global_unlock(s.procs.global_unlock, hdata)
+            s.clipboard = utf16_to_utf8(units.view_of())
+        }
+    }
+    let _ = WindowSys.win_close_clipboard(s.procs.close_clipboard)
+    s.clipboard.clone()
+}
+
+pub fn Win32State.poll_events(mut s: Win32State, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
+    if s.hwnd == 0u64 {
+        return
+    }
+    let msg = WinMsg {
+        hwnd: 0u64
+        message: 0u32
+        pad0: 0u32
+        wparam: 0u64
+        lparam: 0i64
+        time: 0u32
+        pt_x: 0
+        pt_y: 0
+        pad1: 0u32
+    }
+    while WindowSys.win_peek_message_w(s.procs.peek_message_w, mut msg, s.hwnd, 0u32, 0u32, PM_REMOVE) != 0 {
+        let _ = WindowSys.win_translate_message(s.procs.translate_message, msg)
+        let _ = WindowSys.win_dispatch_message_w(s.procs.dispatch_message_w, msg)
+    }
+    if s.box_id != 0u64 {
+        match std.hot.try_box_take<Win32Inbox>(s.box_id) {
+            .Some(ib) => {
+                let m = ib
+                s.width = m.width
+                s.height = m.height
+                s.fb_width = m.fb_width
+                s.fb_height = m.fb_height
+                s.scale = m.scale
+                if m.closed {
+                    s.closed = true
+                }
+                let evs = move m.events
+                m.events = []
+                let _ = std.hot.try_box_put<Win32Inbox>(s.box_id, move m)
+                for i in 0u64..evs.len() {
+                    out.push(evs[i])
+                }
+            }
+            .None => {}
+        }
+    }
+}
+
+pub fn Win32State.close(mut s: Win32State) needs { std.Unsafe, Dl, WindowSys } {
+    if s.mouse_mode is .Captured {
+        let _ = WindowSys.win_unclip_cursor(s.procs.clip_cursor, 0u64)
+        s.mouse_mode = .Visible
+    }
+    if s.cursor_hidden {
+        let _ = WindowSys.win_show_cursor(s.procs.show_cursor, 1)
+        s.cursor_hidden = false
+    }
+    if s.hdc != 0u64 && s.hwnd != 0u64 {
+        let _ = WindowSys.win_release_dc(s.procs.release_dc, s.hwnd, s.hdc)
+        s.hdc = 0u64
+    }
+    if s.hwnd != 0u64 {
+        let _ = WindowSys.win_set_window_long_ptr_w(s.procs.set_window_long_ptr_w, s.hwnd, GWLP_USERDATA, 0i64)
+        let _ = WindowSys.win_destroy_window(s.procs.destroy_window, s.hwnd)
+        s.hwnd = 0u64
+    }
+    if s.box_id != 0u64 {
+        let _ = std.hot.try_box_drop<Win32Inbox>(s.box_id)
+        s.box_id = 0u64
+    }
+    if s.class_name_w != 0u64 {
+        let _ = WindowSys.win_unregister_class_w(s.procs.unregister_class_w, s.class_name_w, s.hinstance)
+        WindowSys.free(s.class_name_w)
+        s.class_name_w = 0u64
+    }
+    s.kernel32_lib.close()
+    s.user32_lib.close()
+    s.closed = true
+}

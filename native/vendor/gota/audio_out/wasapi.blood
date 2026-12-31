@@ -1,0 +1,413 @@
+namespace gota.audio_out
+
+priv const COINIT_MULTITHREADED: u32 = 0x0
+priv const CLSCTX_ALL: u32 = 23
+priv const E_RENDER: i32 = 0
+priv const E_CONSOLE: i32 = 0
+
+priv const AUDCLNT_SHAREMODE_SHARED: i32 = 0
+priv const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x00040000
+priv const AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM: u32 = 0x80000000
+priv const AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY: u32 = 0x08000000
+
+priv const WAVE_FORMAT_PCM: u16 = 0x0001
+priv const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003
+priv const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE
+
+priv const CLSID_MM_DEVICE_ENUMERATOR: ComGuid = ComGuid {
+    data1: 0xBCDE0395u32
+    data2: 0xE52Fu16
+    data3: 0x467Cu16
+    data4: [0x8Eu8, 0x3Du8, 0xC4u8, 0x57u8, 0x92u8, 0x91u8, 0x69u8, 0x2Eu8]
+}
+
+priv const IID_IMM_DEVICE_ENUMERATOR: ComGuid = ComGuid {
+    data1: 0xA95664D2u32
+    data2: 0x9614u16
+    data3: 0x4F35u16
+    data4: [0xA7u8, 0x46u8, 0xDEu8, 0x8Du8, 0xB6u8, 0x36u8, 0x17u8, 0xE6u8]
+}
+
+priv const IID_IAUDIO_CLIENT: ComGuid = ComGuid {
+    data1: 0x1CB9AD4Cu32
+    data2: 0xDBFAu16
+    data3: 0x4C32u16
+    data4: [0xB1u8, 0x78u8, 0xC2u8, 0xF5u8, 0x68u8, 0xA7u8, 0x03u8, 0xB2u8]
+}
+
+priv const IID_IAUDIO_RENDER_CLIENT: ComGuid = ComGuid {
+    data1: 0xF294ACFCu32
+    data2: 0x3146u16
+    data3: 0x4483u16
+    data4: [0xA7u8, 0xBFu8, 0xADu8, 0xDCu8, 0xA7u8, 0xC2u8, 0x60u8, 0xE2u8]
+}
+
+priv struct WasapiDevice {
+    pub ole32_lib: u64
+    pub kernel32_lib: u64
+    pub co_uninit_fp: u64
+    pub wait_single_fp: u64
+    pub close_handle_fp: u64
+    pub com_owned: bool
+    pub audio_client: u64
+    pub render_client: u64
+    pub event_handle: u64
+    pub buffer_frames: u32
+    pub channels: u16
+    pub is_float: bool
+    pub actual_rate: u32
+}
+
+priv fn com_vtable_fn(obj: u64, slot: u64) -> u64 needs { std.Unsafe } {
+    let vtbl = std.ffi.Ptr.from_raw<u64>(obj).read()
+    std.ffi.Ptr.from_raw<u64>(vtbl + slot * 8u64).read()
+}
+
+priv fn com_release_obj(obj: u64) needs { std.Unsafe, AudioSys } {
+    if obj != 0u64 {
+        let fp = com_vtable_fn(obj, 2u64)
+        let _ = AudioSys.com_release(fp, obj)
+    }
+}
+
+priv fn make_wfx(rate: u32, is_float: bool) -> WaveFormatEx {
+    let bits: u16 = if is_float { 32u16 } else { 16u16 }
+    let align: u16 = 2u16 * (bits / 8u16)
+    WaveFormatEx {
+        w_format_tag: if is_float { WAVE_FORMAT_IEEE_FLOAT } else { WAVE_FORMAT_PCM }
+        n_channels: 2u16
+        n_samples_per_sec: rate
+        n_avg_bytes_per_sec: rate * align.to_u32()
+        n_block_align: align
+        w_bits_per_sample: bits
+        cb_size: 0u16
+    }
+}
+
+priv fn mix_fmt_is_float(fmt_ptr: u64) -> bool needs { std.Unsafe } {
+    let tag = std.ffi.Ptr.from_raw<u16>(fmt_ptr).read()
+    if tag == WAVE_FORMAT_IEEE_FLOAT {
+        return true
+    }
+    if tag == WAVE_FORMAT_EXTENSIBLE {
+        let sub_data1 = std.ffi.Ptr.from_raw<u32>(fmt_ptr + 24u64).read()
+        return sub_data1 == 3u32
+    }
+    false
+}
+
+priv fn open_wasapi(cfg: AudioConfig) -> WasapiDevice needs { std.Unsafe, AudioSys } fails { AudioError } {
+    let ole32_lib = dl_open("ole32.dll")?
+    let kernel32_lib = try { dl_open("kernel32.dll")? } catch {
+        e => {
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+
+    let co_init_fp = try { dl_sym(ole32_lib, "ole32.dll", "CoInitializeEx")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let co_uninit_fp = try { dl_sym(ole32_lib, "ole32.dll", "CoUninitialize")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let co_create_fp = try { dl_sym(ole32_lib, "ole32.dll", "CoCreateInstance")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let co_free_fp = try { dl_sym(ole32_lib, "ole32.dll", "CoTaskMemFree")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let create_event_fp = try { dl_sym(kernel32_lib, "kernel32.dll", "CreateEventW")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let wait_single_fp = try { dl_sym(kernel32_lib, "kernel32.dll", "WaitForSingleObject")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+    let close_handle_fp = try { dl_sym(kernel32_lib, "kernel32.dll", "CloseHandle")? } catch {
+        e => {
+            dl_close(kernel32_lib)
+            dl_close(ole32_lib)
+            fail e
+        }
+    }
+
+    let hr_init = AudioSys.ole_co_initialize_ex(co_init_fp, 0u64, COINIT_MULTITHREADED)
+    let com_owned = hr_init == 0 || hr_init == 1
+    if !com_owned && hr_init != -2147417850 {
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "CoInitializeEx failed ($hr_init)" }
+    }
+
+    let enumerator: u64 = 0u64
+    let hr_enum = AudioSys.ole_co_create_instance(
+        co_create_fp,
+        CLSID_MM_DEVICE_ENUMERATOR,
+        0u64,
+        CLSCTX_ALL,
+        IID_IMM_DEVICE_ENUMERATOR,
+        mut enumerator,
+    )
+    if hr_enum < 0 || enumerator == 0u64 {
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "CoCreateInstance(MMDeviceEnumerator) failed ($hr_enum)" }
+    }
+
+    let device: u64 = 0u64
+    let hr_dev = AudioSys.imm_get_default_endpoint(com_vtable_fn(enumerator, 4u64), enumerator, E_RENDER, E_CONSOLE, mut device)
+    com_release_obj(enumerator)
+    if hr_dev < 0 || device == 0u64 {
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "GetDefaultAudioEndpoint failed ($hr_dev)" }
+    }
+
+    let audio_client: u64 = 0u64
+    let hr_ac = AudioSys.imm_activate(com_vtable_fn(device, 3u64), device, IID_IAUDIO_CLIENT, CLSCTX_ALL, 0u64, mut audio_client)
+    com_release_obj(device)
+    if hr_ac < 0 || audio_client == 0u64 {
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IMMDevice.Activate(IAudioClient) failed ($hr_ac)" }
+    }
+
+    let dur_100ns = (cfg.block_frames.to_u64() * 20_000_000u64 / std.num.max(1u64, cfg.sample_rate.to_u64())).to_i64()
+    let auto_flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+
+    let channels: u16 = 2u16
+    let is_float = true
+    let actual_rate = cfg.sample_rate
+
+    let wfx_f32 = make_wfx(cfg.sample_rate, true)
+    let hr_open = AudioSys.ac_initialize_wfx(
+        com_vtable_fn(audio_client, 3u64),
+        audio_client,
+        AUDCLNT_SHAREMODE_SHARED,
+        auto_flags,
+        dur_100ns,
+        0i64,
+        wfx_f32,
+        0u64,
+    )
+    if hr_open < 0 {
+        is_float = false
+        let wfx_i16 = make_wfx(cfg.sample_rate, false)
+        hr_open = AudioSys.ac_initialize_wfx(
+            com_vtable_fn(audio_client, 3u64),
+            audio_client,
+            AUDCLNT_SHAREMODE_SHARED,
+            auto_flags,
+            dur_100ns,
+            0i64,
+            wfx_i16,
+            0u64,
+        )
+    }
+    if hr_open < 0 {
+        let mix_ptr: u64 = 0u64
+        let hr_mix = AudioSys.ac_get_mix_format(com_vtable_fn(audio_client, 8u64), audio_client, mut mix_ptr)
+        if hr_mix >= 0 && mix_ptr != 0u64 {
+            channels = std.ffi.Ptr.from_raw<u16>(mix_ptr + 2u64).read()
+            actual_rate = std.ffi.Ptr.from_raw<u32>(mix_ptr + 4u64).read()
+            is_float = mix_fmt_is_float(mix_ptr)
+            hr_open = AudioSys.ac_initialize_ptr(
+                com_vtable_fn(audio_client, 3u64),
+                audio_client,
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                dur_100ns,
+                0i64,
+                mix_ptr,
+                0u64,
+            )
+            AudioSys.ole_co_task_mem_free(co_free_fp, mix_ptr)
+        }
+    }
+    if hr_open < 0 {
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IAudioClient.Initialize failed ($hr_open)" }
+    }
+
+    let event_handle = AudioSys.k32_create_event_w(create_event_fp, 0u64, 0, 0, 0u64)
+    if event_handle == 0u64 {
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "CreateEventW failed" }
+    }
+
+    let hr_ev = AudioSys.ac_set_event_handle(com_vtable_fn(audio_client, 13u64), audio_client, event_handle)
+    if hr_ev < 0 {
+        let _ = AudioSys.k32_close_handle(close_handle_fp, event_handle)
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IAudioClient.SetEventHandle failed ($hr_ev)" }
+    }
+
+    let buffer_frames: u32 = 0u32
+    let hr_bs = AudioSys.ac_get_buffer_size(com_vtable_fn(audio_client, 4u64), audio_client, mut buffer_frames)
+    if hr_bs < 0 || buffer_frames == 0u32 {
+        let _ = AudioSys.k32_close_handle(close_handle_fp, event_handle)
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IAudioClient.GetBufferSize failed ($hr_bs)" }
+    }
+
+    let render_client: u64 = 0u64
+    let hr_rc = AudioSys.ac_get_service(com_vtable_fn(audio_client, 14u64), audio_client, IID_IAUDIO_RENDER_CLIENT, mut render_client)
+    if hr_rc < 0 || render_client == 0u64 {
+        let _ = AudioSys.k32_close_handle(close_handle_fp, event_handle)
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IAudioClient.GetService(IAudioRenderClient) failed ($hr_rc)" }
+    }
+
+    let hr_start = AudioSys.ac_start(com_vtable_fn(audio_client, 10u64), audio_client)
+    if hr_start < 0 {
+        com_release_obj(render_client)
+        let _ = AudioSys.k32_close_handle(close_handle_fp, event_handle)
+        com_release_obj(audio_client)
+        if com_owned { AudioSys.ole_co_uninitialize(co_uninit_fp) }
+        dl_close(kernel32_lib)
+        dl_close(ole32_lib)
+        fail AudioError.DeviceOpenFailed { backend: "wasapi", detail: "IAudioClient.Start failed ($hr_start)" }
+    }
+
+    WasapiDevice {
+        ole32_lib
+        kernel32_lib
+        co_uninit_fp
+        wait_single_fp
+        close_handle_fp
+        com_owned
+        audio_client
+        render_client
+        event_handle
+        buffer_frames
+        channels: if channels == 0u16 { 2u16 } else { channels }
+        is_float
+        actual_rate: if actual_rate == 0u32 { cfg.sample_rate } else { actual_rate }
+    }
+}
+
+priv fn wasapi_write_i16(dev: WasapiDevice, samples: [i16]) -> bool needs { std.Unsafe, AudioSys } {
+    let total_frames = samples.len / 2u64
+    let written: u64 = 0u64
+    let waits: u32 = 0u32
+    let ch = dev.channels.to_u64()
+    while written < total_frames {
+        let padding: u32 = 0u32
+        let hr_pad = AudioSys.ac_get_current_padding(com_vtable_fn(dev.audio_client, 6u64), dev.audio_client, mut padding)
+        if hr_pad < 0 {
+            return false
+        }
+        let avail = if dev.buffer_frames > padding { (dev.buffer_frames - padding).to_u64() } else { 0u64 }
+        if avail == 0u64 {
+            let _ = AudioSys.k32_wait_for_single_object(dev.wait_single_fp, dev.event_handle, 50u32)
+            waits += 1u32
+            if waits > 20u32 {
+                return false
+            }
+            continue
+        }
+        waits = 0u32
+        let rem = total_frames - written
+        let chunk = if avail < rem { avail } else { rem }
+        let data_ptr: u64 = 0u64
+        let hr_get = AudioSys.rc_get_buffer(com_vtable_fn(dev.render_client, 3u64), dev.render_client, chunk.to_u32(), mut data_ptr)
+        if hr_get < 0 || data_ptr == 0u64 {
+            return false
+        }
+        if dev.is_float {
+            let dst = std.ffi.MutPtr.from_raw<f32>(data_ptr)
+            for f in 0u64..chunk {
+                let sidx = (written + f) * 2u64
+                let l = samples[sidx].to_f32() / 32768.0f32
+                let r = samples[sidx + 1u64].to_f32() / 32768.0f32
+                let base = f * ch
+                dst.write_at(base, l)
+                if ch >= 2u64 {
+                    dst.write_at(base + 1u64, r)
+                }
+                for c in 2u64..ch {
+                    dst.write_at(base + c, 0.0f32)
+                }
+            }
+        } else {
+            let dst = std.ffi.MutPtr.from_raw<i16>(data_ptr)
+            for f in 0u64..chunk {
+                let sidx = (written + f) * 2u64
+                let l = samples[sidx]
+                let r = samples[sidx + 1u64]
+                let base = f * ch
+                dst.write_at(base, l)
+                if ch >= 2u64 {
+                    dst.write_at(base + 1u64, r)
+                }
+                for c in 2u64..ch {
+                    dst.write_at(base + c, 0i16)
+                }
+            }
+        }
+        let hr_rel = AudioSys.rc_release_buffer(com_vtable_fn(dev.render_client, 4u64), dev.render_client, chunk.to_u32(), 0u32)
+        if hr_rel < 0 {
+            return false
+        }
+        written += chunk
+    }
+    true
+}
+
+priv fn wasapi_close(dev: WasapiDevice) needs { std.Unsafe, AudioSys } {
+    if dev.audio_client != 0u64 {
+        let _ = AudioSys.ac_stop(com_vtable_fn(dev.audio_client, 11u64), dev.audio_client)
+    }
+    com_release_obj(dev.render_client)
+    com_release_obj(dev.audio_client)
+    if dev.event_handle != 0u64 {
+        let _ = AudioSys.k32_close_handle(dev.close_handle_fp, dev.event_handle)
+    }
+    if dev.com_owned && dev.co_uninit_fp != 0u64 {
+        AudioSys.ole_co_uninitialize(dev.co_uninit_fp)
+    }
+    dl_close(dev.kernel32_lib)
+    dl_close(dev.ole32_lib)
+}
