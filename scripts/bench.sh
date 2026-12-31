@@ -74,7 +74,7 @@ new Promise((resolve, reject) => {
       reject(new Error('App error: ' + prob.textContent.trim()));
       return;
     }
-    if (window.__yendor && !document.getElementById('loader')) {
+    if (window.__yendor && window.__yendor.ready) {
       resolve('ready');
       return;
     }
@@ -345,13 +345,14 @@ run_cr_scene() {
   printf '%s\n' "$raw_out" >> "$TMP_DIR/cr_raw.ndjson"
 }
 
+BENCH_QUERY="${BENCH_QUERY:-}"
 SHOT_GAME=""
 if [ -n "$SHOTS_PREFIX" ]; then
   SHOT_GAME="build/bench-${SHOTS_PREFIX}-game.png"
 fi
 
-run_cr_scene "game-1080p" "Gameplay" "" 1920 1080 1 "$SHOT_GAME"
-run_cr_scene "game-720p" "Gameplay" "" 1280 720 0 ""
+run_cr_scene "game-1080p" "Gameplay" "${BENCH_QUERY}" 1920 1080 1 "$SHOT_GAME"
+run_cr_scene "game-720p" "Gameplay" "${BENCH_QUERY}" 1280 720 0 ""
 
 ab close >/dev/null 2>&1 || true
 AB_OPEN=0
@@ -443,7 +444,7 @@ for (const sc of scenes) {
         reject(new Error('App error: ' + prob.textContent.trim()));
         return;
       }
-      if (window.__yendor && !document.getElementById('loader')) {
+      if (window.__yendor && window.__yendor.ready) {
         setTimeout(startBench, 350);
         return;
       }

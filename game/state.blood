@@ -16,14 +16,10 @@ pub struct State {
     pub wyaw: f32,
     pub w_target_yaw: f32,
     pub step_t: f32,
+    pub move_blend: f32,
     pub walk_phase: f32,
     pub attack_t: f32,
     pub hit_t: f32,
-    pub prev_hp: i32,
-    pub prev_end_state: u8,
-    pub pad0: u8,
-    pub pad1: u8,
-    pub pad2: u8,
     pub cam_x: f32,
     pub cam_z: f32,
     pub zoom_t: f32,
@@ -41,11 +37,10 @@ pub fn State.snap_to_hero(mut s: State) {
     s.wyaw = 2.55
     s.w_target_yaw = 2.55
     s.step_t = 0.0
+    s.move_blend = 0.0
     s.walk_phase = 0.0
     s.attack_t = 0.0
     s.hit_t = 0.0
-    s.prev_hp = s.sim.hp
-    s.prev_end_state = s.sim.end_state
     s.cam_x = s.wx
     s.cam_z = s.wz
     s.zoom_t = s.input.zoom_target
@@ -322,7 +317,9 @@ pub fn State.step(
     let .Some(inv_h) = mat4_invert(h_vp) else { s.inv_hud_vp = mat4_identity(); return 0 }
     s.inv_hud_vp = inv_h
 
-    let move_blend = if s.step_t > 0.0 { 1.0 } else { 0.0 }
+    let move_target = if s.step_t > 0.0 { 1.0 } else { 0.0 }
+    let move_rate = if move_target > s.move_blend { 18.0 } else { 10.0 }
+    s.move_blend = lerpf(s.move_blend, move_target, minf(1.0, cl_dt * move_rate))
     let written = emit_rogue_frame(
         s.sim,
         s.input,
@@ -333,7 +330,7 @@ pub fn State.step(
         s.wx,
         s.wz,
         s.wyaw,
-        move_blend,
+        s.move_blend,
         s.walk_phase,
         s.attack_t,
         s.hit_t,

@@ -311,16 +311,6 @@ pub fn ray_hit_plane_y(ray: Ray3, plane_y: f32) -> Option<Vec3> {
     .Some(ray.origin.add(ray.dir.scale(t)))
 }
 
-pub fn ray_hit_sphere(ray: Ray3, center: Vec3, radius: f32) -> bool {
-    let oc = ray.origin.sub(center)
-    let b = oc.dot(ray.dir)
-    let c = oc.dot(oc) - radius * radius
-    let disc = b * b - c
-    if disc < 0.0 { return false }
-    let t = -b - sqrtf(disc)
-    t > 0.0 || (-b + sqrtf(disc)) > 0.0
-}
-
 pub fn mat4_transform_point(mat: Mat4, p: Vec3) -> Vec3 {
     let m = mat.m
     let x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]

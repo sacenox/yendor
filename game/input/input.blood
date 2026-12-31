@@ -69,7 +69,6 @@ pub struct InputState {
     pub hover_tile_x: i32,
     pub hover_tile_y: i32,
     pub hover_hud_btn: i32,
-    pub active_hud_btn: i32,
     pub btn_flash: [f32; 4],
     pub zoom_target: f32,
     pub running: u8,
@@ -114,7 +113,6 @@ pub fn InputState.init(mut inp: InputState) {
     inp.hover_tile_x = -1
     inp.hover_tile_y = -1
     inp.hover_hud_btn = HUD_BTN_NONE
-    inp.active_hud_btn = HUD_BTN_NONE
     inp.btn_flash = [0.0; 4]
     inp.zoom_target = 0.40
     inp.running = 0
@@ -186,7 +184,6 @@ pub fn InputState.clear_hover_state(mut inp: InputState) {
     inp.hover_tile_x = -1
     inp.hover_tile_y = -1
     inp.hover_hud_btn = HUD_BTN_NONE
-    inp.active_hud_btn = HUD_BTN_NONE
     inp.hover_row = -1
     inp.hover_action_btn = -1
     inp.hover_rip_restart = 0
@@ -1003,7 +1000,6 @@ pub fn handle_pointer_event(
         inp.hover_tile_x = -1
         inp.hover_tile_y = -1
         if kind == PTR_DOWN && button == 0 {
-            inp.active_hud_btn = hud_hit
             trigger_hud_action(mut inp, mut sim, hud_hit)
         }
         return false

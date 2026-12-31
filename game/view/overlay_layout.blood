@@ -59,20 +59,48 @@ pub fn overlay_action_btn_rect(panel: UiRect, btn_idx: i32, total: i32) -> UiRec
     UiRect { x: sx, y: sy, w: bw, h: 30.0 }
 }
 
+pub fn rip_is_stacked(fw: f32, fh: f32) -> bool {
+    (fw / maxf(fh, 1.0)) < 1.12
+}
+
 pub fn rip_restart_btn_rect(fw: f32, fh: f32) -> UiRect {
-    let bw = clampf(fw * 0.24, 240.0, 320.0)
-    let bh: f32 = 42.0
-    UiRect { x: (fw - bw) * 0.5, y: fh - 64.0, w: bw, h: bh }
+    let bw = clampf(fw * 0.25, 224.0, 310.0)
+    let bh: f32 = 38.0
+    UiRect { x: (fw - bw) * 0.5, y: fh - 50.0, w: bw, h: bh }
 }
 
 pub fn rip_pack_panel_rect(fw: f32, fh: f32) -> UiRect {
-    let pw = clampf(fw * 0.27, 250.0, 355.0)
-    let ph = clampf(fh * 0.72, 360.0, 520.0)
-    UiRect { x: clampf(fw * 0.025, 18.0, 42.0), y: clampf(fh * 0.10, 44.0, 82.0), w: pw, h: ph }
+    if rip_is_stacked(fw, fh) {
+        let margin: f32 = 16.0
+        let gap: f32 = 14.0
+        let pw = (fw - margin * 2.0 - gap) * 0.5
+        let py = fh * 0.56
+        let ph = maxf(210.0, fh - py - 66.0)
+        return UiRect { x: margin, y: py, w: pw, h: ph }
+    }
+    let aspect = fw / maxf(fh, 1.0)
+    let frac = if aspect < 1.50 { 0.235 } else { 0.262 }
+    let margin = clampf(fw * 0.018, 14.0, 34.0)
+    let pw = clampf(fw * frac, 220.0, 348.0)
+    let py = clampf(fh * 0.075, 28.0, 66.0)
+    let ph = clampf(fh - py - 74.0, 340.0, 540.0)
+    UiRect { x: margin, y: py, w: pw, h: ph }
 }
 
 pub fn rip_score_panel_rect(fw: f32, fh: f32) -> UiRect {
-    let pw = clampf(fw * 0.27, 250.0, 355.0)
-    let ph = clampf(fh * 0.72, 360.0, 520.0)
-    UiRect { x: fw - pw - clampf(fw * 0.025, 18.0, 42.0), y: clampf(fh * 0.10, 44.0, 82.0), w: pw, h: ph }
+    if rip_is_stacked(fw, fh) {
+        let margin: f32 = 16.0
+        let gap: f32 = 14.0
+        let pw = (fw - margin * 2.0 - gap) * 0.5
+        let py = fh * 0.56
+        let ph = maxf(210.0, fh - py - 66.0)
+        return UiRect { x: margin + pw + gap, y: py, w: pw, h: ph }
+    }
+    let aspect = fw / maxf(fh, 1.0)
+    let frac = if aspect < 1.50 { 0.235 } else { 0.262 }
+    let margin = clampf(fw * 0.018, 14.0, 34.0)
+    let pw = clampf(fw * frac, 220.0, 348.0)
+    let py = clampf(fh * 0.075, 28.0, 66.0)
+    let ph = clampf(fh - py - 74.0, 340.0, 540.0)
+    UiRect { x: fw - pw - margin, y: py, w: pw, h: ph }
 }

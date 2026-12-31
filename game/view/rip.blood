@@ -65,8 +65,18 @@ pub fn emit_rip_monolith_frame(
 ) -> u32 {
     let is_win = sim.end_state == END_VICTORY
     let aspect = fw / maxf(fh, 1.0)
-    let eye = vec3(0.0, 2.15, 7.15)
-    let target = vec3(0.0, 1.88, 0.0)
+    let stacked = rip_is_stacked(fw, fh)
+    let eye_z = if stacked {
+        11.2 / maxf(aspect, 0.72)
+    } else if aspect < 1.55 {
+        7.35 * (1.58 / maxf(aspect, 1.05))
+    } else {
+        7.35
+    }
+    let eye_y = if stacked { 1.35 } else { 2.02 }
+    let target_y = if stacked { 0.45 } else { 1.72 }
+    let eye = vec3(0.0, eye_y, eye_z)
+    let target = vec3(0.0, target_y, 0.0)
     let proj = mat4_perspective(36.0 * DEG_TO_RAD, aspect, 0.5, 60.0)
     let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
     let vp = mat4_mul(proj, view)

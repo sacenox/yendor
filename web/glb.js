@@ -171,7 +171,7 @@ function bindVaoAttributes(gl, vao, indexBuffer, attrs, instanceVbo) {
   }
 }
 
-export async function loadGlb(gl, url, fallbacks, instanceVbo) {
+export async function loadGlb(gl, url, fallbacks, instanceVbo, allowDoubleSided = false) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Loading ${url} failed with status ${response.status}.`);
   const buffer = await response.arrayBuffer();
@@ -248,7 +248,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
       alphaMode: transmission > 0.1 ? 'BLEND' : (mat.alphaMode ?? 'OPAQUE'),
       alphaCutoff: mat.alphaCutoff ?? 0.5,
       transmission,
-      doubleSided: Boolean(mat.doubleSided),
+      doubleSided: (transmission > 0.1 || mat.alphaMode === 'BLEND' || allowDoubleSided) ? Boolean(mat.doubleSided) : false,
       normalScale: mat.normalTexture?.scale ?? 1.0,
       hasNormalMap: normalTex !== null,
       baseMap: texAt(pbr.baseColorTexture) ?? fallbacks.whiteSrgb,

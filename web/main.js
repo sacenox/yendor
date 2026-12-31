@@ -41,6 +41,20 @@ function clearProblem() {
   problemEl.hidden = true;
 }
 
+const DOUBLE_SIDED_ASSETS = new Set([
+  'wanderer',
+  'monsters-phantom',
+  'monsters-early-bat',
+  'monsters-early-kestrel',
+  'monsters-dragon',
+  'monsters-deep-griffin',
+  'monsters-late-flytrap',
+  'monsters-late-nymph',
+  'monsters-late-wraith',
+  'monsters-deep-vampire',
+  'rip-monolith',
+]);
+
 function mapKeyCode(key) {
   if (key.length === 1) {
     const c = key.charCodeAt(0);
@@ -139,7 +153,8 @@ async function boot() {
     const failures = [];
     await Promise.all(manifest.map(async entry => {
       try {
-        const asset = await loadGlb(gl, entry.path, targetGpu.fallbacks, targetGpu.instanceVbo);
+        const allowDs = DOUBLE_SIDED_ASSETS.has(entry.name);
+        const asset = await loadGlb(gl, entry.path, targetGpu.fallbacks, targetGpu.instanceVbo, allowDs);
         targetGpu.setAsset(entry.id, asset);
       } catch (err) {
         failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);

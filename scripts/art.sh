@@ -81,10 +81,6 @@ chmod -R a-w "$stage/docs/concepts"
 
 cp -a "$repo/scripts/baku.sh" "$stage/scripts/baku.sh"
 chmod 555 "$stage/scripts/baku.sh"
-if [ -f "$repo/scripts/tool.sh" ]; then
-  cp -a "$repo/scripts/tool.sh" "$stage/scripts/tool.sh"
-  chmod 555 "$stage/scripts/tool.sh"
-fi
 if [ -d "$repo/tools" ]; then
   cp -a "$repo/tools" "$stage/tools"
   chmod -R a-w "$stage/tools"
