@@ -1,6 +1,6 @@
 # `gota.window`
 
-Standalone native window and input package in Blood (`0.0.28`) with zero link-time OS display dependencies.
+Standalone native window and input package in Blood (`0.0.29`) with zero link-time OS display dependencies.
 
 ## Architecture
 

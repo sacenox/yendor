@@ -5,6 +5,7 @@ priv const WL_REGISTRY_BIND: u32 = 0
 priv const WL_COMPOSITOR_CREATE_SURFACE: u32 = 0
 priv const WL_SURFACE_DESTROY: u32 = 0
 priv const WL_SURFACE_COMMIT: u32 = 6
+priv const WL_SURFACE_SET_BUFFER_SCALE: u32 = 8
 priv const WL_SEAT_GET_POINTER: u32 = 0
 priv const WL_SEAT_GET_KEYBOARD: u32 = 1
 priv const WL_POINTER_SET_CURSOR: u32 = 0
@@ -35,6 +36,13 @@ priv const CURSOR_SHAPE_DEV_SET_SHAPE: u32 = 1
 priv const WP_CURSOR_SHAPE_DEFAULT: u32 = 1
 priv const WP_CURSOR_SHAPE_POINTER: u32 = 4
 priv const WP_CURSOR_SHAPE_GRABBING: u32 = 17
+priv const FRAC_SCALE_MGR_DESTROY: u32 = 0
+priv const FRAC_SCALE_MGR_GET_FRACTIONAL_SCALE: u32 = 1
+priv const FRAC_SCALE_DESTROY: u32 = 0
+priv const VIEWPORTER_DESTROY: u32 = 0
+priv const VIEWPORTER_GET_VIEWPORT: u32 = 1
+priv const VIEWPORT_DESTROY: u32 = 0
+priv const VIEWPORT_SET_DESTINATION: u32 = 2
 
 priv const WL_MARSHAL_FLAG_DESTROY: u32 = 1
 priv const WL_SEAT_CAP_POINTER: u32 = 1
@@ -51,6 +59,7 @@ priv struct WlRawKey {
 
 priv struct WaylandInbox {
     pub registry: u64
+    pub surface: u64
     pub seat: u64
     pub pointer: u64
     pub keyboard: u64
@@ -59,6 +68,7 @@ priv struct WaylandInbox {
     pub xdg_toplevel: u64
     pub rel_pointer: u64
     pub locked_pointer: u64
+    pub frac_scale: u64
 
     pub compositor_name: u32
     pub compositor_ver: u32
@@ -72,6 +82,20 @@ priv struct WaylandInbox {
     pub constraints_ver: u32
     pub cursor_shape_name: u32
     pub cursor_shape_ver: u32
+    pub frac_scale_mgr_name: u32
+    pub frac_scale_mgr_ver: u32
+    pub viewporter_name: u32
+    pub viewporter_ver: u32
+
+    pub output_names: Vec<u32>
+    pub output_vers: Vec<u32>
+    pub outputs: Vec<u64>
+    pub output_scales: Vec<i32>
+    pub surface_outputs: Vec<u64>
+    pub preferred_buf_scale: i32
+    pub frac_scale_120: u32
+    pub current_scale: f32
+    pub scale_dirty: bool
 
     pub captured: bool
     pub ping_serials: Vec<u32>
@@ -162,6 +186,12 @@ pub struct WaylandState {
     priv locked_pointer: u64
     priv cursor_shape_mgr: u64
     priv cursor_shape_dev: u64
+    priv frac_scale_mgr: u64
+    priv frac_scale: u64
+    priv viewporter: u64
+    priv viewport: u64
+    priv outputs: Vec<u64>
+    priv compositor_ver: u32
 
     priv xkb_ctx: u64
     priv xkb_keymap: u64
@@ -170,10 +200,20 @@ pub struct WaylandState {
 
     pub width: u32
     pub height: u32
+    pub fb_width: u32
+    pub fb_height: u32
+    pub scale: f32
     pub vsync: bool
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
     pub closed: bool
+}
+
+pub fn compute_hidpi_fb_size(width: u32, height: u32, scale: f32) -> (u32, u32) {
+    let s = if scale > 0.25f32 { scale } else { 1.0f32 }
+    let fw = std.num.max(1u32, std.f64.round(width.to_f64() * s.to_f64()).to_u32())
+    let fh = std.num.max(1u32, std.f64.round(height.to_f64() * s.to_f64()).to_u32())
+    (fw, fh)
 }
 
 priv fn wl_arg_u64(args: u64, idx: u64) -> u64 needs { std.Unsafe } {
@@ -238,6 +278,56 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
                 } else if iface == "wp_cursor_shape_manager_v1" {
                     inbox.cursor_shape_name = name
                     inbox.cursor_shape_ver = ver
+                } else if iface == "wp_fractional_scale_manager_v1" {
+                    inbox.frac_scale_mgr_name = name
+                    inbox.frac_scale_mgr_ver = ver
+                } else if iface == "wp_viewporter" {
+                    inbox.viewporter_name = name
+                    inbox.viewporter_ver = ver
+                } else if iface == "wl_output" {
+                    inbox.output_names.push(name)
+                    inbox.output_vers.push(ver)
+                }
+            }
+        } else if target == inbox.surface {
+            if opcode == 0u32 {
+                let out_proxy = wl_arg_u64(args, 0u64)
+                if out_proxy != 0u64 {
+                    let exists = for oi in 0u64..inbox.surface_outputs.len() {
+                        if inbox.surface_outputs[oi] == out_proxy {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if !exists {
+                        inbox.surface_outputs.push(out_proxy)
+                    }
+                    inbox.scale_dirty = true
+                }
+            } else if opcode == 1u32 {
+                let out_proxy = wl_arg_u64(args, 0u64)
+                let kept: Vec<u64> = []
+                for oi in 0u64..inbox.surface_outputs.len() {
+                    if inbox.surface_outputs[oi] != out_proxy {
+                        kept.push(inbox.surface_outputs[oi])
+                    }
+                }
+                inbox.surface_outputs = move kept
+                inbox.scale_dirty = true
+            } else if opcode == 2u32 {
+                let fac = wl_arg_i32(args, 0u64)
+                if fac > 0 {
+                    inbox.preferred_buf_scale = fac
+                    inbox.scale_dirty = true
+                }
+            }
+        } else if target == inbox.frac_scale {
+            if opcode == 0u32 {
+                let sc120 = wl_arg_u32(args, 0u64)
+                if sc120 > 0u32 {
+                    inbox.frac_scale_120 = sc120
+                    inbox.scale_dirty = true
                 }
             }
         } else if target == inbox.xdg_wm_base {
@@ -264,20 +354,21 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
                 inbox.seat_caps_dirty = true
             }
         } else if target == inbox.pointer {
+            let sc = if inbox.current_scale > 0.25f32 { inbox.current_scale } else { 1.0f32 }
             if opcode == 0u32 {
                 inbox.pointer_enter_serial = wl_arg_u32(args, 0u64)
                 inbox.pointer_entered = true
                 if !inbox.captured {
                     inbox.events.push(Event.MouseMove {
-                        x: wl_arg_fixed(args, 2u64)
-                        y: wl_arg_fixed(args, 3u64)
+                        x: wl_arg_fixed(args, 2u64) * sc
+                        y: wl_arg_fixed(args, 3u64) * sc
                     })
                 }
             } else if opcode == 2u32 {
                 if !inbox.captured {
                     inbox.events.push(Event.MouseMove {
-                        x: wl_arg_fixed(args, 1u64)
-                        y: wl_arg_fixed(args, 2u64)
+                        x: wl_arg_fixed(args, 1u64) * sc
+                        y: wl_arg_fixed(args, 2u64) * sc
                     })
                 }
             } else if opcode == 3u32 {
@@ -320,6 +411,19 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
                 let dy = wl_arg_fixed(args, 5u64)
                 if dx != 0.0f32 || dy != 0.0f32 {
                     inbox.events.push(Event.MouseDelta { dx, dy })
+                }
+            }
+        } else {
+            for oi in 0u64..inbox.outputs.len() {
+                if target == inbox.outputs[oi] {
+                    if opcode == 3u32 {
+                        let fac = wl_arg_i32(args, 0u64)
+                        if fac > 0 && oi < inbox.output_scales.len() {
+                            inbox.output_scales[oi] = fac
+                            inbox.scale_dirty = true
+                        }
+                    }
+                    break
                 }
             }
         }
@@ -478,6 +582,107 @@ priv fn wl_apply_cursor_visibility(s: WaylandState) needs { std.Unsafe, WindowSy
     }
 }
 
+priv fn wl_set_buffer_scale(s: WaylandState, factor: i32) needs { std.Unsafe, WindowSys } {
+    if s.surface == 0u64 || s.compositor_ver < 3u32 {
+        return
+    }
+    let sc = if factor > 0 { factor } else { 1 }
+    let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.surface)
+    let args: [u64; 1] = [sc.to_u64()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.surface, WL_SURFACE_SET_BUFFER_SCALE, 0u64, ver, 0u32, args)
+}
+
+priv fn wl_set_viewport_dest(s: WaylandState, w: u32, h: u32) needs { std.Unsafe, WindowSys } {
+    if s.viewport == 0u64 {
+        return
+    }
+    let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.viewport)
+    let args: [u64; 2] = [w.to_u64(), h.to_u64()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.viewport, VIEWPORT_SET_DESTINATION, 0u64, ver, 0u32, args)
+}
+
+priv fn wl_resolve_int_scale(inbox: WaylandInbox) -> i32 {
+    if inbox.preferred_buf_scale > 0 {
+        return inbox.preferred_buf_scale
+    }
+    let best: i32 = 0
+    for si in 0u64..inbox.surface_outputs.len() {
+        let target_out = inbox.surface_outputs[si]
+        for oi in 0u64..inbox.outputs.len() {
+            if inbox.outputs[oi] == target_out && oi < inbox.output_scales.len() {
+                if inbox.output_scales[oi] > best {
+                    best = inbox.output_scales[oi]
+                }
+            }
+        }
+    }
+    if best > 0 {
+        return best
+    }
+    for oi in 0u64..inbox.output_scales.len() {
+        if inbox.output_scales[oi] > best {
+            best = inbox.output_scales[oi]
+        }
+    }
+    if best > 0 { best } else { 1 }
+}
+
+priv fn wl_apply_scale_and_size(
+    mut s: WaylandState,
+    nw: u32,
+    nh: u32,
+    int_scale: i32,
+    frac_120: u32,
+    mut out: Vec<Event>,
+) -> bool needs { std.Unsafe, WindowSys } {
+    let eff_scale: f32 = 1.0f32
+    let fb_w: u32 = nw
+    let fb_h: u32 = nh
+    if frac_120 > 0u32 && s.viewport != 0u64 {
+        eff_scale = frac_120.to_f32() / 120.0f32
+        let (fw, fh) = compute_hidpi_fb_size(nw, nh, eff_scale)
+        fb_w = fw
+        fb_h = fh
+        wl_set_buffer_scale(s, 1)
+        wl_set_viewport_dest(s, nw, nh)
+    } else {
+        let sc = if frac_120 > 0u32 {
+            ((frac_120 + 119u32) / 120u32).to_i32()
+        } else if int_scale > 0 {
+            int_scale
+        } else {
+            1
+        }
+        eff_scale = sc.to_f32()
+        fb_w = nw * sc.to_u32()
+        fb_h = nh * sc.to_u32()
+        wl_set_buffer_scale(s, sc)
+    }
+    let changed = nw != s.width || nh != s.height || fb_w != s.fb_width || fb_h != s.fb_height || std.f32.abs(eff_scale - s.scale) > 0.001f32
+    s.width = nw
+    s.height = nh
+    s.fb_width = fb_w
+    s.fb_height = fb_h
+    s.scale = eff_scale
+    if s.box_id != 0u64 {
+        match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+            .Some(ib) => {
+                let m = ib
+                m.current_scale = eff_scale
+                let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move m)
+            }
+            .None => {}
+        }
+    }
+    if changed {
+        if s.egl_window != 0u64 {
+            WindowSys.wl_egl_window_resize(s.procs.egl_window_resize, s.egl_window, fb_w.to_i32(), fb_h.to_i32(), 0, 0)
+        }
+        out.push(Event.Resize { width: nw, height: nh, fb_width: fb_w, fb_height: fb_h, scale: eff_scale })
+    }
+    changed
+}
+
 priv fn wl_drain_inbox(mut s: WaylandState, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
     if s.box_id == 0u64 {
         return
@@ -496,6 +701,10 @@ priv fn wl_drain_inbox(mut s: WaylandState, mut out: Vec<Event>) needs { std.Uns
     let pending_w = inbox.pending_w
     let pending_h = inbox.pending_h
     inbox.has_size = false
+    let scale_dirty = inbox.scale_dirty
+    inbox.scale_dirty = false
+    let int_scale = wl_resolve_int_scale(inbox)
+    let frac_120 = inbox.frac_scale_120
     let close_req = inbox.close_requested
     let seat_caps_dirty = inbox.seat_caps_dirty
     let seat_caps = inbox.seat_caps
@@ -536,19 +745,14 @@ priv fn wl_drain_inbox(mut s: WaylandState, mut out: Vec<Event>) needs { std.Uns
         let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_surface)
         let args: [u64; 1] = [configure_serial.to_u64()]
         let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_surface, XDG_SURFACE_ACK_CONFIGURE, 0u64, ver, 0u32, args)
-        if has_size && pending_w > 0 && pending_h > 0 {
-            let nw = pending_w.to_u32()
-            let nh = pending_h.to_u32()
-            if nw != s.width || nh != s.height {
-                s.width = nw
-                s.height = nh
-                if s.egl_window != 0u64 {
-                    WindowSys.wl_egl_window_resize(s.procs.egl_window_resize, s.egl_window, pending_w, pending_h, 0, 0)
-                }
-                out.push(Event.Resize { width: nw, height: nh, fb_width: nw, fb_height: nh, scale: 1.0f32 })
-            }
-        }
+        let nw = if has_size && pending_w > 0 { pending_w.to_u32() } else { s.width }
+        let nh = if has_size && pending_h > 0 { pending_h.to_u32() } else { s.height }
+        let _ = wl_apply_scale_and_size(mut s, nw, nh, int_scale, frac_120, mut out)
         wl_commit_surface(s.procs, s.surface)
+    } else if scale_dirty {
+        if wl_apply_scale_and_size(mut s, s.width, s.height, int_scale, frac_120, mut out) {
+            wl_commit_surface(s.procs, s.surface)
+        }
     }
 
     if close_req {
@@ -717,6 +921,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
 
     let inbox = WaylandInbox {
         registry: 0u64
+        surface: 0u64
         seat: 0u64
         pointer: 0u64
         keyboard: 0u64
@@ -725,6 +930,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         xdg_toplevel: 0u64
         rel_pointer: 0u64
         locked_pointer: 0u64
+        frac_scale: 0u64
         compositor_name: 0u32
         compositor_ver: 0u32
         wm_base_name: 0u32
@@ -737,6 +943,19 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         constraints_ver: 0u32
         cursor_shape_name: 0u32
         cursor_shape_ver: 0u32
+        frac_scale_mgr_name: 0u32
+        frac_scale_mgr_ver: 0u32
+        viewporter_name: 0u32
+        viewporter_ver: 0u32
+        output_names: []
+        output_vers: []
+        outputs: []
+        output_scales: []
+        surface_outputs: []
+        preferred_buf_scale: 0
+        frac_scale_120: 0u32
+        current_scale: 1.0f32
+        scale_dirty: false
         captured: false
         ping_serials: []
         configure_serial: 0u32
@@ -805,6 +1024,10 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     let rel_name: u32 = 0
     let cons_name: u32 = 0
     let cs_name: u32 = 0
+    let fs_name: u32 = 0
+    let vp_name: u32 = 0
+    let out_names: Vec<u32> = []
+    let out_vers: Vec<u32> = []
     match std.hot.try_box_take<WaylandInbox>(box_id) {
         .Some(ib) => {
             comp_name = ib.compositor_name
@@ -816,6 +1039,12 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
             rel_name = ib.rel_mgr_name
             cons_name = ib.constraints_name
             cs_name = ib.cursor_shape_name
+            fs_name = ib.frac_scale_mgr_name
+            vp_name = ib.viewporter_name
+            for oi in 0u64..ib.output_names.len() {
+                out_names.push(ib.output_names[oi])
+                out_vers.push(ib.output_vers[oi])
+            }
             let _ = std.hot.try_box_put<WaylandInbox>(box_id, move ib)
         }
         .None => {}
@@ -854,12 +1083,21 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         locked_pointer: 0u64
         cursor_shape_mgr: 0u64
         cursor_shape_dev: 0u64
+        frac_scale_mgr: 0u64
+        frac_scale: 0u64
+        viewporter: 0u64
+        viewport: 0u64
+        outputs: []
+        compositor_ver: 0u32
         xkb_ctx
         xkb_keymap: 0u64
         xkb_state: 0u64
         pointer_enter_serial: 0u32
         width: w
         height: h
+        fb_width: w
+        fb_height: h
+        scale: 1.0f32
         vsync: desc.vsync
         mouse_mode: .Visible
         cursor_shape: .Default
@@ -874,7 +1112,8 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         }
     }
 
-    let cver = if comp_ver > 4u32 { 4u32 } else { comp_ver }
+    let cver = if comp_ver > 6u32 { 6u32 } else { comp_ver }
+    state.compositor_ver = cver
     state.compositor = wl_bind_global(state.procs, state.registry, comp_name, state.procs.iface_compositor, c"wl_compositor", cver)
 
     let wver = if wm_ver > 2u32 { 2u32 } else { wm_ver }
@@ -912,6 +1151,29 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     if cs_name != 0u32 {
         state.cursor_shape_mgr = wl_bind_global(state.procs, state.registry, cs_name, state.tables.cursor_shape_mgr, c"wp_cursor_shape_manager_v1", 1u32)
     }
+    if fs_name != 0u32 {
+        state.frac_scale_mgr = wl_bind_global(state.procs, state.registry, fs_name, state.tables.frac_scale_mgr, c"wp_fractional_scale_manager_v1", 1u32)
+    }
+    if vp_name != 0u32 {
+        state.viewporter = wl_bind_global(state.procs, state.registry, vp_name, state.tables.viewporter, c"wp_viewporter", 1u32)
+    }
+    for oi in 0u64..out_names.len() {
+        let over = if out_vers[oi] > 3u32 { 3u32 } else { out_vers[oi] }
+        let op = wl_bind_global(state.procs, state.registry, out_names[oi], state.procs.iface_output, c"wl_output", over)
+        if op != 0u64 {
+            state.outputs.push(op)
+            match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+                .Some(ib) => {
+                    let m = ib
+                    m.outputs.push(op)
+                    m.output_scales.push(1)
+                    let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+                }
+                .None => {}
+            }
+            wl_attach_dispatcher(state.procs, op, state.box_id)
+        }
+    }
 
     let surf_args: [u64; 1] = [0u64]
     let comp_bound_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.compositor)
@@ -921,6 +1183,37 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         fail WindowError.WindowCreateFailed {
             backend: "wayland"
             detail: "wl_compositor.create_surface failed"
+        }
+    }
+    match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.surface = state.surface
+            let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+        }
+        .None => {}
+    }
+    wl_attach_dispatcher(state.procs, state.surface, state.box_id)
+
+    if state.viewporter != 0u64 {
+        let vp_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.viewporter)
+        let vp_args: [u64; 2] = [0u64, state.surface]
+        state.viewport = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.viewporter, VIEWPORTER_GET_VIEWPORT, state.tables.viewport, vp_ver, 0u32, vp_args)
+    }
+    if state.frac_scale_mgr != 0u64 {
+        let fs_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.frac_scale_mgr)
+        let fs_args: [u64; 2] = [0u64, state.surface]
+        state.frac_scale = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.frac_scale_mgr, FRAC_SCALE_MGR_GET_FRACTIONAL_SCALE, state.tables.frac_scale, fs_ver, 0u32, fs_args)
+        if state.frac_scale != 0u64 {
+            match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+                .Some(ib) => {
+                    let m = ib
+                    m.frac_scale = state.frac_scale
+                    let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+                }
+                .None => {}
+            }
+            wl_attach_dispatcher(state.procs, state.frac_scale, state.box_id)
         }
     }
 
@@ -967,7 +1260,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     let _ = WindowSys.wl_display_roundtrip(state.procs.display_roundtrip, state.display)
     wl_drain_inbox(mut state, mut boot_events)
 
-    state.egl_window = WindowSys.wl_egl_window_create(state.procs.egl_window_create, state.surface, state.width.to_i32(), state.height.to_i32())
+    state.egl_window = WindowSys.wl_egl_window_create(state.procs.egl_window_create, state.surface, state.fb_width.to_i32(), state.fb_height.to_i32())
     if state.egl_window == 0u64 {
         state.close()
         fail WindowError.WindowCreateFailed {
@@ -1114,6 +1407,36 @@ pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys
         let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_surface, XDG_SURFACE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
         s.xdg_surface = 0u64
     }
+    if s.frac_scale != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.frac_scale)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.frac_scale, FRAC_SCALE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.frac_scale = 0u64
+    }
+    if s.frac_scale_mgr != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.frac_scale_mgr)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.frac_scale_mgr, FRAC_SCALE_MGR_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.frac_scale_mgr = 0u64
+    }
+    if s.viewport != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.viewport)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.viewport, VIEWPORT_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.viewport = 0u64
+    }
+    if s.viewporter != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.viewporter)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.viewporter, VIEWPORTER_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.viewporter = 0u64
+    }
+    for oi in 0u64..s.outputs.len() {
+        if s.outputs[oi] != 0u64 {
+            WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.outputs[oi])
+        }
+    }
+    s.outputs.clear()
     if s.surface != 0u64 {
         let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.surface)
         let args: [u64; 1] = [0u64]

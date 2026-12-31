@@ -51,6 +51,159 @@ priv fn resample_stereo(src: [f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
     out
 }
 
+priv const IMA_INDEX_TABLE: [i32; 16] = [
+    -1, -1, -1, -1, 2, 4, 6, 8,
+    -1, -1, -1, -1, 2, 4, 6, 8,
+]
+
+priv const IMA_STEP_TABLE: [i32; 89] = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+]
+
+priv fn ima_decode_nibble(code: u8, mut pred: i32, mut idx: i32) -> i32 {
+    let c = (code & 0x0Fu8).to_i32()
+    let step = IMA_STEP_TABLE[idx.to_u64()]
+    let diff = step >> 3
+    if (c & 1) != 0 { diff += step >> 2 }
+    if (c & 2) != 0 { diff += step >> 1 }
+    if (c & 4) != 0 { diff += step }
+    if (c & 8) != 0 { pred -= diff } else { pred += diff }
+    pred = std.num.clamp(pred, -32768, 32767)
+    idx = std.num.clamp(idx + IMA_INDEX_TABLE[c.to_u64()], 0, 88)
+    pred
+}
+
+priv fn ima_encode_nibble(sample: i32, mut pred: i32, mut idx: i32) -> u8 {
+    let step = IMA_STEP_TABLE[idx.to_u64()]
+    let diff = sample - pred
+    let code: i32 = 0
+    if diff < 0 {
+        code = 8
+        diff = -diff
+    }
+    let vpdiff = step >> 3
+    if diff >= step {
+        code |= 4
+        diff -= step
+        vpdiff += step
+    }
+    let step2 = step >> 1
+    if diff >= step2 {
+        code |= 2
+        diff -= step2
+        vpdiff += step2
+    }
+    let step4 = step >> 2
+    if diff >= step4 {
+        code |= 1
+        vpdiff += step4
+    }
+    if (code & 8) != 0 { pred -= vpdiff } else { pred += vpdiff }
+    pred = std.num.clamp(pred, -32768, 32767)
+    idx = std.num.clamp(idx + IMA_INDEX_TABLE[code.to_u64()], 0, 88)
+    code.to_u8()
+}
+
+priv fn f32_to_i16_sample(v: f32) -> i32 {
+    let s = std.f32.clamp(v, -1.0f32, 1.0f32)
+    let q = std.f64.round((s * 32767.0f32).to_f64()).to_i32()
+    std.num.clamp(q, -32768, 32767)
+}
+
+priv fn decode_ima_adpcm_stereo(
+    bytes: [u8],
+    data_off: u64,
+    data_len: u64,
+    channels: u16,
+    block_align: u16,
+    samples_per_block: u16,
+    fact_samples: u64,
+) -> Vec<f32> fails { AudioError } {
+    let ch = channels.to_u64()
+    let hdr_bytes = ch * 4u64
+    let ba = block_align.to_u64()
+    if ba < hdr_bytes {
+        fail AudioError.MalformedWav { detail: "IMA-ADPCM block_align smaller than block header" }
+    }
+    let derived_spb = ((ba - hdr_bytes) * 2u64) / ch + 1u64
+    let spb = if samples_per_block > 0u16 { samples_per_block.to_u64() } else { derived_spb }
+    let full_blocks = if ba > 0u64 { (data_len + ba - 1u64) / ba } else { 0u64 }
+    let stereo = Vec.with_capacity<f32>(full_blocks * spb * 2u64)
+    let data_end = data_off + data_len
+    let blk_off = data_off
+
+    while blk_off + hdr_bytes <= data_end {
+        let blk_end = std.num.min(blk_off + ba, data_end)
+        if channels == 1u16 {
+            let pred = i16_le(bytes, blk_off).to_i32()
+            let sidx = std.num.clamp(bytes[blk_off + 2u64].to_i32(), 0, 88)
+            let s0 = pred.to_f32() / 32768.0f32
+            stereo.push(s0)
+            stereo.push(s0)
+            let emitted: u64 = 1u64
+            let p = blk_off + 4u64
+            while p < blk_end && emitted < spb {
+                let b = bytes[p]
+                p += 1u64
+                let lo = ima_decode_nibble(b & 0x0Fu8, mut pred, mut sidx).to_f32() / 32768.0f32
+                stereo.push(lo)
+                stereo.push(lo)
+                emitted += 1u64
+                if emitted < spb {
+                    let hi = ima_decode_nibble((b >> 4) & 0x0Fu8, mut pred, mut sidx).to_f32() / 32768.0f32
+                    stereo.push(hi)
+                    stereo.push(hi)
+                    emitted += 1u64
+                }
+            }
+        } else {
+            let pred_l = i16_le(bytes, blk_off).to_i32()
+            let sidx_l = std.num.clamp(bytes[blk_off + 2u64].to_i32(), 0, 88)
+            let pred_r = i16_le(bytes, blk_off + 4u64).to_i32()
+            let sidx_r = std.num.clamp(bytes[blk_off + 6u64].to_i32(), 0, 88)
+            stereo.push(pred_l.to_f32() / 32768.0f32)
+            stereo.push(pred_r.to_f32() / 32768.0f32)
+            let emitted: u64 = 1u64
+            let p = blk_off + 8u64
+            let left_blk: [f32; 8] = [0.0f32; 8]
+            let right_blk: [f32; 8] = [0.0f32; 8]
+            while p + 8u64 <= blk_end && emitted < spb {
+                for j in 0u64..4u64 {
+                    let bl = bytes[p + j]
+                    left_blk[j * 2u64] = ima_decode_nibble(bl & 0x0Fu8, mut pred_l, mut sidx_l).to_f32() / 32768.0f32
+                    left_blk[j * 2u64 + 1u64] = ima_decode_nibble((bl >> 4) & 0x0Fu8, mut pred_l, mut sidx_l).to_f32() / 32768.0f32
+                }
+                for j in 0u64..4u64 {
+                    let br = bytes[p + 4u64 + j]
+                    right_blk[j * 2u64] = ima_decode_nibble(br & 0x0Fu8, mut pred_r, mut sidx_r).to_f32() / 32768.0f32
+                    right_blk[j * 2u64 + 1u64] = ima_decode_nibble((br >> 4) & 0x0Fu8, mut pred_r, mut sidx_r).to_f32() / 32768.0f32
+                }
+                p += 8u64
+                for k in 0u64..8u64 {
+                    if emitted >= spb { break }
+                    stereo.push(left_blk[k])
+                    stereo.push(right_blk[k])
+                    emitted += 1u64
+                }
+            }
+        }
+        blk_off += ba
+    }
+
+    if fact_samples > 0u64 && fact_samples * 2u64 < stereo.len() {
+        stereo.truncate(fact_samples * 2u64)
+    }
+    move stereo
+}
+
 pub fn decode_wav(bytes: [u8], target_sample_rate: u32) -> AudioClip fails { AudioError } {
     if bytes.len < 44u64 {
         fail AudioError.MalformedWav { detail: "WAV input shorter than 44-byte RIFF header" }
@@ -62,8 +215,11 @@ pub fn decode_wav(bytes: [u8], target_sample_rate: u32) -> AudioClip fails { Aud
     let audio_fmt: u16 = 0u16
     let channels: u16 = 0u16
     let sample_rate: u32 = 0u32
+    let block_align: u16 = 0u16
     let bits_per_sample: u16 = 0u16
+    let samples_per_block: u16 = 0u16
     let has_fmt = false
+    let fact_samples: u64 = 0u64
     let data_off: u64 = 0u64
     let data_len: u64 = 0u64
     let has_data = false
@@ -82,8 +238,16 @@ pub fn decode_wav(bytes: [u8], target_sample_rate: u32) -> AudioClip fails { Aud
             audio_fmt = u16_le(bytes, body)
             channels = u16_le(bytes, body + 2u64)
             sample_rate = u32_le(bytes, body + 4u64)
+            block_align = u16_le(bytes, body + 12u64)
             bits_per_sample = u16_le(bytes, body + 14u64)
+            if chunk_sz >= 20u64 && u16_le(bytes, body + 16u64) >= 2u16 {
+                samples_per_block = u16_le(bytes, body + 18u64)
+            }
             has_fmt = true
+        } else if tag4_eq(bytes, off, "fact") {
+            if chunk_sz >= 4u64 {
+                fact_samples = u32_le(bytes, body).to_u64()
+            }
         } else if tag4_eq(bytes, off, "data") {
             data_off = body
             data_len = chunk_sz
@@ -103,40 +267,48 @@ pub fn decode_wav(bytes: [u8], target_sample_rate: u32) -> AudioClip fails { Aud
         fail AudioError.MalformedWav { detail: "WAV sample rate cannot equal zero" }
     }
 
-    let bytes_per_sample = (bits_per_sample / 8u16).to_u64()
-    if bytes_per_sample == 0u64 {
-        fail AudioError.MalformedWav { detail: "WAV bits_per_sample invalid" }
-    }
-    let frame_bytes = bytes_per_sample * channels.to_u64()
-    let frames = data_len / frame_bytes
-    let stereo = Vec.with_capacity<f32>(frames * 2u64)
-
-    if audio_fmt == 1u16 && bits_per_sample == 16u16 {
-        for f in 0u64..frames {
-            let p = data_off + f * frame_bytes
-            let l = i16_le(bytes, p).to_f32() / 32768.0f32
-            let r = if channels == 2u16 { i16_le(bytes, p + 2u64).to_f32() / 32768.0f32 } else { l }
-            stereo.push(l)
-            stereo.push(r)
+    let stereo: Vec<f32> = if audio_fmt == 0x0011u16 {
+        if bits_per_sample != 4u16 {
+            fail AudioError.MalformedWav { detail: "IMA-ADPCM WAV expected 4 bits_per_sample" }
         }
-    } else if audio_fmt == 1u16 && bits_per_sample == 8u16 {
-        for f in 0u64..frames {
-            let p = data_off + f * frame_bytes
-            let l = (bytes[p].to_f32() - 128.0f32) / 128.0f32
-            let r = if channels == 2u16 { (bytes[p + 1u64].to_f32() - 128.0f32) / 128.0f32 } else { l }
-            stereo.push(l)
-            stereo.push(r)
-        }
-    } else if audio_fmt == 3u16 && bits_per_sample == 32u16 {
-        for f in 0u64..frames {
-            let p = data_off + f * frame_bytes
-            let l = std.f32.clamp(f32_le(bytes, p), -1.0f32, 1.0f32)
-            let r = if channels == 2u16 { std.f32.clamp(f32_le(bytes, p + 4u64), -1.0f32, 1.0f32) } else { l }
-            stereo.push(l)
-            stereo.push(r)
-        }
+        decode_ima_adpcm_stereo(bytes, data_off, data_len, channels, block_align, samples_per_block, fact_samples)?
     } else {
-        fail AudioError.MalformedWav { detail: "WAV format unsupported (expected PCM8/PCM16/IEEE float32)" }
+        let bytes_per_sample = (bits_per_sample / 8u16).to_u64()
+        if bytes_per_sample == 0u64 {
+            fail AudioError.MalformedWav { detail: "WAV bits_per_sample invalid" }
+        }
+        let frame_bytes = bytes_per_sample * channels.to_u64()
+        let frames = data_len / frame_bytes
+        let pcm = Vec.with_capacity<f32>(frames * 2u64)
+
+        if audio_fmt == 1u16 && bits_per_sample == 16u16 {
+            for f in 0u64..frames {
+                let p = data_off + f * frame_bytes
+                let l = i16_le(bytes, p).to_f32() / 32768.0f32
+                let r = if channels == 2u16 { i16_le(bytes, p + 2u64).to_f32() / 32768.0f32 } else { l }
+                pcm.push(l)
+                pcm.push(r)
+            }
+        } else if audio_fmt == 1u16 && bits_per_sample == 8u16 {
+            for f in 0u64..frames {
+                let p = data_off + f * frame_bytes
+                let l = (bytes[p].to_f32() - 128.0f32) / 128.0f32
+                let r = if channels == 2u16 { (bytes[p + 1u64].to_f32() - 128.0f32) / 128.0f32 } else { l }
+                pcm.push(l)
+                pcm.push(r)
+            }
+        } else if audio_fmt == 3u16 && bits_per_sample == 32u16 {
+            for f in 0u64..frames {
+                let p = data_off + f * frame_bytes
+                let l = std.f32.clamp(f32_le(bytes, p), -1.0f32, 1.0f32)
+                let r = if channels == 2u16 { std.f32.clamp(f32_le(bytes, p + 4u64), -1.0f32, 1.0f32) } else { l }
+                pcm.push(l)
+                pcm.push(r)
+            }
+        } else {
+            fail AudioError.MalformedWav { detail: "WAV format unsupported (expected PCM8/PCM16/IEEE float32/IMA-ADPCM)" }
+        }
+        move pcm
     }
 
     let out_rate = if target_sample_rate > 0u32 { target_sample_rate } else { sample_rate }
@@ -144,6 +316,144 @@ pub fn decode_wav(bytes: [u8], target_sample_rate: u32) -> AudioClip fails { Aud
     AudioClip {
         sample_rate: out_rate
         samples: move final_samples
+    }
+}
+
+pub fn encode_wav_ima_adpcm(sample_rate: u32, stereo_samples: [f32], stereo: bool) -> Vec<u8> {
+    let frames = stereo_samples.len / 2u64
+    let ch: u16 = if stereo { 2u16 } else { 1u16 }
+    let block_align: u16 = if stereo { 512u16 } else { 256u16 }
+    let spb: u64 = 505u64
+    let num_blocks = if frames == 0u64 { 0u64 } else { (frames + spb - 1u64) / spb }
+    let data_bytes = (num_blocks * block_align.to_u64()).to_u32()
+    let byte_rate = if spb > 0u64 { ((sample_rate.to_u64() * block_align.to_u64()) / spb).to_u32() } else { 0u32 }
+    let riff_size = 52u32 + data_bytes
+
+    let out = std.bytes.Bytes.with_capacity((60u32 + data_bytes).to_u64())
+    out.push_str("RIFF")
+    out.push_u32_le(riff_size)
+    out.push_str("WAVE")
+    out.push_str("fmt ")
+    out.push_u32_le(20u32)
+    out.push_u16_le(0x0011u16)
+    out.push_u16_le(ch)
+    out.push_u32_le(sample_rate)
+    out.push_u32_le(byte_rate)
+    out.push_u16_le(block_align)
+    out.push_u16_le(4u16)
+    out.push_u16_le(2u16)
+    out.push_u16_le(spb.to_u16())
+    out.push_str("fact")
+    out.push_u32_le(4u32)
+    out.push_u32_le(frames.to_u32())
+    out.push_str("data")
+    out.push_u32_le(data_bytes)
+
+    let idx_l: i32 = 0
+    let idx_r: i32 = 0
+    for b in 0u64..num_blocks {
+        let f0 = b * spb
+        if !stereo {
+            let s0 = if f0 < frames {
+                f32_to_i16_sample((stereo_samples[f0 * 2u64] + stereo_samples[f0 * 2u64 + 1u64]) * 0.5f32)
+            } else {
+                0
+            }
+            let pred = s0
+            out.push_u16_le((pred & 0xFFFF).to_u16())
+            out.push_byte(idx_l.to_u8())
+            out.push_byte(0u8)
+            for k in 0u64..252u64 {
+                let fa = f0 + 1u64 + k * 2u64
+                let fb = fa + 1u64
+                let sa = if fa < frames {
+                    f32_to_i16_sample((stereo_samples[fa * 2u64] + stereo_samples[fa * 2u64 + 1u64]) * 0.5f32)
+                } else {
+                    0
+                }
+                let sb = if fb < frames {
+                    f32_to_i16_sample((stereo_samples[fb * 2u64] + stereo_samples[fb * 2u64 + 1u64]) * 0.5f32)
+                } else {
+                    0
+                }
+                let lo = ima_encode_nibble(sa, mut pred, mut idx_l)
+                let hi = ima_encode_nibble(sb, mut pred, mut idx_l)
+                out.push_byte(lo | (hi << 4))
+            }
+        } else {
+            let pred_l = if f0 < frames { f32_to_i16_sample(stereo_samples[f0 * 2u64]) } else { 0 }
+            let pred_r = if f0 < frames { f32_to_i16_sample(stereo_samples[f0 * 2u64 + 1u64]) } else { 0 }
+            out.push_u16_le((pred_l & 0xFFFF).to_u16())
+            out.push_byte(idx_l.to_u8())
+            out.push_byte(0u8)
+            out.push_u16_le((pred_r & 0xFFFF).to_u16())
+            out.push_byte(idx_r.to_u8())
+            out.push_byte(0u8)
+            for grp in 0u64..63u64 {
+                let base_f = f0 + 1u64 + grp * 8u64
+                for j in 0u64..4u64 {
+                    let fa = base_f + j * 2u64
+                    let fb = fa + 1u64
+                    let sa = if fa < frames { f32_to_i16_sample(stereo_samples[fa * 2u64]) } else { 0 }
+                    let sb = if fb < frames { f32_to_i16_sample(stereo_samples[fb * 2u64]) } else { 0 }
+                    let lo = ima_encode_nibble(sa, mut pred_l, mut idx_l)
+                    let hi = ima_encode_nibble(sb, mut pred_l, mut idx_l)
+                    out.push_byte(lo | (hi << 4))
+                }
+                for j in 0u64..4u64 {
+                    let fa = base_f + j * 2u64
+                    let fb = fa + 1u64
+                    let sa = if fa < frames { f32_to_i16_sample(stereo_samples[fa * 2u64 + 1u64]) } else { 0 }
+                    let sb = if fb < frames { f32_to_i16_sample(stereo_samples[fb * 2u64 + 1u64]) } else { 0 }
+                    let lo = ima_encode_nibble(sa, mut pred_r, mut idx_r)
+                    let hi = ima_encode_nibble(sb, mut pred_r, mut idx_r)
+                    out.push_byte(lo | (hi << 4))
+                }
+            }
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn sibling_wav_for_mp3(path: str) -> Option<str> {
+    let b = std.bytes.of_str(path)
+    if b.len() < 4u64 {
+        return .None
+    }
+    let n = b.len()
+    let c0 = b[n - 4u64]
+    let c1 = b[n - 3u64]
+    let c2 = b[n - 2u64]
+    let c3 = b[n - 1u64]
+    let is_mp3 = c0 == 46u8
+        && (c1 == 109u8 || c1 == 77u8)
+        && (c2 == 112u8 || c2 == 80u8)
+        && c3 == 51u8
+    if !is_mp3 {
+        return .None
+    }
+    let stem = std.bytes.Bytes.with_capacity(n)
+    stem.push_bytes(b.view_of()[0u64..(n - 4u64)])
+    stem.push_str(".wav")
+    match (try std.text.from_utf8(std.bytes.Bytes.into_vec(move stem))) {
+        .Ok(s) => .Some(move s)
+        .Err(_) => .None
+    }
+}
+
+pub fn load_audio_file(path: str) -> AudioClip needs { std.sys.Fs } fails { std.sys.IoError, AudioError } {
+    match sibling_wav_for_mp3(path) {
+        .Some(wav_path) => {
+            if std.sys.Fs.exists(wav_path)? {
+                let bytes = std.sys.Fs.read(wav_path)?
+                return decode_wav(bytes.view_of(), DEFAULT_SAMPLE_RATE)?
+            }
+            fail AudioError.MalformedWav { detail: "MP3 audio unsupported natively; add sibling WAV at $wav_path" }
+        }
+        .None => {
+            let bytes = std.sys.Fs.read(path)?
+            decode_wav(bytes.view_of(), DEFAULT_SAMPLE_RATE)?
+        }
     }
 }
 

@@ -90,7 +90,7 @@ test "headless window lifecycle, mouse mode, resize, and event queue" {
         assert win.cursor_shape() == .Default
         win.set_title("Updated")
 
-        win.inject_headless_event(Event.Resize { width: 800, height: 600, fb_width: 800, fb_height: 600, scale: 1.0f32 })
+        win.inject_headless_event(Event.Resize { width: 800, height: 600, fb_width: 1600, fb_height: 1200, scale: 2.0f32 })
         win.inject_headless_event(Event.KeyDown { scancode: 1, keycode: KEY_ESCAPE, mods: 0 })
         win.inject_headless_event(Event.MouseDelta { dx: 4.5f32, dy: -2.0f32 })
         win.inject_headless_event(Event.CloseRequested)
@@ -100,6 +100,9 @@ test "headless window lifecycle, mouse mode, resize, and event queue" {
         assert evs.len() == 4u64
         assert win.width() == 800u32
         assert win.height() == 600u32
+        assert win.fb_width() == 1600u32
+        assert win.fb_height() == 1200u32
+        assert std.f32.abs(win.scale() - 2.0f32) < 0.001f32
         assert win.should_close()
 
         let empty: Vec<Event> = []
@@ -111,6 +114,11 @@ test "headless window lifecycle, mouse mode, resize, and event queue" {
 }
 
 test "wayland protocol interface tables allocate, populate, and free cleanly" {
+    let (fw, fh) = compute_hidpi_fb_size(1280u32, 720u32, 1.5f32)
+    assert fw == 1920u32 && fh == 1080u32
+    let (fw2, fh2) = compute_hidpi_fb_size(1280u32, 720u32, 2.0f32)
+    assert fw2 == 2560u32 && fh2 == 1440u32
+
     provide { std.Unsafe, WindowSys } {
         let tables = WlProtoTables.build(101u64, 102u64, 103u64, 104u64, 105u64)?
         assert tables.xdg_wm_base != 0u64
@@ -122,6 +130,10 @@ test "wayland protocol interface tables allocate, populate, and free cleanly" {
         assert tables.locked_ptr != 0u64
         assert tables.cursor_shape_mgr != 0u64
         assert tables.cursor_shape_dev != 0u64
+        assert tables.frac_scale_mgr != 0u64
+        assert tables.frac_scale != 0u64
+        assert tables.viewporter != 0u64
+        assert tables.viewport != 0u64
 
         let wm_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.xdg_wm_base).read()
         assert read_cstr(wm_iface.name) == "xdg_wm_base"
@@ -141,9 +153,25 @@ test "wayland protocol interface tables allocate, populate, and free cleanly" {
         assert read_cstr(cs_dev_iface.name) == "wp_cursor_shape_device_v1"
         assert cs_dev_iface.method_count == 2
 
+        let fs_mgr_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.frac_scale_mgr).read()
+        assert read_cstr(fs_mgr_iface.name) == "wp_fractional_scale_manager_v1"
+        assert fs_mgr_iface.method_count == 2
+
+        let fs_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.frac_scale).read()
+        assert read_cstr(fs_iface.name) == "wp_fractional_scale_v1"
+        assert fs_iface.event_count == 1
+
+        let vp_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.viewport).read()
+        assert read_cstr(vp_iface.name) == "wp_viewport"
+        assert vp_iface.method_count == 3
+
         tables.free_all()
         assert tables.xdg_wm_base == 0u64
         assert tables.cursor_shape_mgr == 0u64
         assert tables.cursor_shape_dev == 0u64
+        assert tables.frac_scale_mgr == 0u64
+        assert tables.frac_scale == 0u64
+        assert tables.viewporter == 0u64
+        assert tables.viewport == 0u64
     }
 }

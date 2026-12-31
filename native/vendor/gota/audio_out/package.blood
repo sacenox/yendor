@@ -1,8 +1,8 @@
 Package {
     name: "gota.audio_out"
     src: "."
-    caps: [.Scheduler]
-    test_caps: [.Scheduler]
+    caps: [.Fs, .Scheduler]
+    test_caps: [.Env, .Fs, .Scheduler]
     ffi: Ffi {
         symbols: [
             "dlopen"

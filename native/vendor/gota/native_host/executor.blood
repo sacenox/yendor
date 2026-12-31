@@ -19,6 +19,7 @@ pub struct TextureOptions {
     pub nearest: bool = false
     pub clamp: bool = true
     pub flip_y: bool = false
+    pub fix_alpha_edges: bool = true
 }
 
 @derive(Copy)
@@ -486,6 +487,9 @@ pub fn Renderer2D.upload_texture_pixels(
     if premul {
         let n = rgba.len()
         premultiply_rgba(mut rgba.slice_mut(0u64, n))
+    } else if opts.fix_alpha_edges {
+        let n = rgba.len()
+        fix_alpha_edges_rgba(mut rgba.slice_mut(0u64, n), width, height)
     }
     let internal_fmt = if opts.srgb { gota.gl.GL_SRGB8_ALPHA8.to_i32() } else { gota.gl.GL_RGBA8.to_i32() }
     gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, internal_fmt, width.to_i32(), height.to_i32(), 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .Some(rgba.view_of()))

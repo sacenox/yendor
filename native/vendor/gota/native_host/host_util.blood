@@ -1,0 +1,208 @@
+namespace gota.native_host
+
+@derive(Show)
+pub struct HostUtilError {
+    pub message: str
+}
+
+pub struct HostCli {
+    pub display: gota.window.DisplayBackend = .Auto
+    pub audio: gota.audio_out.AudioBackend = .Auto
+    pub frames: u64 = 0u64
+    pub dump_png: str = ""
+    pub width: u32 = 1280u32
+    pub height: u32 = 720u32
+    pub vsync: bool = true
+    pub show_help: bool = false
+    pub asset_dir: str = ""
+}
+
+pub fn HostCli.usage(bin_name: str) -> str {
+    "Usage: $bin_name [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--width N] [--height N] [--frames N] [--dump-png PATH] [--assets DIR] [--vsync|--no-vsync]\n"
+}
+
+pub fn HostCli.parse(args: [str]) -> HostCli fails {
+    HostUtilError,
+    std.Malformed,
+    std.Overflow,
+    gota.window.WindowError,
+    gota.audio_out.AudioError,
+} {
+    let display = gota.window.DisplayBackend.Auto
+    let audio = gota.audio_out.AudioBackend.Auto
+    let frames: u64 = 0u64
+    let dump_png = ""
+    let width: u32 = 1280u32
+    let height: u32 = 720u32
+    let vsync = true
+    let vsync_set = false
+    let show_help = false
+    let asset_dir = ""
+
+    let i: u64 = 0u64
+    while i < args.len {
+        let a = args[i]
+        if a == "-h" || a == "--help" {
+            show_help = true
+            i += 1u64
+        } else if a == "--display" && i + 1u64 < args.len {
+            display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--audio" && i + 1u64 < args.len {
+            audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--frames" && i + 1u64 < args.len {
+            frames = std.num.parse_u64(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--dump-png" && i + 1u64 < args.len {
+            dump_png = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--width" && i + 1u64 < args.len {
+            width = std.num.parse_u32(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--height" && i + 1u64 < args.len {
+            height = std.num.parse_u32(args[i + 1u64])?
+            i += 2u64
+        } else if (a == "--assets" || a == "--asset-dir") && i + 1u64 < args.len {
+            asset_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--vsync" {
+            vsync = true
+            vsync_set = true
+            i += 1u64
+        } else if a == "--no-vsync" {
+            vsync = false
+            vsync_set = true
+            i += 1u64
+        } else {
+            fail HostUtilError { message: "Unknown or incomplete argument '$a'. Pass --help for usage." }
+        }
+    }
+
+    if frames > 0u64 && !vsync_set {
+        vsync = false
+    }
+
+    HostCli {
+        display
+        audio
+        frames
+        dump_png: move dump_png
+        width
+        height
+        vsync
+        show_help
+        asset_dir: move asset_dir
+    }
+}
+
+priv fn parent_dir_str(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() <= 1u64 {
+        return ""
+    }
+    let dirs: Vec<str> = []
+    for i in 0u64..(parts.len() - 1u64) {
+        dirs.push(parts[i].clone())
+    }
+    std.text.join(dirs, "/")
+}
+
+priv fn write_file_0644(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = parent_dir_str(path)
+    if dir.len() > 0u64 {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o644u32)?
+    let wr = try {
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    let cl = try {
+        std.sys.Fs.close(move fd)?
+    }
+    wr?
+    cl?
+}
+
+pub fn resolve_asset_dir(marker_rel: str, candidates: [str]) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, HostUtilError } {
+    for i in 0u64..candidates.len {
+        let dir = candidates[i]
+        if dir.len() == 0u64 {
+            continue
+        }
+        let probe = std.path.join(dir, marker_rel)
+        if std.sys.Fs.exists(probe)? {
+            return dir.clone()
+        }
+    }
+    match std.sys.Env.var("GOTA_ASSET_DIR") {
+        .Some(env_dir) => {
+            let trimmed = env_dir.trim()
+            if trimmed.len() > 0u64 {
+                let probe = std.path.join(trimmed, marker_rel)
+                if std.sys.Fs.exists(probe)? {
+                    return trimmed.clone()
+                }
+            }
+        }
+        .None => {}
+    }
+    fail HostUtilError { message: "Could not locate asset marker '$marker_rel' in any candidate directory or GOTA_ASSET_DIR." }
+}
+
+pub fn load_wav_cues(
+    base_dir: str,
+    rel_paths: [str],
+    tx: std.sync.Sink<gota.audio_out.AudioCmd>,
+) -> u32 needs { std.sys.Fs } fails { std.sys.IoError, gota.audio_out.AudioError } {
+    let loaded: u32 = 0u32
+    for i in 0u64..rel_paths.len {
+        let rel = rel_paths[i]
+        if rel.len() == 0u64 {
+            continue
+        }
+        let full = if base_dir.len() > 0u64 { std.path.join(base_dir, rel) } else { rel.clone() }
+        let clip = gota.audio_out.load_audio_file(full)?
+        let _ = tx.send(gota.audio_out.AudioCmd.LoadClip {
+            cue_id: (i + 1u64).to_u32()
+            clip: move clip
+        })
+        loaded += 1u32
+    }
+    loaded
+}
+
+pub fn dump_framebuffer_png(
+    gl: gota.gl.Gl,
+    fbo: u32,
+    width: u32,
+    height: u32,
+    out_path: str,
+) needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError } {
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, fbo)
+    let raw = gl.read_pixels_rgba(0, 0, width, height)
+    let png = encode_rgba_png_flipped(width, height, raw.view_of())
+    write_file_0644(out_path, png.view_of())?
+}
+
+pub fn xdg_state_path(app_name: str, file_name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let base = match std.sys.Env.var("XDG_STATE_HOME") {
+        .Some(v) => {
+            let t = v.trim()
+            if t.len() > 0u64 { t.clone() } else { "" }
+        }
+        .None => ""
+    }
+    if base.len() == 0u64 {
+        base = match std.sys.Env.var("HOME") {
+            .Some(h) => {
+                let t = h.trim()
+                if t.len() > 0u64 { std.path.join(t, ".local/state") } else { ".local/state" }
+            }
+            .None => ".local/state"
+        }
+    }
+    let app_dir = std.path.join(base, app_name)
+    std.sys.Fs.make_dir_all(app_dir)?
+    std.path.join(app_dir, file_name)
+}

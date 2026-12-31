@@ -6,7 +6,7 @@ Play live at [yendor.xonecas.io](https://yendor.xonecas.io).
 
 ![Yendor RIP monolith screen](assets/gameplay-rip.png)
 
-A 3D WebGL2 and native Linux OpenGL ES 3.0 adaptation of classic Unix Rogue v5.4.4, written in Blood (`wasm32`, 374 KB / 382,554 bytes, and native x86_64) on [Gota v0.8.2](https://github.com/sacenox/gota).
+A 3D WebGL2 and native Linux OpenGL ES 3.0 adaptation of classic Unix Rogue v5.4.4, written in Blood (`wasm32`, 361 KB / 369,496 bytes, and native x86_64) on [Gota v0.8.4](https://github.com/sacenox/gota).
 
 The simulation implements 26 subterranean levels, procedural 3x3 monolith chambers and causeway corridors, lit and dark rooms, field of view, hunger, 6 classic traps, unidentified potions, stone-tablet scrolls, rings, wands and staffs, curses, permadeath, and ascending with the Amulet of Yendor. All 26 Rogue monsters (`A` to `Z`), the Wanderer (`@`), dungeon geometry, items, traps, HUD console, and RIP monolith build and bake in Blood via Baku (52 `.glb` assets in `web/models/`), paired with 15 synthesized `.wav` sound effects in `web/audio/`. The HUD, pack, discoveries codex, help screen, and RIP screen render inside the engine with no HTML gameplay overlays.
 
@@ -66,8 +66,8 @@ Click tiles to step, attack adjacent monsters, or BFS auto-walk along explored t
 ## Layout
 
 - `game/`: Pure `caps: []` Blood simulation and renderer (`yendor.blood`), headless Rogue 5.4.4 rules (`game/sim/`), 3D presentation and HUD (`game/view/`), and keyboard/mouse input (`game/input/`)
-- `native/`: Native Linux Wayland, X11, and headless GLES 3.0 host (`main.blood`, `shaders.blood`, `assets.blood`, `persistence.blood`, `input_map.blood`) plus vendored Gota v0.8.2 native FFI packages (`native/vendor/gota/`)
-- `web/`: Thin Gota v0.8.2 WebGL2 and WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 `.glb` models, SDF font atlas, and 15 `.wav` sound effects
+- `native/`: Native Linux Wayland, X11, and headless GLES 3.0 host (`main.blood`, `shaders.blood`, `assets.blood`, `persistence.blood`, `input_map.blood`) plus vendored Gota v0.8.4 native FFI packages (`native/vendor/gota/`)
+- `web/`: Thin Gota v0.8.4 WebGL2 and WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 `.glb` models, SDF font atlas, and 15 `.wav` sound effects
 - `art/`: Baku Blood scripts that build, rig, bake, and verify each 3D asset group
 - `tools/`: Blood utilities for SDF font generation, SFX synthesis, and asset bindings
 - `docs/`: Visual theme bible (`docs/theme-bible.md`) and pre-production concept plates (`docs/concepts/`)

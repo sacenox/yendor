@@ -912,11 +912,12 @@ void main() {
   vec3 mapped = aces(max(aaHdr + bloom, vec3(0.0)) * exposure);
   vec3 finalCol = pow(mapped, vec3(1.0 / 2.2));
   if (uOutlineParams.x > 0.001) {
+    vec2 outlineStep = uInvRes * max(1.0, uResolution.y / 720.0);
     float dC = texture(uDepthTex, vUv).r;
-    float dL = texture(uDepthTex, vUv + vec2(-1.0, 0.0) * uInvRes).r;
-    float dR = texture(uDepthTex, vUv + vec2(1.0, 0.0) * uInvRes).r;
-    float dU = texture(uDepthTex, vUv + vec2(0.0, -1.0) * uInvRes).r;
-    float dD = texture(uDepthTex, vUv + vec2(0.0, 1.0) * uInvRes).r;
+    float dL = texture(uDepthTex, vUv + vec2(-1.0, 0.0) * outlineStep).r;
+    float dR = texture(uDepthTex, vUv + vec2(1.0, 0.0) * outlineStep).r;
+    float dU = texture(uDepthTex, vUv + vec2(0.0, -1.0) * outlineStep).r;
+    float dD = texture(uDepthTex, vUv + vec2(0.0, 1.0) * outlineStep).r;
     float zC = 1.0 / max(1.0 - dC, 1e-4);
     float zL = 1.0 / max(1.0 - dL, 1e-4);
     float zR = 1.0 / max(1.0 - dR, 1e-4);

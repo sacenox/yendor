@@ -4,6 +4,9 @@ pub struct HeadlessState {
     pub title: str
     pub width: u32
     pub height: u32
+    pub fb_width: u32
+    pub fb_height: u32
+    pub scale: f32
     pub vsync: bool
     pub mouse_mode: MouseMode
     pub cursor_shape: CursorShape
@@ -18,6 +21,9 @@ pub fn HeadlessState.open(desc: WindowDesc) -> HeadlessState {
         title: desc.title.clone()
         width: w
         height: h
+        fb_width: w
+        fb_height: h
+        scale: 1.0f32
         vsync: desc.vsync
         mouse_mode: .Visible
         cursor_shape: .Default
@@ -28,9 +34,12 @@ pub fn HeadlessState.open(desc: WindowDesc) -> HeadlessState {
 
 pub fn HeadlessState.push_event(mut s: HeadlessState, ev: Event) {
     match ev {
-        .Resize { width, height, .. } => {
+        .Resize { width, height, fb_width, fb_height, scale } => {
             if width > 0 { s.width = width }
             if height > 0 { s.height = height }
+            if fb_width > 0 { s.fb_width = fb_width } else if width > 0 { s.fb_width = width }
+            if fb_height > 0 { s.fb_height = fb_height } else if height > 0 { s.fb_height = height }
+            if scale > 0.0f32 { s.scale = scale }
         }
         .CloseRequested => {
             s.closed = true

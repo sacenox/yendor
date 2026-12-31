@@ -13,6 +13,58 @@ pub fn default_shader_hooks() -> ShaderHooks {
     ShaderHooks {}
 }
 
+priv fn load_optional_glsl(dir: str, file_name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let full = std.path.join(dir, file_name)
+    if !std.sys.Fs.exists(full)? {
+        return ""
+    }
+    std.sys.Fs.read_text(full)?
+}
+
+pub fn ShaderHooks.load_dir(dir: str) -> ShaderHooks needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    ShaderHooks {
+        world_custom_fs: load_optional_glsl(dir, "world_custom.glsl")?
+        glb_pre_sample_fs: load_optional_glsl(dir, "glb_pre_sample.glsl")?
+        glb_custom_fs: load_optional_glsl(dir, "glb_custom.glsl")?
+        post_pbr_hook: load_optional_glsl(dir, "post_pbr.glsl")?
+        post_process_fs: load_optional_glsl(dir, "post_process.glsl")?
+        sprite2d_custom_fs: load_optional_glsl(dir, "sprite2d_custom.glsl")?
+    }
+}
+
+pub fn validate_shader_hooks_3d(hooks: ShaderHooks) needs { std.Unsafe, gota.gl.GlSys } fails { gota.gl.GlError } {
+    let ctx = gota.gl.GlContext.create(.Headless, 16u32, 16u32, false)?
+    defer ctx.destroy()
+
+    let world_fs = build_world3d_fs(hooks.world_custom_fs)
+    let glb_fs = build_glb3d_fs(hooks.glb_pre_sample_fs, hooks.glb_custom_fs, hooks.post_pbr_hook)
+    let post_fs = build_post3d_fs(hooks.post_process_fs)
+
+    let p_world = ctx.gl.link_program(WORLD3D_VS, world_fs)?
+    ctx.gl.delete_program(p_world)
+    let p_glb = ctx.gl.link_program(GLB3D_VS, glb_fs)?
+    ctx.gl.delete_program(p_glb)
+    let p_inst = ctx.gl.link_program(GLB_INST3D_VS, glb_fs)?
+    ctx.gl.delete_program(p_inst)
+    let p_skin = ctx.gl.link_program(GLB_SKIN3D_VS, glb_fs)?
+    ctx.gl.delete_program(p_skin)
+    let p_post = ctx.gl.link_program(FULLSCREEN_VS, post_fs)?
+    ctx.gl.delete_program(p_post)
+}
+
+pub fn validate_shader_hooks_2d(hooks: ShaderHooks) needs { std.Unsafe, gota.gl.GlSys } fails { gota.gl.GlError } {
+    let ctx = gota.gl.GlContext.create(.Headless, 16u32, 16u32, false)?
+    defer ctx.destroy()
+
+    let sp_fs = build_sprite2d_fs(hooks.sprite2d_custom_fs)
+    let pc_fs = build_post_comp_fs(hooks.post_process_fs)
+
+    let p_sp = ctx.gl.link_program(SPRITE2D_VS, sp_fs)?
+    ctx.gl.delete_program(p_sp)
+    let p_pc = ctx.gl.link_program(FULLSCREEN_VS, pc_fs)?
+    ctx.gl.delete_program(p_pc)
+}
+
 priv const DEFAULT_WORLD_CUSTOM_HOOK: str = "
 bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
   result = vec4(0.0);

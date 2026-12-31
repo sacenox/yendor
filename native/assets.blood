@@ -40,65 +40,12 @@ pub fn resolve_web_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sy
     "web"
 }
 
-pub fn parse_yendor_manifest(json_bytes: [u8]) -> Vec<gota.native_host.ManifestAssetSpec> fails { gota.native_host.HostError } {
-    let out: Vec<gota.native_host.ManifestAssetSpec> = []
-    let parsed: Result<(), std.json.Bad> = try {
-        let cur = std.json.Cursor.new(json_bytes)
-        while true {
-            match cur.next_elem()? {
-                .Some(el) => {
-                    let has_id = false
-                    let id: u32 = 0u32
-                    match el.opt_field("id")? {
-                        .Some(idf) => {
-                            id = idf.as_u64()?.to_u32()
-                            has_id = true
-                        }
-                        .None => {}
-                    }
-                    let path = el.str_or("path", "")?
-                    let ds = gota.native_host.DoubleSidedMode.Off
-                    match el.opt_field("doubleSided")? {
-                        .Some(df) => {
-                            let k = df.kind()?
-                            if k == std.json.Kind.Bool {
-                                ds = if df.as_bool()? { .Always } else { .Off }
-                            } else if k == std.json.Kind.Str {
-                                if df.as_str()? == "gltf" { ds = .Gltf }
-                            }
-                        }
-                        .None => {}
-                    }
-                    if has_id && path.len() > 0u64 {
-                        out.push(gota.native_host.ManifestAssetSpec { id, path: move path, double_sided: ds })
-                    }
-                }
-                .None => break
-            }
-        }
-    }
-    match parsed {
-        .Ok(_) => out
-        .Err(_) => fail gota.native_host.HostError.MalformedPng { detail: "invalid models/manifest.json" }
-    }
-}
-
 pub fn load_yendor_models(
     mut r3d: gota.native_host.Renderer3D,
     gl: gota.gl.Gl,
     web_dir: str,
 ) -> u32 needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError, gota.gltf.GltfError, gota.native_host.HostError } {
-    let manifest_path = std.path.join(web_dir, "models/manifest.json")
-    let raw = std.sys.Fs.read(manifest_path)?
-    let specs = parse_yendor_manifest(raw.view_of())?
-    let loaded: u32 = 0u32
-    for i in 0u64..specs.len() {
-        let sp = specs[i]
-        let full = std.path.join(web_dir, sp.path)
-        r3d.load_glb_asset_file(gl, sp.id, full, sp.double_sided)?
-        loaded += 1u32
-    }
-    loaded
+    r3d.load_manifest_dir(gl, web_dir, "models/manifest.json")?
 }
 
 pub fn load_yendor_textures(

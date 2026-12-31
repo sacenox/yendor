@@ -374,7 +374,20 @@ pub fn parse_asset_manifest(json_bytes: [u8]) -> Vec<ManifestAssetSpec> fails { 
         while true {
             match cur.next_elem()? {
                 .Some(el) => {
-                    let id = el.u64_or("id", 0u64)?.to_u32()
+                    let has_id = false
+                    let id: u32 = 0u32
+                    match el.opt_field("id")? {
+                        .Some(idf) => {
+                            if idf.kind()? == std.json.Kind.Number {
+                                let v = idf.as_u64()?
+                                if v <= std.u32.MAX.to_u64() {
+                                    id = v.to_u32()
+                                    has_id = true
+                                }
+                            }
+                        }
+                        .None => {}
+                    }
                     let path = el.str_or("path", "")?
                     let ds = DoubleSidedMode.Off
                     match el.opt_field("doubleSided")? {
@@ -388,7 +401,7 @@ pub fn parse_asset_manifest(json_bytes: [u8]) -> Vec<ManifestAssetSpec> fails { 
                         }
                         .None => {}
                     }
-                    if id > 0u32 && path.len() > 0u64 {
+                    if has_id && path.len() > 0u64 {
                         out.push(ManifestAssetSpec { id, path: move path, double_sided: ds })
                     }
                 }

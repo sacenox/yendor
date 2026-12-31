@@ -237,6 +237,47 @@ pub fn premultiply_rgba(mut rgba: [u8]) {
     }
 }
 
+pub fn fix_alpha_edges_rgba(mut rgba: [u8], width: u32, height: u32) {
+    let w = width.to_u64()
+    let h = height.to_u64()
+    if w == 0u64 || h == 0u64 || w * h * 4u64 > rgba.len {
+        return
+    }
+    let src = rgba.to_vec()
+    for y in 0u64..h {
+        let y0 = if y > 0u64 { y - 1u64 } else { 0u64 }
+        let y1 = if y + 1u64 < h { y + 1u64 } else { h - 1u64 }
+        for x in 0u64..w {
+            let idx = (y * w + x) * 4u64
+            if src[idx + 3u64] != 0u8 {
+                continue
+            }
+            let x0 = if x > 0u64 { x - 1u64 } else { 0u64 }
+            let x1 = if x + 1u64 < w { x + 1u64 } else { w - 1u64 }
+            let r: u32 = 0u32
+            let g: u32 = 0u32
+            let b: u32 = 0u32
+            let n: u32 = 0u32
+            for ny in y0..=y1 {
+                for nx in x0..=x1 {
+                    let ni = (ny * w + nx) * 4u64
+                    if src[ni + 3u64] > 0u8 {
+                        r += src[ni].to_u32()
+                        g += src[ni + 1u64].to_u32()
+                        b += src[ni + 2u64].to_u32()
+                        n += 1u32
+                    }
+                }
+            }
+            if n > 0u32 {
+                rgba[idx] = ((r + n / 2u32) / n).to_u8()
+                rgba[idx + 1u64] = ((g + n / 2u32) / n).to_u8()
+                rgba[idx + 2u64] = ((b + n / 2u32) / n).to_u8()
+            }
+        }
+    }
+}
+
 pub fn flip_rows_y(width: u32, height: u32, bpp: u64, src: [u8]) -> Vec<u8> {
     let row = width.to_u64() * bpp
     let out = Vec.with_capacity<u8>(height.to_u64() * row)

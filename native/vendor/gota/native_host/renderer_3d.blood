@@ -614,11 +614,12 @@ pub fn Renderer3D.load_glb_asset_file(
     r.set_asset(gl, asset_id, move asset)
 }
 
-pub fn Renderer3D.load_manifest_dir(
+pub fn Renderer3D.load_manifest_dir_with(
     mut r: Renderer3D,
     gl: gota.gl.Gl,
     base_dir: str,
     manifest_rel: str,
+    default_ds: DoubleSidedMode,
 ) -> u32 needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError, gota.gltf.GltfError, HostError } {
     let mpath = std.path.join(base_dir, manifest_rel)
     let raw = std.sys.Fs.read(mpath)?
@@ -626,11 +627,21 @@ pub fn Renderer3D.load_manifest_dir(
     let loaded: u32 = 0u32
     for i in 0u64..specs.len() {
         let sp = specs[i]
+        let ds = if sp.double_sided is .Off { default_ds } else { sp.double_sided }
         let full = std.path.join(base_dir, sp.path)
-        r.load_glb_asset_file(gl, sp.id, full, sp.double_sided)?
+        r.load_glb_asset_file(gl, sp.id, full, ds)?
         loaded += 1u32
     }
     loaded
+}
+
+pub fn Renderer3D.load_manifest_dir(
+    mut r: Renderer3D,
+    gl: gota.gl.Gl,
+    base_dir: str,
+    manifest_rel: str,
+) -> u32 needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError, gota.gltf.GltfError, HostError } {
+    r.load_manifest_dir_with(gl, base_dir, manifest_rel, .Off)?
 }
 
 pub fn Renderer3D.upload_texture_png(
@@ -673,6 +684,9 @@ pub fn Renderer3D.upload_texture_png(
     if premul {
         let n = rgba.len()
         premultiply_rgba(mut rgba.slice_mut(0u64, n))
+    } else if opts.fix_alpha_edges {
+        let n = rgba.len()
+        fix_alpha_edges_rgba(mut rgba.slice_mut(0u64, n), img.width, img.height)
     }
     let fmt = if opts.srgb { gota.gl.GL_SRGB8_ALPHA8.to_i32() } else { gota.gl.GL_RGBA8.to_i32() }
     gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, fmt, img.width.to_i32(), img.height.to_i32(), 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .Some(rgba.view_of()))
@@ -796,7 +810,7 @@ priv fn apply_draw_flags(gl: gota.gl.Gl, flags: u32, is_blend: bool, double_side
     gl.depth_mask(!no_depth && !no_depth_write && !alpha_blend && !additive)
     if additive {
         gl.enable(gota.gl.GL_BLEND)
-        gl.blend_func(gota.gl.GL_ONE, gota.gl.GL_ONE)
+        gl.blend_func(gota.gl.GL_SRC_ALPHA, gota.gl.GL_ONE)
     } else if alpha_blend {
         gl.enable(gota.gl.GL_BLEND)
         gl.blend_func(gota.gl.GL_SRC_ALPHA, gota.gl.GL_ONE_MINUS_SRC_ALPHA)

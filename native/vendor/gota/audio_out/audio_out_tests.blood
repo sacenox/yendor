@@ -21,6 +21,57 @@ test "wav roundtrip decodes pcm16 stereo and resamples cleanly" {
     assert bad
 }
 
+test "ima adpcm wav decodes mono and stereo 0x0011 with 4x compression and sibling mp3 fallback" {
+    let stereo: Vec<f32> = []
+    for i in 0u64..2020u64 {
+        let phase = i.to_f64() * 0.08
+        stereo.push(std.f64.sin(phase).to_f32() * 0.6f32)
+        stereo.push(std.f64.cos(phase * 0.5).to_f32() * 0.45f32)
+    }
+    let pcm_wav = encode_wav_pcm16(48000u32, stereo.view_of())
+    let ima_stereo = encode_wav_ima_adpcm(48000u32, stereo.view_of(), true)
+    assert ima_stereo.len() * 3u64 < pcm_wav.len()
+    let dec_s = decode_wav(ima_stereo.view_of(), 48000u32)?
+    assert dec_s.sample_rate == 48000u32
+    assert dec_s.samples.len() == 4040u64
+    let err_sum: f64 = 0.0
+    for i in 0u64..4040u64 {
+        err_sum += std.f32.abs(dec_s.samples[i] - stereo[i]).to_f64()
+    }
+    assert err_sum / 4040.0 < 0.03
+
+    let partial = encode_wav_ima_adpcm(24000u32, stereo.view_of()[0u64..1200u64], false)
+    let dec_m = decode_wav(partial.view_of(), 48000u32)?
+    assert dec_m.sample_rate == 48000u32
+    assert dec_m.samples.len() == 2400u64
+    assert std.f32.abs(dec_m.samples[0u64] - dec_m.samples[1u64]) < 0.0001f32
+
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("gota_audio_out_")?
+        let dir = tmp.keep()
+        defer {
+            let _ = try std.sys.Fs.remove_tree(dir)
+        }
+        let wav_path = std.path.join(dir, "theme.wav")
+        let mp3_path = std.path.join(dir, "theme.mp3")
+        let miss_mp3 = std.path.join(dir, "missing.mp3")
+        std.sys.Fs.write(wav_path, ima_stereo)?
+        let direct = load_audio_file(wav_path)?
+        assert direct.samples.len() == 4040u64
+        let fallback = load_audio_file(mp3_path)?
+        assert fallback.samples.len() == 4040u64
+        let miss_err = try {
+            let _ = load_audio_file(miss_mp3)?
+            false
+        } catch {
+            AudioError.MalformedWav { .. } => true
+            AudioError.LibraryLoadFailed { .. } | AudioError.SymbolMissing { .. } | AudioError.DeviceOpenFailed { .. } | AudioError.UnsupportedBackend { .. } | AudioError.InvalidState { .. } => false
+            std.sys.IoError { .. } => false
+        }
+        assert miss_err
+    }
+}
+
 test "mixer renders polyphonic voices, stereo pan, mute ramp, loops, and soft clipping" {
     let tone = Vec.filled<f32>(512u64, 0.8f32)
     let clip = AudioClip { sample_rate: 48000u32, samples: move tone }

@@ -71,6 +71,43 @@ function normalizeTextures(textures) {
   return [];
 }
 
+const SHADER_HOOK_FILES = [
+  ['worldCustomFs', 'world_custom.glsl'],
+  ['glbPreSampleFs', 'glb_pre_sample.glsl'],
+  ['glbCustomFs', 'glb_custom.glsl'],
+  ['postPbrHook', 'post_pbr.glsl'],
+  ['postProcessFs', 'post_process.glsl'],
+  ['sprite2dCustomFs', 'sprite2d_custom.glsl'],
+];
+
+async function resolveShaders(shaders, shadersDir, shaderUrls) {
+  const out = {};
+  const tasks = [];
+  if (typeof shadersDir === 'string' && shadersDir.length > 0) {
+    const base = shadersDir.replace(/\/+$/, '');
+    for (const [key, file] of SHADER_HOOK_FILES) {
+      if ((shaders && shaders[key]) || (shaderUrls && shaderUrls[key])) continue;
+      tasks.push((async () => {
+        const resp = await fetch(`${base}/${file}`);
+        if (resp.ok) out[key] = await resp.text();
+        else if (resp.status !== 404) throw new Error(`Loading ${base}/${file} failed (${resp.status}).`);
+      })());
+    }
+  }
+  if (shaderUrls && typeof shaderUrls === 'object') {
+    for (const [key, url] of Object.entries(shaderUrls)) {
+      if (!url || (shaders && shaders[key])) continue;
+      tasks.push((async () => {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`Loading ${url} failed (${resp.status}).`);
+        out[key] = await resp.text();
+      })());
+    }
+  }
+  if (tasks.length > 0) await Promise.all(tasks);
+  return { ...out, ...(shaders || {}) };
+}
+
 export async function bootGame(config) {
   const {
     wasmUrl,
@@ -81,6 +118,8 @@ export async function bootGame(config) {
     audioCues = [],
     audioOptions = {},
     shaders = {},
+    shadersDir = null,
+    shaderUrls = null,
     mode2d = false,
     pointerLock = false,
     wantsPointerLock = null,
@@ -191,8 +230,9 @@ export async function bootGame(config) {
 
     onInit?.({ blood, statePtr, canvas });
 
+    const resolvedShaders = await resolveShaders(shaders, shadersDir, shaderUrls);
     const audio = createAudioShell(audioCues, audioOptions);
-    let gpu = createGpuShell(gl, canvas, audio, shaders, { mode2d });
+    let gpu = createGpuShell(gl, canvas, audio, resolvedShaders, { mode2d });
     let contextLost = false;
 
     const textureEntries = normalizeTextures(textures);
@@ -292,7 +332,7 @@ export async function bootGame(config) {
 
     canvas.addEventListener('webglcontextrestored', async () => {
       try {
-        gpu = createGpuShell(gl, canvas, audio, shaders, { mode2d });
+        gpu = createGpuShell(gl, canvas, audio, resolvedShaders, { mode2d });
         await loadAllAssets(gpu);
         fnResetGpu?.(statePtr);
         if (window[globalName]) {

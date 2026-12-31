@@ -1127,11 +1127,12 @@ void main() {
   vec3 mapped = aces(max(aaHdr + bloom, vec3(0.0)) * exposure);
   vec3 finalCol = pow(mapped, vec3(1.0 / 2.2));
   if (uOutlineParams.x > 0.001) {
+    vec2 outlineStep = uInvRes * max(1.0, uResolution.y / 720.0);
     float dC = texture(uDepthTex, vUv).r;
-    float dL = texture(uDepthTex, vUv + vec2(-1.0, 0.0) * uInvRes).r;
-    float dR = texture(uDepthTex, vUv + vec2(1.0, 0.0) * uInvRes).r;
-    float dU = texture(uDepthTex, vUv + vec2(0.0, -1.0) * uInvRes).r;
-    float dD = texture(uDepthTex, vUv + vec2(0.0, 1.0) * uInvRes).r;
+    float dL = texture(uDepthTex, vUv + vec2(-1.0, 0.0) * outlineStep).r;
+    float dR = texture(uDepthTex, vUv + vec2(1.0, 0.0) * outlineStep).r;
+    float dU = texture(uDepthTex, vUv + vec2(0.0, -1.0) * outlineStep).r;
+    float dD = texture(uDepthTex, vUv + vec2(0.0, 1.0) * outlineStep).r;
     float zC = 1.0 / max(1.0 - dC, 1e-4);
     float zL = 1.0 / max(1.0 - dL, 1e-4);
     float zR = 1.0 / max(1.0 - dR, 1e-4);
@@ -1410,7 +1411,20 @@ void main() {
 }
 `;
 
-const SPRITE2D_FS = `#version 300 es
+const DEFAULT_SPRITE2D_CUSTOM_HOOK = `
+vec4 evalCustomSprite2D(vec4 color, vec2 uv, vec3 worldPos, int flags, float flash) {
+  return color;
+}
+`;
+
+function buildSprite2dFs(customHook) {
+  let hook = DEFAULT_SPRITE2D_CUSTOM_HOOK;
+  if (typeof customHook === 'string' && customHook.trim()) {
+    hook = /\bevalCustomSprite2D\s*\(/.test(customHook)
+      ? customHook
+      : `vec4 evalCustomSprite2D(vec4 color, vec2 uv, vec3 worldPos, int flags, float flash) {\n${customHook}\nreturn color;\n}`;
+  }
+  return `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
@@ -1431,7 +1445,7 @@ uniform vec4 uLight2DPosRad[32];
 uniform vec4 uLight2DColInt[32];
 
 out vec4 fragColor;
-
+${hook}
 void main() {
   vec4 tex = uHasTex > 0.5 ? texture(uTex, vUv) : vec4(1.0);
   float alpha = tex.a * vColor.a;
@@ -1492,9 +1506,10 @@ void main() {
 
   float flash = clamp(vFlashFlagsRot.x, 0.0, 1.0);
   col = mix(col, vec3(alpha), flash);
-  fragColor = vec4(col, alpha);
+  fragColor = evalCustomSprite2D(vec4(col, alpha), vUv, vWorldPos, flags, flash);
 }
 `;
+}
 
 const POST_2D_FS = `#version 300 es
 precision highp float;
@@ -1800,7 +1815,7 @@ export function createGpuShell(gl, canvas, audio = null, shaders = {}, options =
     uViewProj2D: gl.getUniformLocation(sprite2dShadowProg, 'uViewProj2D'),
   };
 
-  const sprite2dProg = linkProgram(gl, SPRITE2D_VS, SPRITE2D_FS, 'sprite2d');
+  const sprite2dProg = linkProgram(gl, SPRITE2D_VS, buildSprite2dFs(shaders.sprite2dCustomFs), 'sprite2d');
   const sprite2d = {
     prog: sprite2dProg,
     uViewProj2D: gl.getUniformLocation(sprite2dProg, 'uViewProj2D'),

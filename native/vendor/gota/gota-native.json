@@ -1,0 +1,10 @@
+{
+  "version": "v0.8.4",
+  "commit": "b4591dcecc65a83c9e7fb2eb2909a69490672779",
+  "packages": [
+    "window",
+    "gl",
+    "audio_out",
+    "native_host"
+  ]
+}

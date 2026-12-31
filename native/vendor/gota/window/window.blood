@@ -78,15 +78,27 @@ pub fn Window.height(w: Window) -> u32 {
 }
 
 pub fn Window.fb_width(w: Window) -> u32 {
-    w.width()
+    match w.inner {
+        .Headless { state } => state.fb_width
+        .X11 { state } => state.width
+        .Wayland { state } => state.fb_width
+    }
 }
 
 pub fn Window.fb_height(w: Window) -> u32 {
-    w.height()
+    match w.inner {
+        .Headless { state } => state.fb_height
+        .X11 { state } => state.height
+        .Wayland { state } => state.fb_height
+    }
 }
 
-pub fn Window.scale(_w: Window) -> f32 {
-    1.0f32
+pub fn Window.scale(w: Window) -> f32 {
+    match w.inner {
+        .Headless { state } => state.scale
+        .X11 { .. } => 1.0f32
+        .Wayland { state } => state.scale
+    }
 }
 
 pub fn Window.vsync(w: Window) -> bool {

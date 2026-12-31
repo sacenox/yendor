@@ -1,6 +1,6 @@
 # `gota.gl`
 
-Standalone EGL 1.5 and OpenGL ES 3.0 loader in Blood (`0.0.28`) with zero link-time GPU library dependencies.
+Standalone EGL 1.5 and OpenGL ES 3.0 loader in Blood (`0.0.29`) with zero link-time GPU library dependencies.
 
 ## Architecture
 

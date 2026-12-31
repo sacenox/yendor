@@ -8,14 +8,14 @@ Package {
     deps: [
         Dep { name: "gota.window", caps: [.Env], allow_ffi: true }
         Dep { name: "gota.gl", caps: [.Env], allow_ffi: true }
-        Dep { name: "gota.audio_out", caps: [.Scheduler], allow_ffi: true }
+        Dep { name: "gota.audio_out", caps: [.Fs, .Scheduler], allow_ffi: true }
         Dep { name: "gota.native_host", caps: [.Env, .Fs, .Scheduler], allow_ffi: true }
         Dep { name: "yendor", caps: [], allow_ffi: true }
-        Dep { name: "gota.render", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/render" }, caps: [] }
-        Dep { name: "gota.font", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/font" }, caps: [] }
-        Dep { name: "gota.gltf", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/gltf" }, caps: [] }
-        Dep { name: "gota.input", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/input" }, caps: [] }
-        Dep { name: "gota.ui", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/ui" }, caps: [] }
-        Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/math" }, caps: [] }
+        Dep { name: "gota.render", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/render" }, caps: [] }
+        Dep { name: "gota.font", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/font" }, caps: [] }
+        Dep { name: "gota.gltf", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/gltf" }, caps: [] }
+        Dep { name: "gota.input", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/input" }, caps: [] }
+        Dep { name: "gota.ui", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/ui" }, caps: [] }
+        Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.4", path: "pkg/math" }, caps: [] }
     ]
 }

@@ -465,3 +465,193 @@ vec3 evalPostProcess(vec3 color, vec2 uv, float time, vec2 resolution) {
         ctx.gl.delete_texture(out_tex)
     }
 }
+
+test "parse_asset_manifest preserves id 0 and skips entries without id or path" {
+    let raw = "[{\"id\":0,\"path\":\"assets/floor.glb\",\"doubleSided\":false},{\"id\":1,\"path\":\"assets/wall.glb\",\"doubleSided\":\"gltf\"},{\"id\":2,\"path\":\"assets/leaf.glb\",\"doubleSided\":true},{\"path\":\"assets/no_id.glb\"},{\"id\":3,\"path\":\"\"}]"
+    let specs = parse_asset_manifest(std.bytes.of_str(raw))?
+    assert specs.len() == 3u64
+    assert specs[0u64].id == 0u32 && specs[0u64].path == "assets/floor.glb" && specs[0u64].double_sided == .Off
+    assert specs[1u64].id == 1u32 && specs[1u64].path == "assets/wall.glb" && specs[1u64].double_sided == .Gltf
+    assert specs[2u64].id == 2u32 && specs[2u64].path == "assets/leaf.glb" && specs[2u64].double_sided == .Always
+}
+
+test "fix_alpha_edges_rgba bleeds opaque neighbor rgb into transparent pixels" {
+    let rgba: [u8; 16] = [
+        200u8, 100u8, 50u8, 255u8,
+        0u8, 0u8, 0u8, 0u8,
+        100u8, 200u8, 150u8, 255u8,
+        0u8, 0u8, 0u8, 0u8,
+    ]
+    fix_alpha_edges_rgba(mut rgba, 2u32, 2u32)
+    assert rgba[0u64] == 200u8 && rgba[3u64] == 255u8
+    assert rgba[4u64] == 150u8 && rgba[5u64] == 150u8 && rgba[6u64] == 100u8 && rgba[7u64] == 0u8
+    assert rgba[12u64] == 150u8 && rgba[13u64] == 150u8 && rgba[14u64] == 100u8 && rgba[15u64] == 0u8
+}
+
+test "InputBridge ignores ctrl/alt/super scancodes, tracks rmb/mmb, and maps keysym_to_ascii" {
+    let b = InputBridge.new(800u32, 600u32)
+    b.begin_frame()
+    let blocked: [gota.window.Event; 3] = [
+        gota.window.Event.KeyDown { scancode: 17u32, keycode: 0x0077u32, mods: gota.window.MOD_CTRL },
+        gota.window.Event.KeyDown { scancode: 30u32, keycode: 0x0061u32, mods: gota.window.MOD_ALT },
+        gota.window.Event.KeyDown { scancode: 31u32, keycode: 0x0073u32, mods: gota.window.MOD_SUPER },
+    ]
+    b.apply_events(blocked)
+    assert !b.input.is_key_down(gota.input.KEY_W)
+    assert !b.input.is_key_down(gota.input.KEY_A)
+    assert !b.input.is_key_down(gota.input.KEY_S)
+
+    let btns: [gota.window.Event; 2] = [
+        gota.window.Event.MouseButton { button: gota.window.MOUSE_RIGHT, down: true },
+        gota.window.Event.MouseButton { button: gota.window.MOUSE_MIDDLE, down: true },
+    ]
+    b.apply_events(btns)
+    assert b.right_down && b.right_pressed && !b.right_released
+    assert b.middle_down && b.middle_pressed && !b.middle_released
+
+    b.begin_frame()
+    assert !b.right_pressed && !b.middle_pressed
+    let ups: [gota.window.Event; 2] = [
+        gota.window.Event.MouseButton { button: gota.window.MOUSE_RIGHT, down: false },
+        gota.window.Event.MouseButton { button: gota.window.MOUSE_MIDDLE, down: false },
+    ]
+    b.apply_events(ups)
+    assert !b.right_down && b.right_released
+    assert !b.middle_down && b.middle_released
+
+    assert keysym_to_ascii(0x0061u32, 0u32) == 97u8
+    assert keysym_to_ascii(0x0061u32, gota.window.MOD_SHIFT) == 65u8
+    assert keysym_to_ascii(0x0031u32, gota.window.MOD_SHIFT) == 33u8
+    assert keysym_to_ascii(0xffb5u32, 0u32) == 53u8
+    assert keysym_to_ascii(0x0061u32, gota.window.MOD_CTRL) == 0u8
+    assert keysym_to_ascii(gota.window.KEY_ESCAPE, 0u32) == 0u8
+}
+
+test "ShaderHooks.load_dir and validate_shader_hooks_3d/2d verify custom GLSL on headless EGL" {
+    provide { std.sys.Host, std.Unsafe, gota.gl.GlSys } {
+        let tmp = std.r#test.TempDir.with_prefix("gota_shaders_")?
+        let dir = tmp.keep()
+        defer {
+            let _ = try std.sys.Fs.remove_tree(dir)
+        }
+        std.sys.write_text(
+            std.path.join(dir, "post_process.glsl"),
+            "vec3 evalPostProcess(vec3 color, vec2 uv, float time, vec2 resolution) { return color * 0.95; }\n",
+        )?
+        std.sys.write_text(
+            std.path.join(dir, "sprite2d_custom.glsl"),
+            "vec4 evalCustomSprite2D(vec4 color, vec2 uv, vec3 worldPos, int flags, float flash) { return color; }\n",
+        )?
+        let hooks = ShaderHooks.load_dir(dir)?
+        assert hooks.post_process_fs.contains("evalPostProcess")
+        assert hooks.sprite2d_custom_fs.contains("evalCustomSprite2D")
+        assert hooks.world_custom_fs.len() == 0u64
+
+        validate_shader_hooks_3d(hooks)?
+        validate_shader_hooks_2d(hooks)?
+
+        let broken_3d = ShaderHooks { world_custom_fs: "bool evalCustomWorldShading( { broken_syntax" }
+        let failed_3d = match (try validate_shader_hooks_3d(broken_3d)) {
+            .Err(gota.gl.GlError.ShaderCompileFailed { .. }) => true
+            .Err(gota.gl.GlError.ProgramLinkFailed { .. }) => true
+            _ => false
+        }
+        assert failed_3d
+
+        let broken_2d = ShaderHooks { sprite2d_custom_fs: "vec4 evalCustomSprite2D( { broken_syntax" }
+        let failed_2d = match (try validate_shader_hooks_2d(broken_2d)) {
+            .Err(gota.gl.GlError.ShaderCompileFailed { .. }) => true
+            .Err(gota.gl.GlError.ProgramLinkFailed { .. }) => true
+            _ => false
+        }
+        assert failed_2d
+    }
+}
+
+test "HostCli, resolve_asset_dir, load_wav_cues, dump_framebuffer_png, xdg_state_path, and load_manifest_dir_with" {
+    let cli_args: [str; 14] = [
+        "--display", "headless",
+        "--audio", "null",
+        "--width", "640",
+        "--height", "360",
+        "--frames", "10",
+        "--dump-png", "out.png",
+        "--assets", "web",
+    ]
+    let cli = HostCli.parse(cli_args)?
+    assert cli.display == .Headless
+    assert cli.audio == .Null
+    assert cli.width == 640u32 && cli.height == 360u32
+    assert cli.frames == 10u64
+    assert !cli.vsync
+    assert cli.dump_png == "out.png"
+    assert cli.asset_dir == "web"
+    assert HostCli.usage("demo").contains("--display")
+
+    provide { std.sys.Host, std.Unsafe, gota.gl.GlSys } {
+        let tmp = std.r#test.TempDir.with_prefix("gota_host_util_")?
+        let dir = tmp.keep()
+        defer {
+            let _ = try std.sys.Fs.remove_tree(dir)
+        }
+        let marker = std.path.join(dir, "assets/marker.txt")
+        std.sys.Fs.make_dir_all(std.path.join(dir, "assets"))?
+        std.sys.write_text(marker, "ok")?
+        let found = resolve_asset_dir("assets/marker.txt", ["", "/nonexistent_gota_dir", dir.clone()])?
+        assert found == dir
+
+        let tone: [f32; 64] = [0.2f32; 64]
+        let wav = gota.audio_out.encode_wav_pcm16(48000u32, tone)
+        std.sys.Fs.write(std.path.join(dir, "click.wav"), wav)?
+        let ch = std.sync.Channel.unbounded<gota.audio_out.AudioCmd>()
+        let tx = ch.sink()
+        let count: u32 = try {
+            load_wav_cues(dir, ["click.wav", "", "click.mp3"], tx)?
+        } catch {
+            std.sys.IoError { .. } => 0u32
+            gota.audio_out.AudioError.LibraryLoadFailed { .. } | gota.audio_out.AudioError.SymbolMissing { .. } | gota.audio_out.AudioError.DeviceOpenFailed { .. } | gota.audio_out.AudioError.UnsupportedBackend { .. } | gota.audio_out.AudioError.MalformedWav { .. } | gota.audio_out.AudioError.InvalidState { .. } => 0u32
+        }
+        std.sync.Sink.close(tx)
+        std.sync.Sink.release(move tx)
+        std.sync.Channel.release(move ch)
+        assert count == 2u32
+
+        let ctx = gota.gl.GlContext.create(.Headless, 32u32, 32u32, false)?
+        defer ctx.destroy()
+        let fbo = ctx.gl.create_framebuffer()
+        let tex = ctx.gl.create_texture()
+        ctx.gl.bind_texture(gota.gl.GL_TEXTURE_2D, tex)
+        ctx.gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, gota.gl.GL_RGBA8.to_i32(), 32, 32, 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .None)
+        ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, fbo)
+        ctx.gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_2D, tex, 0)
+        ctx.gl.clear_color(0.2f32, 0.8f32, 0.4f32, 1.0f32)
+        ctx.gl.clear(gota.gl.GL_COLOR_BUFFER_BIT)
+        let shot = std.path.join(dir, "shots/frame.png")
+        dump_framebuffer_png(ctx.gl, fbo, 32u32, 32u32, shot)?
+        let shot_bytes = std.sys.Fs.read(shot)?
+        let decoded = decode_png(shot_bytes.view_of())?
+        assert decoded.width == 32u32 && decoded.height == 32u32 && decoded.pixels[1u64] > 180u8
+        let shot_stat = std.sys.Fs.stat(shot)?
+        assert (shot_stat.mode & 0o777u16) == 0o644u16
+        ctx.gl.delete_framebuffer(fbo)
+        ctx.gl.delete_texture(tex)
+
+        let r3d = Renderer3D.create(ctx.gl, 32u32, 32u32)?
+        defer r3d.destroy(ctx.gl)
+        let web_dir = if std.sys.Fs.exists("examples/fps_starter/web/assets/manifest.json")? {
+            "examples/fps_starter/web"
+        } else {
+            "../../examples/fps_starter/web"
+        }
+        let n_loaded = r3d.load_manifest_dir_with(ctx.gl, web_dir, "assets/manifest.json", .Gltf)?
+        assert n_loaded == 4u32
+
+        let xdg_root = std.path.join(dir, "xdg_state")
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("XDG_STATE_HOME", xdg_root)
+            let sp = xdg_state_path("my_game", "save.json")?
+            assert sp == std.path.join(std.path.join(xdg_root, "my_game"), "save.json")
+            assert std.sys.Fs.exists(std.path.join(xdg_root, "my_game"))?
+        }
+    }
+}

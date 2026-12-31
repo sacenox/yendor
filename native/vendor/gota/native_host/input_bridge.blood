@@ -10,6 +10,12 @@ pub struct InputBridge {
     pub resized: bool
     pub fb_width: u32
     pub fb_height: u32
+    pub right_down: bool = false
+    pub right_pressed: bool = false
+    pub right_released: bool = false
+    pub middle_down: bool = false
+    pub middle_pressed: bool = false
+    pub middle_released: bool = false
 }
 
 pub fn InputBridge.new(width: u32, height: u32) -> InputBridge {
@@ -23,6 +29,12 @@ pub fn InputBridge.new(width: u32, height: u32) -> InputBridge {
         resized: false
         fb_width: width
         fb_height: height
+        right_down: false
+        right_pressed: false
+        right_released: false
+        middle_down: false
+        middle_pressed: false
+        middle_released: false
     }
 }
 
@@ -47,15 +59,69 @@ pub fn map_keysym_to_mask(keycode: u32) -> u32 {
     else { 0u32 }
 }
 
+priv fn shift_ascii_us(ch: u8) -> u8 {
+    if ch >= 97u8 && ch <= 122u8 { ch - 32u8 }
+    else if ch == 48u8 { 41u8 }
+    else if ch == 49u8 { 33u8 }
+    else if ch == 50u8 { 64u8 }
+    else if ch == 51u8 { 35u8 }
+    else if ch == 52u8 { 36u8 }
+    else if ch == 53u8 { 37u8 }
+    else if ch == 54u8 { 94u8 }
+    else if ch == 55u8 { 38u8 }
+    else if ch == 56u8 { 42u8 }
+    else if ch == 57u8 { 40u8 }
+    else if ch == 96u8 { 126u8 }
+    else if ch == 45u8 { 95u8 }
+    else if ch == 61u8 { 43u8 }
+    else if ch == 91u8 { 123u8 }
+    else if ch == 93u8 { 125u8 }
+    else if ch == 92u8 { 124u8 }
+    else if ch == 59u8 { 58u8 }
+    else if ch == 39u8 { 34u8 }
+    else if ch == 44u8 { 60u8 }
+    else if ch == 46u8 { 62u8 }
+    else if ch == 47u8 { 63u8 }
+    else { ch }
+}
+
+pub fn keysym_to_ascii(keycode: u32, mods: u32) -> u8 {
+    let blocked = gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER
+    if (mods & blocked) != 0u32 {
+        return 0u8
+    }
+    if keycode >= 0x0020u32 && keycode <= 0x007eu32 {
+        let ch = keycode.to_u8()
+        if (mods & gota.window.MOD_SHIFT) != 0u32 {
+            return shift_ascii_us(ch)
+        }
+        return ch
+    }
+    if keycode >= 0xffb0u32 && keycode <= 0xffb9u32 {
+        return (48u32 + (keycode - 0xffb0u32)).to_u8()
+    }
+    if keycode == 0xffaau32 { return 42u8 }
+    if keycode == 0xffabu32 { return 43u8 }
+    if keycode == 0xffadu32 { return 45u8 }
+    if keycode == 0xffaeu32 { return 46u8 }
+    if keycode == 0xffafu32 { return 47u8 }
+    0u8
+}
+
 pub fn InputBridge.begin_frame(mut b: InputBridge) {
     b.pointer.pressed = false
     b.pointer.released = false
+    b.right_pressed = false
+    b.right_released = false
+    b.middle_pressed = false
+    b.middle_released = false
     b.wheel_dx = 0.0f32
     b.wheel_dy = 0.0f32
     b.resized = false
 }
 
 pub fn InputBridge.apply_events(mut b: InputBridge, events: [gota.window.Event]) {
+    let blocked_mods = gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER
     for i in 0u64..events.len {
         match events[i] {
             .CloseRequested => {
@@ -68,10 +134,12 @@ pub fn InputBridge.apply_events(mut b: InputBridge, events: [gota.window.Event])
                     b.resized = true
                 }
             }
-            .KeyDown { keycode, .. } => {
-                let mask = map_keysym_to_mask(keycode)
-                if mask != 0u32 {
-                    b.input.on_scancode(mask, true)
+            .KeyDown { keycode, mods, .. } => {
+                if (mods & blocked_mods) == 0u32 {
+                    let mask = map_keysym_to_mask(keycode)
+                    if mask != 0u32 {
+                        b.input.on_scancode(mask, true)
+                    }
                 }
             }
             .KeyUp { keycode, .. } => {
@@ -95,6 +163,20 @@ pub fn InputBridge.apply_events(mut b: InputBridge, events: [gota.window.Event])
                         b.pointer.released = true
                     }
                     b.pointer.down = down
+                } else if button == gota.window.MOUSE_RIGHT {
+                    if down && !b.right_down {
+                        b.right_pressed = true
+                    } else if !down && b.right_down {
+                        b.right_released = true
+                    }
+                    b.right_down = down
+                } else if button == gota.window.MOUSE_MIDDLE {
+                    if down && !b.middle_down {
+                        b.middle_pressed = true
+                    } else if !down && b.middle_down {
+                        b.middle_released = true
+                    }
+                    b.middle_down = down
                 }
             }
             .MouseWheel { dx, dy } => {
@@ -106,6 +188,8 @@ pub fn InputBridge.apply_events(mut b: InputBridge, events: [gota.window.Event])
                 if !focused {
                     b.input.clear_all()
                     b.pointer.down = false
+                    b.right_down = false
+                    b.middle_down = false
                 }
             }
         }

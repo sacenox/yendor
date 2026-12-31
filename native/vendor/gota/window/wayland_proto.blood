@@ -11,6 +11,10 @@ pub struct WlProtoTables {
     pub locked_ptr: u64
     pub cursor_shape_mgr: u64
     pub cursor_shape_dev: u64
+    pub frac_scale_mgr: u64
+    pub frac_scale: u64
+    pub viewporter: u64
+    pub viewport: u64
 }
 
 priv fn alloc_zero(mut allocs: Vec<u64>, count: u64, elem_size: u64) -> u64 needs { WindowSys } fails { WindowError } {
@@ -93,6 +97,10 @@ pub fn WlProtoTables.build(
     let locked_ptr = alloc_zero(mut allocs, 1u64, 40u64)?
     let cursor_shape_mgr = alloc_zero(mut allocs, 1u64, 40u64)?
     let cursor_shape_dev = alloc_zero(mut allocs, 1u64, 40u64)?
+    let frac_scale_mgr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let frac_scale = alloc_zero(mut allocs, 1u64, 40u64)?
+    let viewporter = alloc_zero(mut allocs, 1u64, 40u64)?
+    let viewport = alloc_zero(mut allocs, 1u64, 40u64)?
 
     let null_types = write_u64_table(mut allocs, [0u64, 0u64, 0u64, 0u64, 0u64, 0u64])?
     let wm_get_surf_types = write_u64_table(mut allocs, [xdg_surface, wl_surface_iface])?
@@ -108,6 +116,8 @@ pub fn WlProtoTables.build(
     let confine_ptr_types = write_u64_table(mut allocs, [0u64, wl_surface_iface, wl_pointer_iface, wl_region_iface, 0u64])?
     let set_region_types = write_u64_table(mut allocs, [wl_region_iface])?
     let cs_get_ptr_types = write_u64_table(mut allocs, [cursor_shape_dev, wl_pointer_iface])?
+    let fs_get_types = write_u64_table(mut allocs, [frac_scale, wl_surface_iface])?
+    let vp_get_types = write_u64_table(mut allocs, [viewport, wl_surface_iface])?
 
     let wm_methods = write_messages(mut allocs, [
         msg(c"destroy", c"", null_types)
@@ -201,6 +211,33 @@ pub fn WlProtoTables.build(
     ])?
     write_iface(cursor_shape_dev, c"wp_cursor_shape_device_v1", 1, 2, cs_dev_methods, 0, 0u64)
 
+    let fs_mgr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_fractional_scale", c"no", fs_get_types)
+    ])?
+    write_iface(frac_scale_mgr, c"wp_fractional_scale_manager_v1", 1, 2, fs_mgr_methods, 0, 0u64)
+
+    let fs_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+    ])?
+    let fs_events = write_messages(mut allocs, [
+        msg(c"preferred_scale", c"u", null_types)
+    ])?
+    write_iface(frac_scale, c"wp_fractional_scale_v1", 1, 1, fs_methods, 1, fs_events)
+
+    let vp_mgr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_viewport", c"no", vp_get_types)
+    ])?
+    write_iface(viewporter, c"wp_viewporter", 1, 2, vp_mgr_methods, 0, 0u64)
+
+    let vp_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"set_source", c"ffff", null_types)
+        msg(c"set_destination", c"ii", null_types)
+    ])?
+    write_iface(viewport, c"wp_viewport", 1, 3, vp_methods, 0, 0u64)
+
     WlProtoTables {
         allocs: move allocs
         xdg_wm_base
@@ -212,6 +249,10 @@ pub fn WlProtoTables.build(
         locked_ptr
         cursor_shape_mgr
         cursor_shape_dev
+        frac_scale_mgr
+        frac_scale
+        viewporter
+        viewport
     }
 }
 
@@ -231,4 +272,8 @@ pub fn WlProtoTables.free_all(mut t: WlProtoTables) needs { WindowSys } {
     t.locked_ptr = 0u64
     t.cursor_shape_mgr = 0u64
     t.cursor_shape_dev = 0u64
+    t.frac_scale_mgr = 0u64
+    t.frac_scale = 0u64
+    t.viewporter = 0u64
+    t.viewport = 0u64
 }

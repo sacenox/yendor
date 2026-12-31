@@ -1,6 +1,6 @@
 # `gota.audio_out`
 
-Standalone Linux audio output, WAV decoder, and polyphonic software mixer package in Blood (`0.0.28`) with zero link-time OS audio library dependencies.
+Standalone Linux audio output, WAV decoder, and polyphonic software mixer package in Blood (`0.0.29`) with zero link-time OS audio library dependencies.
 
 ## Architecture
 
