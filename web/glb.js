@@ -171,7 +171,54 @@ function bindVaoAttributes(gl, vao, indexBuffer, attrs, instanceVbo) {
   }
 }
 
-export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSided = false) {
+function computePositionBounds(posInfo) {
+  const acc = posInfo.acc;
+  if (Array.isArray(acc.min) && acc.min.length >= 3 && Array.isArray(acc.max) && acc.max.length >= 3) {
+    const localMin = [acc.min[0], acc.min[1], acc.min[2]];
+    const localMax = [acc.max[0], acc.max[1], acc.max[2]];
+    return {
+      localMin,
+      localMax,
+      localCenter: [
+        (localMin[0] + localMax[0]) * 0.5,
+        (localMin[1] + localMax[1]) * 0.5,
+        (localMin[2] + localMax[2]) * 0.5,
+      ],
+    };
+  }
+  const view = new DataView(posInfo.bytes.buffer, posInfo.bytes.byteOffset, posInfo.bytes.byteLength);
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < acc.count; i++) {
+    const o = i * posInfo.stride;
+    const x = view.getFloat32(o, true);
+    const y = view.getFloat32(o + 4, true);
+    const z = view.getFloat32(o + 8, true);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
+  }
+  if (!Number.isFinite(minX)) {
+    return { localMin: [0, 0, 0], localMax: [0, 0, 0], localCenter: [0, 0, 0] };
+  }
+  return {
+    localMin: [minX, minY, minZ],
+    localMax: [maxX, maxY, maxZ],
+    localCenter: [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5],
+  };
+}
+
+export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) {
+  const doubleSidedMode = typeof options === 'object' && options !== null
+    ? (options.doubleSided ?? false)
+    : options;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Loading ${url} failed with status ${response.status}.`);
   const buffer = await response.arrayBuffer();
@@ -239,6 +286,11 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSid
     const emissiveFactor = mat.emissiveFactor ?? [0, 0, 0];
     const transmission = mat.extensions?.KHR_materials_transmission?.transmissionFactor ?? 0.0;
     const normalTex = texAt(mat.normalTexture);
+    const doubleSided = doubleSidedMode === true
+      ? true
+      : doubleSidedMode === 'gltf'
+        ? Boolean(mat.doubleSided)
+        : Boolean(mat.doubleSided && (transmission > 0.1 || mat.alphaMode === 'BLEND'));
     return {
       name: mat.name ?? '',
       baseColor: pbr.baseColorFactor ?? [1, 1, 1, 1],
@@ -248,7 +300,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSid
       alphaMode: transmission > 0.1 ? 'BLEND' : (mat.alphaMode ?? 'OPAQUE'),
       alphaCutoff: mat.alphaCutoff ?? 0.5,
       transmission,
-      doubleSided: Boolean(manifestDoubleSided) || Boolean(mat.doubleSided && (transmission > 0.1 || mat.alphaMode === 'BLEND')),
+      doubleSided,
       normalScale: mat.normalTexture?.scale ?? 1.0,
       hasNormalMap: normalTex !== null,
       baseMap: texAt(pbr.baseColorTexture) ?? fallbacks.whiteSrgb,
@@ -267,7 +319,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSid
     alphaMode: 'OPAQUE',
     alphaCutoff: 0.5,
     transmission: 0.0,
-    doubleSided: Boolean(manifestDoubleSided),
+    doubleSided: doubleSidedMode === true,
     normalScale: 1.0,
     hasNormalMap: false,
     baseMap: fallbacks.whiteSrgb,
@@ -316,6 +368,11 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSid
         const wAcc = gltf.accessors[prim.attributes.WEIGHTS_0];
         attrs.push(createAttrBuffer(gl, gltf, bin, prim.attributes.WEIGHTS_0, 5, wAcc.componentType !== 5126));
       }
+      const hasTangent = prim.attributes.TANGENT !== undefined;
+      if (hasTangent) {
+        attrs.push(createAttrBuffer(gl, gltf, bin, prim.attributes.TANGENT, 9, false));
+      }
+      const bounds = computePositionBounds(posInfo);
       for (const a of attrs) ownedBuffers.push(a.buffer);
 
       let indexType = null;
@@ -355,6 +412,13 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, manifestDoubleSid
         indexType,
         mode,
         nodeMatrix: partMat,
+        restTranslation: node.translation ? node.translation.slice() : [0, 0, 0],
+        restRotation: node.rotation ? node.rotation.slice() : [0, 0, 0, 1],
+        restScale: node.scale ? node.scale.slice() : [1, 1, 1],
+        localMin: bounds.localMin,
+        localMax: bounds.localMax,
+        localCenter: bounds.localCenter,
+        hasTangent,
         skinned: isSkinnedNode && prim.attributes.JOINTS_0 !== undefined,
         material,
       });

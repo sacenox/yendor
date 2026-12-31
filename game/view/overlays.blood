@@ -1,7 +1,7 @@
 namespace yendor
 
 pub fn emit_stone_tablet(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     r: UiRect,
     crimson_accent: bool,
@@ -52,14 +52,14 @@ priv fn item_badge_color(kind: u8) -> (f32, f32, f32) {
     (0.86, 0.74, 0.42)
 }
 
-priv fn emit_item_glyph_badge(mut w: CmdWriter, mut data: [f32], kind: u8, x: f32, y: f32) -> u32 {
+priv fn emit_item_glyph_badge(mut w: gota.render.CmdWriter, mut data: [f32], kind: u8, x: f32, y: f32) -> u32 {
     let q: u32 = 0
     let (r, g, b) = item_badge_color(kind)
     q += w.push_solid_quad(mut data, x, y + 2.0, 22.0, 22.0, 0.08, 0.085, 0.11, 0.96)
     q += w.push_solid_quad(mut data, x, y + 2.0, 22.0, 1.5, r * 0.75, g * 0.75, b * 0.75, 0.85)
     q += w.push_solid_quad(mut data, x, y + 22.5, 22.0, 1.5, 0.02, 0.02, 0.03, 0.95)
     let ch = r_item_base_glyph(kind)
-    q += emit_glyph(mut w, mut data, ch, x + 6.5, y + 5.0, 15.0, r, g, b, 0.98)
+    q += gota.font.emit_glyph(FONT_ATLAS, mut w, mut data, ch, x + 6.5, y + 5.0, gota.font.TextStyle.with_shadow(15.0, r, g, b, 0.98))
     q
 }
 
@@ -79,20 +79,20 @@ priv fn picker_title(act: u8) -> str {
     else { "STONE-BOUND PACK" }
 }
 
-priv fn emit_close_button(mut w: CmdWriter, mut data: [f32], panel: UiRect, mx: f32, my: f32) -> u32 {
+priv fn emit_close_button(mut w: gota.render.CmdWriter, mut data: [f32], panel: UiRect, mx: f32, my: f32) -> u32 {
     let q: u32 = 0
     let cr = overlay_close_rect(panel)
     let hov = ui_rect_hit(cr, mx, my)
     q += w.push_solid_quad(mut data, cr.x, cr.y, cr.w, cr.h, if hov { 0.36 } else { 0.12 }, if hov { 0.10 } else { 0.13 }, if hov { 0.12 } else { 0.16 }, 0.96)
     q += w.push_solid_quad(mut data, cr.x, cr.y, cr.w, 1.5, if hov { 0.88 } else { 0.32 }, if hov { 0.22 } else { 0.35 }, if hov { 0.24 } else { 0.42 }, 0.90)
     let lbl = "[ESC]"
-    let tw = text_width_str(lbl, 11.5)
-    q += emit_text(mut w, mut data, lbl, cr.x + (cr.w - tw) * 0.5, cr.y + 7.0, 11.5, 0.90, 0.87, 0.82, 0.96)
+    let tw = gota.font.text_width_str(FONT_ATLAS, lbl, 11.5)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, cr.x + (cr.w - tw) * 0.5, cr.y + 7.0, gota.font.TextStyle.with_shadow(11.5, 0.90, 0.87, 0.82, 0.96))
     q
 }
 
 priv fn emit_pack_overlay(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     sim: RogueSim,
     inp: InputState,
@@ -105,7 +105,7 @@ priv fn emit_pack_overlay(
     q += emit_stone_tablet(mut w, mut data, panel, true)
 
     let title = if inp.ui_mode == UI_PICK_ITEM { picker_title(inp.pending_action) } else { "CARVED STONE PACK  [a-w]" }
-    q += emit_text(mut w, mut data, title, panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, title, panel.x + 26.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(18.0, 0.93, 0.90, 0.84, 0.98))
     q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
 
     let slots = [-1i32; 23]
@@ -115,13 +115,13 @@ priv fn emit_pack_overlay(
     let clen: u64 = 0
     clen = fmt_push_i32(mut cbuf, clen, sim.pack_count())
     clen = fmt_push_str(mut cbuf, clen, "/23 RELICS")
-    let ctw = text_width_bytes(cbuf, clen, 12.0)
-    q += emit_text_bytes(mut w, mut data, cbuf, clen, panel.x + panel.w - 110.0 - ctw, panel.y + 25.0, 12.0, 0.68, 0.70, 0.76, 0.92)
+    let ctw = gota.font.text_width_bytes(FONT_ATLAS, cbuf, clen, 12.0)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, cbuf, clen, panel.x + panel.w - 110.0 - ctw, panel.y + 25.0, gota.font.TextStyle.with_shadow(12.0, 0.68, 0.70, 0.76, 0.92))
 
     if cnt == 0 {
         let empty = "YOUR PACK IS EMPTY."
-        let ew = text_width_str(empty, 15.0)
-        q += emit_text(mut w, mut data, empty, panel.x + (panel.w - ew) * 0.5, panel.y + panel.h * 0.44, 15.0, 0.74, 0.72, 0.68, 0.90)
+        let ew = gota.font.text_width_str(FONT_ATLAS, empty, 15.0)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, empty, panel.x + (panel.w - ew) * 0.5, panel.y + panel.h * 0.44, gota.font.TextStyle.with_shadow(15.0, 0.74, 0.72, 0.68, 0.90))
         return q
     }
 
@@ -163,12 +163,12 @@ priv fn emit_pack_overlay(
 
         let max_tw = rr.w - 48.0
         let fsz: f32 = 14.0
-        let tw = text_width_bytes(lbuf, llen, fsz)
+        let tw = gota.font.text_width_bytes(FONT_ATLAS, lbuf, llen, fsz)
         let eff_sz = if tw > max_tw { fsz * max_tw / gota.math.maxf(tw, 1.0) } else { fsz }
         let tr: f32 = if is_sel { 0.98 } else { 0.88 }
         let tg: f32 = if is_sel { 0.94 } else { 0.85 }
         let tb: f32 = if is_sel { 0.88 } else { 0.79 }
-        q += emit_text_bytes(mut w, mut data, lbuf, llen, rr.x + 40.0, rr.y + (rr.h - eff_sz) * 0.5, eff_sz, tr, tg, tb, 0.98)
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, lbuf, llen, rr.x + 40.0, rr.y + (rr.h - eff_sz) * 0.5, gota.font.TextStyle.with_shadow(eff_sz, tr, tg, tb, 0.98))
     }
 
     if inp.ui_mode == UI_PACK {
@@ -196,22 +196,22 @@ priv fn emit_pack_overlay(
             )
             let lbl = action_btn_label(acts[bi.to_u64()])
             let sz: f32 = 11.5
-            let tw = text_width_str(lbl, sz)
+            let tw = gota.font.text_width_str(FONT_ATLAS, lbl, sz)
             let sc = if tw > br.w - 10.0 { (br.w - 10.0) / gota.math.maxf(tw, 1.0) } else { 1.0 }
             let esz = sz * sc
-            let etw = text_width_str(lbl, esz)
-            q += emit_text(mut w, mut data, lbl, br.x + (br.w - etw) * 0.5, br.y + (br.h - esz) * 0.5, esz, 0.94, 0.91, 0.86, 0.98)
+            let etw = gota.font.text_width_str(FONT_ATLAS, lbl, esz)
+            q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, br.x + (br.w - etw) * 0.5, br.y + (br.h - esz) * 0.5, gota.font.TextStyle.with_shadow(esz, 0.94, 0.91, 0.86, 0.98))
         }
     } else {
         let hint = "PRESS ITEM LETTER [a-w], [ENTER], OR CLICK A RELIC  |  [ESC] CANCEL"
-        let htw = text_width_str(hint, 11.5)
-        q += emit_text(mut w, mut data, hint, panel.x + (panel.w - htw) * 0.5, panel.y + panel.h - 32.0, 11.5, 0.72, 0.74, 0.80, 0.92)
+        let htw = gota.font.text_width_str(FONT_ATLAS, hint, 11.5)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, hint, panel.x + (panel.w - htw) * 0.5, panel.y + panel.h - 32.0, gota.font.TextStyle.with_shadow(11.5, 0.72, 0.74, 0.80, 0.92))
     }
     q
 }
 
 priv fn emit_codex_overlay(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     sim: RogueSim,
     inp: InputState,
@@ -223,7 +223,7 @@ priv fn emit_codex_overlay(
     let panel = overlay_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, panel, true)
 
-    q += emit_text(mut w, mut data, "DISCOVERIES CODEX  [D]", panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "DISCOVERIES CODEX  [D]", panel.x + 26.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(18.0, 0.93, 0.90, 0.84, 0.98))
     q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
 
     let total_entries = count_codex_entries(sim)
@@ -248,7 +248,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.pot_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.92, 0.86, 0.80, 0.96)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, gota.font.TextStyle.with_shadow(13.5, 0.92, 0.86, 0.80, 0.96))
                 row_vis += 1
             }
             total += 1
@@ -272,7 +272,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.scr_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.90, 0.88, 0.82, 0.96)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, gota.font.TextStyle.with_shadow(13.5, 0.90, 0.88, 0.82, 0.96))
                 row_vis += 1
             }
             total += 1
@@ -295,7 +295,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.ring_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.94, 0.80, 0.78, 0.96)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, gota.font.TextStyle.with_shadow(13.5, 0.94, 0.80, 0.78, 0.96))
                 row_vis += 1
             }
             total += 1
@@ -318,7 +318,7 @@ priv fn emit_codex_overlay(
                     len = fmt_push_label(mut buf, len, sim.stick_call[i])
                     len = fmt_push_byte(mut buf, len, 34)
                 }
-                q += emit_text_bytes(mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, 13.5, 0.86, 0.82, 0.74, 0.96)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, buf, len, rr.x + 38.0, rr.y + 6.0, gota.font.TextStyle.with_shadow(13.5, 0.86, 0.82, 0.74, 0.96))
                 row_vis += 1
             }
             total += 1
@@ -327,21 +327,21 @@ priv fn emit_codex_overlay(
 
     if total == 0 {
         let msg = "NO RELICS IDENTIFIED OR INSCRIBED YET."
-        let mw = text_width_str(msg, 15.0)
-        q += emit_text(mut w, mut data, msg, panel.x + (panel.w - mw) * 0.5, panel.y + panel.h * 0.44, 15.0, 0.72, 0.74, 0.80, 0.92)
+        let mw = gota.font.text_width_str(FONT_ATLAS, msg, 15.0)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, msg, panel.x + (panel.w - mw) * 0.5, panel.y + panel.h * 0.44, gota.font.TextStyle.with_shadow(15.0, 0.72, 0.74, 0.80, 0.92))
         let sub = "QUAFF PHIALS, READ TABLETS, OR PRESS [c] TO CALL AN UNKNOWN RELIC."
-        let sw = text_width_str(sub, 12.0)
-        q += emit_text(mut w, mut data, sub, panel.x + (panel.w - sw) * 0.5, panel.y + panel.h * 0.52, 12.0, 0.58, 0.62, 0.70, 0.88)
+        let sw = gota.font.text_width_str(FONT_ATLAS, sub, 12.0)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, sub, panel.x + (panel.w - sw) * 0.5, panel.y + panel.h * 0.52, gota.font.TextStyle.with_shadow(12.0, 0.58, 0.62, 0.70, 0.88))
     } else {
         let footer = "[UP/DOWN / WHEEL] SCROLL   |   [c] CALL UNKNOWN RELIC   |   [ESC] CLOSE"
-        let ftw = text_width_str(footer, 11.0)
-        q += emit_text(mut w, mut data, footer, panel.x + (panel.w - ftw) * 0.5, panel.y + panel.h - 32.0, 11.0, 0.68, 0.72, 0.78, 0.90)
+        let ftw = gota.font.text_width_str(FONT_ATLAS, footer, 11.0)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, footer, panel.x + (panel.w - ftw) * 0.5, panel.y + panel.h - 32.0, gota.font.TextStyle.with_shadow(11.0, 0.68, 0.72, 0.78, 0.90))
     }
     q
 }
 
 priv fn emit_help_overlay(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     inp: InputState,
     fw: f32,
@@ -352,7 +352,7 @@ priv fn emit_help_overlay(
     let panel = overlay_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, panel, false)
 
-    q += emit_text(mut w, mut data, "ROGUE v5.4.4  —  BLOOD-MOON CODEX OF COMMANDS", panel.x + 26.0, panel.y + 21.0, 17.0, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "ROGUE v5.4.4  —  BLOOD-MOON CODEX OF COMMANDS", panel.x + 26.0, panel.y + 21.0, gota.font.TextStyle.with_shadow(17.0, 0.93, 0.90, 0.84, 0.98))
     q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
 
     let lx = panel.x + 28.0
@@ -360,36 +360,36 @@ priv fn emit_help_overlay(
     let sy = panel.y + 72.0
     let step: f32 = 26.0
 
-    q += emit_text(mut w, mut data, "MOVEMENT & EXPLORATION", lx, sy, 13.0, 0.92, 0.24, 0.26, 0.98)
-    q += emit_text(mut w, mut data, "h j k l / ARROWS   Move / Attack", lx, sy + step * 1.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "y u b n            Diagonal Move", lx, sy + step * 2.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "SHIFT + DIR        Run Corridor", lx, sy + step * 3.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, ".                  Rest One Turn", lx, sy + step * 4.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "s                  Search Traps/Doors", lx, sy + step * 5.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, ">  /  <            Descend / Ascend", lx, sy + step * 6.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, ",                  Pick Up Relic", lx, sy + step * 7.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "v / TAB / WHEEL    Camera Zoom", lx, sy + step * 8.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "CLICK TILE         BFS Auto-Walk", lx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "MOVEMENT & EXPLORATION", lx, sy, gota.font.TextStyle.with_shadow(13.0, 0.92, 0.24, 0.26, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "h j k l / ARROWS   Move / Attack", lx, sy + step * 1.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "y u b n            Diagonal Move", lx, sy + step * 2.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "SHIFT + DIR        Run Corridor", lx, sy + step * 3.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, ".                  Rest One Turn", lx, sy + step * 4.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "s                  Search Traps/Doors", lx, sy + step * 5.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, ">  /  <            Descend / Ascend", lx, sy + step * 6.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, ",                  Pick Up Relic", lx, sy + step * 7.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "v / TAB / WHEEL    Camera Zoom", lx, sy + step * 8.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "CLICK TILE         BFS Auto-Walk", lx, sy + step * 9.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
 
-    q += emit_text(mut w, mut data, "PACK, RELICS & MAGIC", rx, sy, 13.0, 0.92, 0.24, 0.26, 0.98)
-    q += emit_text(mut w, mut data, "i                  Stone Pack", rx, sy + step * 1.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "D                  Discoveries Codex", rx, sy + step * 2.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "e  /  q  /  r      Eat / Quaff / Read", rx, sy + step * 3.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "w  /  W  /  T      Wield / Wear / Take Off", rx, sy + step * 4.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "P  /  R            Put On / Remove Ring", rx, sy + step * 5.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "z  /  t            Zap Wand / Throw", rx, sy + step * 6.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "d  /  c            Drop / Call Relic", rx, sy + step * 7.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "SPACE / ENTER      Advance --MORE--", rx, sy + step * 8.0, 12.5, 0.88, 0.86, 0.80, 0.95)
-    q += emit_text(mut w, mut data, "m  /  ESC          Mute Audio / Cancel", rx, sy + step * 9.0, 12.5, 0.88, 0.86, 0.80, 0.95)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "PACK, RELICS & MAGIC", rx, sy, gota.font.TextStyle.with_shadow(13.0, 0.92, 0.24, 0.26, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "i                  Stone Pack", rx, sy + step * 1.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "D                  Discoveries Codex", rx, sy + step * 2.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "e  /  q  /  r      Eat / Quaff / Read", rx, sy + step * 3.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "w  /  W  /  T      Wield / Wear / Take Off", rx, sy + step * 4.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "P  /  R            Put On / Remove Ring", rx, sy + step * 5.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "z  /  t            Zap Wand / Throw", rx, sy + step * 6.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "d  /  c            Drop / Call Relic", rx, sy + step * 7.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "SPACE / ENTER      Advance --MORE--", rx, sy + step * 8.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "m  /  ESC          Mute Audio / Cancel", rx, sy + step * 9.0, gota.font.TextStyle.with_shadow(12.5, 0.88, 0.86, 0.80, 0.95))
 
     let goal = "DESCEND TO DEPTH 26, CLAIM THE AMULET OF YENDOR, AND ASCEND TO SURFACE."
-    let gtw = text_width_str(goal, 12.0)
-    q += emit_text(mut w, mut data, goal, panel.x + (panel.w - gtw) * 0.5, panel.y + panel.h - 38.0, 12.0, 0.84, 0.78, 0.70, 0.95)
+    let gtw = gota.font.text_width_str(FONT_ATLAS, goal, 12.0)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, goal, panel.x + (panel.w - gtw) * 0.5, panel.y + panel.h - 38.0, gota.font.TextStyle.with_shadow(12.0, 0.84, 0.78, 0.70, 0.95))
     q
 }
 
 priv fn emit_call_input_overlay(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     inp: InputState,
     fw: f32,
@@ -399,7 +399,7 @@ priv fn emit_call_input_overlay(
     q += w.push_solid_quad(mut data, 0.0, 0.0, fw, fh, 0.012, 0.014, 0.020, 0.62)
     let box_r = UiRect { x: (fw - 440.0) * 0.5, y: fh * 0.30, w: 440.0, h: 146.0 }
     q += emit_stone_tablet(mut w, mut data, box_r, true)
-    q += emit_text(mut w, mut data, "INSCRIBE RELIC CALL-NAME", box_r.x + 24.0, box_r.y + 20.0, 16.0, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "INSCRIBE RELIC CALL-NAME", box_r.x + 24.0, box_r.y + 20.0, gota.font.TextStyle.with_shadow(16.0, 0.93, 0.90, 0.84, 0.98))
 
     q += w.push_solid_quad(mut data, box_r.x + 24.0, box_r.y + 66.0, box_r.w - 48.0, 34.0, 0.025, 0.028, 0.038, 0.98)
     q += w.push_solid_quad(mut data, box_r.x + 24.0, box_r.y + 66.0, box_r.w - 48.0, 1.5, 0.82, 0.16, 0.18, 0.90)
@@ -409,13 +409,13 @@ priv fn emit_call_input_overlay(
         dlen = fmt_push_byte(mut disp, dlen, inp.call_buf[i])
     }
     dlen = fmt_push_byte(mut disp, dlen, 95)
-    q += emit_text_bytes(mut w, mut data, disp, dlen, box_r.x + 34.0, box_r.y + 74.0, 16.0, 0.96, 0.92, 0.84, 0.98)
-    q += emit_text(mut w, mut data, "[ENTER] SAVE   |   [ESC] CANCEL", box_r.x + 108.0, box_r.y + 114.0, 11.5, 0.72, 0.74, 0.80, 0.92)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, disp, dlen, box_r.x + 34.0, box_r.y + 74.0, gota.font.TextStyle.with_shadow(16.0, 0.96, 0.92, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "[ENTER] SAVE   |   [ESC] CANCEL", box_r.x + 108.0, box_r.y + 114.0, gota.font.TextStyle.with_shadow(11.5, 0.72, 0.74, 0.80, 0.92))
     q
 }
 
 priv fn emit_dir_prompt_banner(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     inp: InputState,
     fw: f32,
@@ -432,13 +432,13 @@ priv fn emit_dir_prompt_banner(
     } else {
         "THROW DIRECTION: PRESS [hjklyubn / ARROWS] OR CLICK A TILE  |  [ESC]"
     }
-    let tw = text_width_str(txt, 12.0)
-    q += emit_text(mut w, mut data, txt, bx + (bw - tw) * 0.5, by + 14.0, 12.0, 0.96, 0.90, 0.84, 0.98)
+    let tw = gota.font.text_width_str(FONT_ATLAS, txt, 12.0)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, txt, bx + (bw - tw) * 0.5, by + 14.0, gota.font.TextStyle.with_shadow(12.0, 0.96, 0.90, 0.84, 0.98))
     q
 }
 
 pub fn emit_active_overlay(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     sim: RogueSim,
     inp: InputState,

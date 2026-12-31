@@ -7,17 +7,17 @@ pub fn state_bytes() -> u32 {
 
 @export("yendor_cmd_capacity")
 pub fn cmd_capacity() -> u32 {
-    CMD_CAPACITY
+    gota.render.CMD_CAPACITY
 }
 
 @export("yendor_data_capacity")
 pub fn data_capacity() -> u32 {
-    DATA_CAPACITY
+    gota.render.DATA_CAPACITY
 }
 
 @export("yendor_idx_capacity")
 pub fn idx_capacity() -> u32 {
-    IDX_CAPACITY
+    gota.render.IDX_CAPACITY
 }
 
 @export("yendor_init")

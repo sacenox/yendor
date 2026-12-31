@@ -45,7 +45,10 @@ export async function bootGame(config) {
     manifestUrl = null,
     fontUrl = null,
     audioCues = [],
+    audioOptions = {},
     shaders = {},
+    onInit = null,
+    assetOptions = null,
     onFrame = null,
     persistence = null,
     debugHooks = null,
@@ -130,7 +133,9 @@ export async function bootGame(config) {
       } catch {}
     }
 
-    const audio = createAudioShell(audioCues);
+    onInit?.({ blood, statePtr, canvas });
+
+    const audio = createAudioShell(audioCues, audioOptions);
     let gpu = createGpuShell(gl, canvas, audio, shaders);
     let contextLost = false;
 
@@ -152,12 +157,15 @@ export async function bootGame(config) {
         const failures = [];
         await Promise.all(manifest.map(async entry => {
           try {
+            const loadOpts = typeof assetOptions === 'function'
+              ? assetOptions(entry)
+              : { doubleSided: entry.doubleSided ?? false };
             const asset = await loadGlb(
               gl,
               entry.path,
               targetGpu.fallbacks,
               targetGpu.instanceVbo,
-              Boolean(entry.doubleSided),
+              loadOpts,
             );
             targetGpu.setAsset(entry.id, asset);
           } catch (err) {

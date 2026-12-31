@@ -3,10 +3,11 @@ const DEFAULT_MASTER_GAIN = 0.72;
 export function createAudioShell(cueFiles = [], options = {}) {
   const cues = Array.isArray(cueFiles) ? cueFiles.slice() : [];
   const masterLevel = typeof options.masterGain === 'number' ? options.masterGain : DEFAULT_MASTER_GAIN;
+  const debounceMs = typeof options.debounceMs === 'number' ? Math.max(0, options.debounceMs) : 0;
   let ctx = null;
   let masterGain = null;
   let unlocked = false;
-  let loading = false;
+  let preloadPromise = null;
   let muted = false;
   let decodedCount = 0;
   let playedCount = 0;
@@ -39,12 +40,23 @@ export function createAudioShell(cueFiles = [], options = {}) {
     return ctx;
   }
 
-  async function preload() {
-    if (loading || cues.length === 0) return;
-    const ac = ensureContext();
-    if (!ac) return;
-    loading = true;
-    await Promise.all(cues.map(async (path, id) => {
+  function createDecodeContext() {
+    if (ctx) return ctx;
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (OAC) {
+      try {
+        return new OAC(1, 1, 44100);
+      } catch {}
+    }
+    return ensureContext();
+  }
+
+  function preload() {
+    if (preloadPromise) return preloadPromise;
+    if (cues.length === 0) return Promise.resolve();
+    const decoder = createDecodeContext();
+    if (!decoder) return Promise.resolve();
+    preloadPromise = Promise.all(cues.map(async (path, id) => {
       if (!path) return;
       try {
         const resp = await fetch(path);
@@ -53,12 +65,17 @@ export function createAudioShell(cueFiles = [], options = {}) {
           return;
         }
         const arr = await resp.arrayBuffer();
-        buffers[id] = await ac.decodeAudioData(arr);
+        buffers[id] = await decoder.decodeAudioData(arr);
         decodedCount++;
       } catch {
         failedCues.add(path);
       }
     }));
+    return preloadPromise;
+  }
+
+  if (options.autoPreload !== false && cues.length > 0) {
+    preload();
   }
 
   function unlock() {
@@ -68,7 +85,7 @@ export function createAudioShell(cueFiles = [], options = {}) {
       ac.resume().catch(() => {});
     }
     unlocked = true;
-    if (!loading) preload();
+    if (!preloadPromise) preload();
   }
 
   function setMuted(nextMuted) {
@@ -83,21 +100,27 @@ export function createAudioShell(cueFiles = [], options = {}) {
     if (idx <= 0 || idx >= buffers.length) return;
     const buf = buffers[idx];
     if (!buf) return;
-    const now = performance.now();
-    if (now - lastPlayed[idx] < 24) return;
-    lastPlayed[idx] = now;
+    const gainVal = Math.max(0.0, Math.min(1.5, typeof vol === 'number' && Number.isFinite(vol) ? vol : 0.8));
+    if (gainVal <= 0.0) return;
+    if (debounceMs > 0) {
+      const now = performance.now();
+      if (now - lastPlayed[idx] < debounceMs) return;
+      lastPlayed[idx] = now;
+    }
     try {
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = Math.max(0.5, Math.min(2.0, pitch || 1.0));
+      const rateVal = typeof pitch === 'number' && Number.isFinite(pitch) ? pitch : 1.0;
+      src.playbackRate.value = Math.max(0.5, Math.min(2.0, rateVal));
 
       const gain = ctx.createGain();
-      gain.gain.value = Math.max(0.0, Math.min(1.5, vol || 0.8));
+      gain.gain.value = gainVal;
 
       src.connect(gain);
       if (ctx.createStereoPanner) {
         const panner = ctx.createStereoPanner();
-        panner.pan.value = Math.max(-1.0, Math.min(1.0, pan || 0.0));
+        const panVal = typeof pan === 'number' && Number.isFinite(pan) ? pan : 0.0;
+        panner.pan.value = Math.max(-1.0, Math.min(1.0, panVal));
         gain.connect(panner);
         panner.connect(masterGain);
       } else {
@@ -106,6 +129,15 @@ export function createAudioShell(cueFiles = [], options = {}) {
       src.start();
       playedCount++;
     } catch {}
+  }
+
+  function playEvents(float32Array, count, offset = 0) {
+    if (!float32Array || count <= 0) return;
+    const limit = Math.min(count, Math.floor((float32Array.length - offset) / 4));
+    for (let k = 0; k < limit; k++) {
+      const s = offset + k * 4;
+      play(float32Array[s], float32Array[s + 1], float32Array[s + 2], float32Array[s + 3]);
+    }
   }
 
   function getFailedCues() {
@@ -127,5 +159,5 @@ export function createAudioShell(cueFiles = [], options = {}) {
     };
   }
 
-  return { unlock, preload, setMuted, play, getFailedCues, stats };
+  return { unlock, preload, setMuted, play, playEvents, getFailedCues, stats };
 }

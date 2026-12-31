@@ -4,8 +4,18 @@ pub const MESH_SHAFT: u32 = 1
 pub const MESH_CURSOR: u32 = 2
 pub const MESH_HUD_KEY_GLOW: u32 = 3
 
-priv fn build_shaft_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
-    let mb = MeshBuilder.begin(w)
+pub const MAT_LIT_BONE: f32 = gota.render.SHADING_CUSTOM_0
+pub const MAT_LIT_CRIMSON: f32 = gota.render.SHADING_CUSTOM_1
+pub const MAT_DARK: f32 = gota.render.SHADING_CUSTOM_2
+pub const MAT_EXPLORED: f32 = gota.render.SHADING_CUSTOM_3
+pub const MAT_RUBY_WELL: f32 = gota.render.SHADING_CUSTOM_4
+pub const MAT_HUD: f32 = gota.render.SHADING_CUSTOM_5
+pub const MAT_GHOST: f32 = gota.render.SHADING_CUSTOM_6
+pub const MAT_SHAFT: f32 = gota.render.SHADING_CUSTOM_0
+pub const MAT_UNLIT: f32 = gota.render.SHADING_UNLIT
+
+priv fn build_shaft_mesh(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = gota.render.MeshBuilder.begin(w)
     let segs: u32 = 16
     let r_bot: f32 = 1.28
     let r_top: f32 = 0.54
@@ -29,8 +39,8 @@ priv fn build_shaft_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut 
     mb.finish(mut w, mut cmd, MESH_SHAFT)
 }
 
-priv fn build_cursor_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
-    let mb = MeshBuilder.begin(w)
+priv fn build_cursor_mesh(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = gota.render.MeshBuilder.begin(w)
     let o: f32 = 0.48
     let i_in: f32 = 0.41
     let y: f32 = 0.020
@@ -42,8 +52,8 @@ priv fn build_cursor_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut
     mb.finish(mut w, mut cmd, MESH_CURSOR)
 }
 
-priv fn build_hud_key_glow_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
-    let mb = MeshBuilder.begin(w)
+priv fn build_hud_key_glow_mesh(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = gota.render.MeshBuilder.begin(w)
     let ox: f32 = 0.50
     let ix: f32 = 0.43
     let oz: f32 = 0.50
@@ -139,7 +149,7 @@ priv fn doorway_yaw(sim: RogueSim, x: i32, y: i32) -> f32 {
     if lw || rw { 0.0 } else { gota.math.PI * 0.5 }
 }
 
-priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
+priv fn emit_dungeon_instances(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
     let floor_lit_off = w.data_len.to_u32()
     let floor_lit_n: u32 = 0
     for y in 0i32..R_MAP_H {
@@ -321,7 +331,7 @@ priv fn item_visual(sim: RogueSim, it: RItem) -> (u32, f32, f32, f32, f32, f32) 
 }
 
 priv fn emit_actors(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
     sim: RogueSim,
@@ -340,7 +350,7 @@ priv fn emit_actors(
     let w_model = gota.math.mat4_trs(gota.math.vec3(wx, lev_y, wz), wyaw, gota.math.vec3(1.08, 1.08, 1.08))
     let (w_mat, w_r, w_g, w_b) = tile_mat_mood(sim, sim.px, sim.py)
     let hit_em = if hit_t > 0.0 { hit_t * 2.2 } else if (sim.pflags & PF_LEVIT) != 0 { 0.28 } else { 0.0 }
-    let w_use_mat = (if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }) + MAT_ACTOR_OFFSET
+    let w_use_mat = if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }
     w.emit_draw_skinned_asset(
         mut cmd,
         mut data,
@@ -394,7 +404,7 @@ priv fn emit_actors(
         let bones = eval_monster_rig(eff_kind, elapsed + i.to_f32() * 0.61, 0.0)
         let sc: f32 = if eff_kind == RM_DRAGON { 1.12 } else if eff_kind == RM_XEROC { 1.06 } else { 1.0 }
         let hallu_em = if (sim.pflags & PF_HALLU) != 0 { 0.25 + 0.15 * gota.math.sinf(elapsed * 5.0 + i.to_f32()) } else { 0.0 }
-        let use_mat = if eff_kind == RM_PHANTOM { MAT_GHOST } else { m_mat + MAT_ACTOR_OFFSET }
+        let use_mat = if eff_kind == RM_PHANTOM { MAT_GHOST } else { m_mat }
         let face_yaw = if sim.level == 99 { 0.0 } else { yaw }
         let mdl = gota.math.mat4_trs(pos, face_yaw, gota.math.vec3(sc, sc, sc))
         w.emit_draw_skinned_asset(
@@ -407,7 +417,7 @@ priv fn emit_actors(
     }
 }
 
-priv fn emit_floor_items_and_traps(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim, elapsed: f32) {
+priv fn emit_floor_items_and_traps(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim, elapsed: f32) {
     for i in 0u64..R_MAXITEMS {
         let it = sim.floor_items[i]
         if it.active == 0 { continue }
@@ -460,10 +470,10 @@ priv fn room_has_discovered_tile(sim: RogueSim, rid: u64) -> bool {
     false
 }
 
-priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
+priv fn emit_light_shafts(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
     if (sim.pflags & PF_BLIND) != 0 { return }
     let tilt = gota.math.mat4_mul(gota.math.mat4_rotation_z(0.50), gota.math.mat4_rotation_x(-0.18))
-    let flags = FLAG_ADDITIVE | FLAG_DOUBLE_SIDED
+    let flags = gota.render.FLAG_ADDITIVE | gota.render.FLAG_DOUBLE_SIDED
 
     for r in 0u64..9u64 {
         let rm = sim.rooms[r]
@@ -535,7 +545,7 @@ priv fn hunger_label_for(sim: RogueSim) -> str {
     else { "VITAL" }
 }
 
-priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32) -> u32 {
+priv fn emit_status_badges(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32) -> u32 {
     let q: u32 = 0
     let bx: f32 = 20.0
     let by: f32 = 16.0
@@ -549,7 +559,7 @@ priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, inp
     if (sim.pflags & PF_LEVIT) != 0 { badges[n] = 6; n += 1 }
     if (sim.pflags & PF_HELD) != 0 || sim.no_move > 0 { badges[n] = 7; n += 1 }
     if sim.can_see_invisible() { badges[n] = 8; n += 1 }
-    if inp.muted != 0 { badges[n] = 9; n += 1 }
+    if inp.audio.muted { badges[n] = 9; n += 1 }
 
     for i in 0u64..n {
         let id = badges[i]
@@ -563,19 +573,19 @@ priv fn emit_status_badges(mut w: CmdWriter, mut data: [f32], sim: RogueSim, inp
             else if id == 8 { "SEE INVIS" }
             else { "MUTED [m]" }
         let hot = id == 1 || id == 2 || id == 3 || id == 4 || id == 7
-        let tw = text_width_str(lbl, 11.0)
+        let tw = gota.font.text_width_str(FONT_ATLAS, lbl, 11.0)
         let pw = tw + 18.0
         if bx + pw > fw - 20.0 { break }
         q += w.push_solid_quad(mut data, bx, by, pw, 24.0, if hot { 0.30 } else { 0.10 }, if hot { 0.06 } else { 0.12 }, if hot { 0.075 } else { 0.16 }, 0.92)
         q += w.push_solid_quad(mut data, bx, by, pw, 1.5, if hot { 0.90 } else { 0.50 }, if hot { 0.18 } else { 0.62 }, if hot { 0.20 } else { 0.78 }, 0.95)
-        q += emit_text(mut w, mut data, lbl, bx + 9.0, by + 6.5, 11.0, 0.96, 0.92, 0.86, 0.98)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, bx + 9.0, by + 6.5, gota.font.TextStyle.with_shadow(11.0, 0.96, 0.92, 0.86, 0.98))
         bx += pw + 8.0
     }
     q
 }
 
 priv fn emit_world_labels(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut data: [f32],
     sim: RogueSim,
     inp: InputState,
@@ -608,14 +618,14 @@ priv fn emit_world_labels(
             }
         }
         let sz: f32 = if hovered { 12.0 } else { 11.0 }
-        let tw = text_width_bytes(bbuf, blen, sz)
+        let tw = gota.font.text_width_bytes(FONT_ATLAS, bbuf, blen, sz)
         let bw = tw + 14.0
         let bh: f32 = 20.0
         let bx = sx - bw * 0.5
         let by = sy - bh
         q += w.push_solid_quad(mut data, bx, by, bw, bh, 0.05, 0.05, 0.07, 0.90)
         q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.88, 0.16, 0.18, 0.95)
-        q += emit_text_bytes(mut w, mut data, bbuf, blen, bx + 7.0, by + 4.0, sz, 0.96, 0.92, 0.86, 0.98)
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, bbuf, blen, bx + 7.0, by + 4.0, gota.font.TextStyle.with_shadow(sz, 0.96, 0.92, 0.86, 0.98))
     }
 
     if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
@@ -626,13 +636,13 @@ priv fn emit_world_labels(
             if sx > 20.0 && sx < fw - 20.0 && sy > 20.0 && sy < fh - 120.0 {
                 let ibuf = [0u8; 80]
                 let ilen = sim.format_item_name(it, -1, mut ibuf)
-                let tw = text_width_bytes(ibuf, ilen, 11.5)
+                let tw = gota.font.text_width_bytes(FONT_ATLAS, ibuf, ilen, 11.5)
                 let bw = tw + 16.0
                 let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
                 let by = sy - 22.0
                 q += w.push_solid_quad(mut data, bx, by, bw, 20.0, 0.05, 0.055, 0.075, 0.92)
                 q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.78, 0.74, 0.66, 0.88)
-                q += emit_text_bytes(mut w, mut data, ibuf, ilen, bx + 8.0, by + 4.0, 11.5, 0.94, 0.90, 0.82, 0.98)
+                q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, ibuf, ilen, bx + 8.0, by + 4.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.82, 0.98))
             }
         }
     }
@@ -641,7 +651,7 @@ priv fn emit_world_labels(
 
 pub fn emit_rogue_frame(
     sim: RogueSim,
-    inp: InputState,
+    mut inp: InputState,
     elapsed: f32,
     width: u32,
     height: u32,
@@ -664,7 +674,7 @@ pub fn emit_rogue_frame(
     mut data: [f32],
     mut idx: [u32],
 ) -> u32 {
-    let w = CmdWriter.new()
+    let w = gota.render.CmdWriter.new()
     let fw = if width > 0 { width.to_f32() } else { 1280.0 }
     let fh = if height > 0 { height.to_f32() } else { 720.0 }
 
@@ -676,24 +686,21 @@ pub fn emit_rogue_frame(
     }
 
     if sim.end_state != END_ALIVE {
-        return emit_rip_monolith_frame(mut w, mut cmd, mut data, sim, inp, elapsed, fw, fh)
+        return emit_rip_monolith_frame(mut w, mut cmd, mut data, sim, mut inp, elapsed, fw, fh)
     }
 
     let key_dir = gota.math.vec3(-0.52, 0.78, -0.34).normalize()
     let s_span = gota.math.lerpf(18.0, 42.0, gota.math.smoothstepf(zoom_t))
-    let l_right = gota.math.vec3(0.0, 1.0, 0.0).cross(key_dir).normalize()
-    let l_up = key_dir.cross(l_right)
-    let texel_w = (2.0 * s_span) / 2048.0
-    let texel_h = (2.0 * s_span * 0.72) / 2048.0
-    let raw_tgt = gota.math.vec3(cam_x, 0.0, cam_z)
-    let rx = gota.math.floorf(raw_tgt.dot(l_right) / texel_w + 0.5) * texel_w
-    let ry = gota.math.floorf(raw_tgt.dot(l_up) / texel_h + 0.5) * texel_h
-    let rz = raw_tgt.dot(key_dir)
-    let shadow_target = l_right.scale(rx).add(l_up.scale(ry)).add(key_dir.scale(rz))
-    let shadow_eye = shadow_target.add(key_dir.scale(28.0))
-    let light_view = gota.math.mat4_look_at(shadow_eye, shadow_target, gota.math.vec3(0.0, 1.0, 0.0))
-    let light_proj = gota.math.mat4_ortho(-s_span, s_span, -s_span * 0.72, s_span * 0.72, 4.0, 66.0)
-    let light_vp = gota.math.mat4_mul(light_proj, light_view)
+    let light_vp = gota.camera.make_shadow_view(
+        gota.math.vec3(cam_x, 0.0, cam_z),
+        key_dir,
+        s_span,
+        s_span * 0.72,
+        28.0,
+        4.0,
+        66.0,
+        2048.0,
+    )
 
     w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.00085, 0.94)
     emit_dungeon_instances(mut w, mut cmd, mut data, sim)
@@ -731,7 +738,7 @@ pub fn emit_rogue_frame(
         let cur_m = gota.math.mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
         let is_mon = sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0
         w.emit_draw_mesh(
-            mut cmd, mut data, MESH_CURSOR, FLAG_ALPHA_BLEND, cur_m,
+            mut cmd, mut data, MESH_CURSOR, gota.render.FLAG_ALPHA_BLEND, cur_m,
             if is_mon { 0.95 } else { 0.88 },
             if is_mon { 0.18 } else { 0.84 },
             if is_mon { 0.16 } else { 0.76 },
@@ -783,7 +790,7 @@ pub fn emit_rogue_frame(
             let cg: f32 = if flashing { 0.18 } else { 0.68 }
             let cb: f32 = if flashing { 0.16 } else { 0.60 }
             w.emit_draw_mesh(
-                mut cmd, mut data, MESH_HUD_KEY_GLOW, FLAG_ADDITIVE, km,
+                mut cmd, mut data, MESH_HUD_KEY_GLOW, gota.render.FLAG_ADDITIVE, km,
                 cr, cg, cb, 0.55,
                 if flashing { 0.55 } else { 0.12 },
                 if flashing { 0.08 } else { 0.11 },
@@ -837,21 +844,14 @@ pub fn emit_rogue_frame(
 
     let h_lbl = hunger_label_for(sim)
     let h_sz = gota.math.clampf(hh * 0.54, 9.5, 17.0)
-    let h_tw = text_width_str(h_lbl, h_sz)
+    let h_tw = gota.font.text_width_str(FONT_ATLAS, h_lbl, h_sz)
     let h_tx = hx + (hw - h_tw) * 0.5
     let h_ty = hy + (hh - h_sz) * 0.5 + 1.0
     let dark_txt = sim.hungry_state == HUNGER_FULL
     if !dark_txt {
         q += w.push_solid_quad(mut data, h_tx - 6.0, inner_y + 1.0, h_tw + 12.0, inner_h - 2.0, 0.05, 0.04, 0.06, 0.76)
     }
-    q += emit_text(
-        mut w, mut data, h_lbl,
-        h_tx, h_ty, h_sz,
-        if dark_txt { 0.09 } else { 0.98 },
-        if dark_txt { 0.08 } else { 0.92 },
-        if dark_txt { 0.08 } else { 0.84 },
-        0.99,
-    )
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h_lbl, h_tx, h_ty, gota.font.TextStyle.with_shadow(h_sz, if dark_txt { 0.09 } else { 0.98 }, if dark_txt { 0.08 } else { 0.92 }, if dark_txt { 0.08 } else { 0.84 }, 0.99))
 
     let (sx, sy, sw, sh) = rect_screen_box(hud_vp, hud_stats_rect(), fw, fh)
     let sbuf = [0u8; 80]
@@ -877,16 +877,11 @@ pub fn emit_rogue_frame(
     slen = fmt_push_i32(mut sbuf, slen, sim.exp_pts)
 
     let stat_sz = gota.math.clampf(sh * 0.54, 9.5, 15.0)
-    let stat_tw = text_width_bytes(sbuf, slen, stat_sz)
+    let stat_tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, stat_sz)
     let stat_scale = if stat_tw > sw - 12.0 { (sw - 12.0) / gota.math.maxf(stat_tw, 1.0) } else { 1.0 }
     let eff_stat_sz = stat_sz * stat_scale
-    let eff_stat_tw = text_width_bytes(sbuf, slen, eff_stat_sz)
-    q += emit_text_bytes(
-        mut w, mut data, sbuf, slen,
-        sx + (sw - eff_stat_tw) * 0.5,
-        sy + (sh - eff_stat_sz) * 0.5,
-        eff_stat_sz, 0.90, 0.87, 0.81, 0.98,
-    )
+    let eff_stat_tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, eff_stat_sz)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, sx + (sw - eff_stat_tw) * 0.5, sy + (sh - eff_stat_sz) * 0.5, gota.font.TextStyle.with_shadow(eff_stat_sz, 0.90, 0.87, 0.81, 0.98))
 
     let (mx, my, mw, mh) = rect_screen_box(hud_vp, hud_message_rect(), fw, fh)
     let m_idx = if inp.msg_more_offset < R_LOG_LINES.to_u32() { inp.msg_more_offset.to_u64() } else { 0 }
@@ -909,21 +904,12 @@ pub fn emit_rogue_frame(
         }
     }
     let msg_sz = gota.math.clampf(mh * 0.52, 9.5, 14.5)
-    let msg_tw = text_width_bytes(mbuf, mlen, msg_sz)
+    let msg_tw = gota.font.text_width_bytes(FONT_ATLAS, mbuf, mlen, msg_sz)
     let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / gota.math.maxf(msg_tw, 1.0) } else { 1.0 }
     let eff_msg_sz = msg_sz * msg_scale
-    let eff_msg_tw = text_width_bytes(mbuf, mlen, eff_msg_sz)
+    let eff_msg_tw = gota.font.text_width_bytes(FONT_ATLAS, mbuf, mlen, eff_msg_sz)
     let msg_hot = hit_t > 0.0 || attack_t > 0.0 || inp.msg_more_offset > 0
-    q += emit_text_bytes(
-        mut w, mut data, mbuf, mlen,
-        mx + (mw - eff_msg_tw) * 0.5,
-        my + (mh - eff_msg_sz) * 0.5,
-        eff_msg_sz,
-        if msg_hot { 0.98 } else { 0.78 },
-        if msg_hot { 0.34 } else { 0.75 },
-        if msg_hot { 0.30 } else { 0.70 },
-        0.96,
-    )
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, mbuf, mlen, mx + (mw - eff_msg_tw) * 0.5, my + (mh - eff_msg_sz) * 0.5, gota.font.TextStyle.with_shadow(eff_msg_sz, if msg_hot { 0.98 } else { 0.78 }, if msg_hot { 0.34 } else { 0.75 }, if msg_hot { 0.30 } else { 0.70 }, 0.96))
 
     let lbl_rects = [hud_key_pack_label_rect(), hud_key_codex_label_rect(), hud_key_search_label_rect(), hud_key_help_label_rect()]
     for k in 0u64..4u64 {
@@ -932,20 +918,11 @@ pub fn emit_rogue_frame(
         let flashing = inp.btn_flash[k] > 0.0
         let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
         let k_sz = gota.math.clampf(lh * 0.56, 8.5, 13.0)
-        let k_tw = text_width_str(lbl, k_sz)
+        let k_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz)
         let k_sc = if k_tw > lw - 2.0 { (lw - 2.0) / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
         let ek_sz = k_sz * k_sc
-        let ek_tw = text_width_str(lbl, ek_sz)
-        q += emit_text(
-            mut w, mut data, lbl,
-            lx + (lw - ek_tw) * 0.5,
-            ly + (lh - ek_sz) * 0.5,
-            ek_sz,
-            if hovered || flashing { 0.98 } else { 0.82 },
-            if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 },
-            if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 },
-            0.96,
-        )
+        let ek_tw = gota.font.text_width_str(FONT_ATLAS, lbl, ek_sz)
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, lx + (lw - ek_tw) * 0.5, ly + (lh - ek_sz) * 0.5, gota.font.TextStyle.with_shadow(ek_sz, if hovered || flashing { 0.98 } else { 0.82 }, if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 }, if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 }, 0.96))
     }
 
     q += emit_status_badges(mut w, mut data, sim, inp, fw)
@@ -954,7 +931,7 @@ pub fn emit_rogue_frame(
     }
     q += emit_active_overlay(mut w, mut data, sim, inp, fw, fh)
 
-    w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
-    emit_queued_audio(mut w, mut cmd, mut data, inp)
+    w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
+    let _ = w.emit_sound_queue(mut cmd, mut data, mut inp.audio)
     w.cmd_len.to_u32()
 }

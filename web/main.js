@@ -41,6 +41,17 @@ bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N,
 }
 `;
 
+const YENDOR_GLB_PRE_SAMPLE = `
+bool evalGlbPreSample(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec2 uv, vec4 color, vec3 emissive, float time, float isSkinned, out vec4 result) {
+  if (shadingId != 21 && worldPos.y < -1.85 && uMatPbr.w <= 0.0) {
+    result = vec4(0.004, 0.005, 0.008, 1.0);
+    return true;
+  }
+  result = vec4(0.0);
+  return false;
+}
+`;
+
 const YENDOR_GLB_SHADER = `
 vec3 yendorEnvRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
   vec3 abyss = vec3(0.010, 0.012, 0.018);
@@ -54,17 +65,10 @@ vec3 yendorEnvRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
   return col;
 }
 
-bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, out vec4 result) {
-  bool isActor = (shadingId >= 24);
-  int code = isActor ? (shadingId - 24) : (shadingId - 16);
-  float actorRim = isActor ? 1.0 : 0.0;
+bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, float isSkinned, out vec4 result) {
+  int code = shadingId - 16;
   bool isHud = (code == 5);
   bool isDeepSkirt = (!isHud && worldPos.y < -0.50);
-
-  if (!isHud && worldPos.y < -1.85 && uMatPbr.w <= 0.0) {
-    result = vec4(0.004, 0.005, 0.008, 1.0);
-    return true;
-  }
 
   float cavityAo = ao;
   float inkCrevice = mix(0.14, 1.0, pow(cavityAo, 1.65));
@@ -219,7 +223,7 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
 
   float fresRim = pow(1.0 - ndv, isCrimson ? 4.2 : 3.2) * smoothstep(-0.25, 0.80, effN.y) * (isDark ? 0.03 : 0.28);
   vec3 rimLight = rimCol * fresRim * mix(0.30, 1.0, shadow) * cavityAo;
-  vec3 actorBoneRim = vec3(0.76, 0.86, 1.00) * pow(1.0 - ndv, 2.7) * smoothstep(-0.15, 0.85, effN.y) * (0.42 * actorRim) * (isDark ? 0.35 : 1.0);
+  vec3 actorBoneRim = vec3(0.76, 0.86, 1.00) * pow(1.0 - ndv, 2.7) * smoothstep(-0.15, 0.85, effN.y) * (0.42 * isSkinned) * (isDark ? 0.35 : 1.0);
 
   vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.4));
   vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + (rimLight + actorBoneRim) * undersideFade;
@@ -252,9 +256,22 @@ bootGame({
   fontUrl: 'textures/font-sdf.png',
   globalName: '__yendor',
   audioCues: AUDIO_CUES,
+  audioOptions: { debounceMs: 0 },
   shaders: {
     worldCustomFs: YENDOR_WORLD_SHADER,
+    glbPreSampleFs: YENDOR_GLB_PRE_SAMPLE,
     glbCustomFs: YENDOR_GLB_SHADER,
+  },
+  onInit({ blood, statePtr }) {
+    const params = new URLSearchParams(window.location.search);
+    const querySeed = parseInt(params.get('seed') || '0', 10) || 0;
+    const queryShot = params.get('shot');
+    if (queryShot !== null && queryShot !== '') {
+      const presetId = parseInt(queryShot, 10) || 0;
+      blood.yendor_debug_preset(statePtr, presetId >>> 0, querySeed >>> 0);
+    } else if (querySeed > 0) {
+      blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
+    }
   },
   persistence: {
     load(blood, statePtr) {
@@ -281,15 +298,6 @@ bootGame({
     },
   },
   debugHooks({ blood, statePtr }) {
-    const params = new URLSearchParams(window.location.search);
-    const querySeed = parseInt(params.get('seed') || '0', 10) || 0;
-    const queryShot = params.get('shot');
-    if (queryShot !== null && queryShot !== '') {
-      const presetId = parseInt(queryShot, 10) || 0;
-      blood.yendor_debug_preset(statePtr, presetId >>> 0, querySeed >>> 0);
-    } else if (querySeed > 0) {
-      blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
-    }
     return {
       preset(id, seed = 4207) {
         blood.yendor_debug_preset(statePtr, id >>> 0, seed >>> 0);

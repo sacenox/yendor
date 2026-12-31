@@ -36,12 +36,7 @@ priv fn make_state() -> State {
         run_seed: 4207,
         hover_rip_restart: 0,
         scores_dirty: 0,
-        muted: 0,
-        pad1: 0,
-        sfx_count: 0,
-        sfx_id: [0; 8],
-        sfx_vol: [0.8; 8],
-        sfx_pitch: [1.0; 8],
+        audio: gota.audio.EMPTY_SOUND_QUEUE,
     }
     let s = State {
         sim: RogueSim.new(4207),
@@ -89,11 +84,11 @@ priv fn count_op(cmd: [u32], len: u32, target: u32) -> u32 {
 }
 
 test "generated rigs rest fk is identity for wanderer and all monsters" {
-    let rest = [joint_pose_rest(); 16]
-    let w = eval_rig_fk(wanderer_parents(), wanderer_rest_heads(), rest, WANDERER_BONE_COUNT)
-    let d = eval_rig_fk(dragon_parents(), dragon_rest_heads(), rest, DRAGON_BONE_COUNT)
-    let p = eval_rig_fk(phantom_parents(), phantom_rest_heads(), rest, PHANTOM_BONE_COUNT)
-    let x = eval_rig_fk(xeroc_parents(), xeroc_rest_heads(), rest, XEROC_BONE_COUNT)
+    let rest = [gota.rig.joint_pose_rest(); 16]
+    let w = gota.rig.eval_rig_fk(wanderer_parents(), wanderer_rest_heads(), rest, WANDERER_BONE_COUNT)
+    let d = gota.rig.eval_rig_fk(dragon_parents(), dragon_rest_heads(), rest, DRAGON_BONE_COUNT)
+    let p = gota.rig.eval_rig_fk(phantom_parents(), phantom_rest_heads(), rest, PHANTOM_BONE_COUNT)
+    let x = gota.rig.eval_rig_fk(xeroc_parents(), xeroc_rest_heads(), rest, XEROC_BONE_COUNT)
     assert WANDERER_BONE_COUNT == 15
     assert DRAGON_BONE_COUNT == 16
     assert PHANTOM_BONE_COUNT == 7
@@ -109,25 +104,25 @@ test "generated rigs rest fk is identity for wanderer and all monsters" {
 
 test "live procedural rogue frame emits shadow pass instanced dungeon hud overlays and rip monolith" {
     let s = make_state()
-    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
-    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
-    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0)
 
     s.apply_preset(1, 4207)
     let n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert n > 0 && n < CMD_CAPACITY
-    assert count_op(cmd, n, CMD_SHADOW_PASS) == 1
-    assert count_op(cmd, n, CMD_CLEAR) == 2
-    assert count_op(cmd, n, CMD_POST_PROCESS) == 1
-    assert count_op(cmd, n, CMD_DRAW_ASSET_INSTANCED) >= 6
-    assert count_op(cmd, n, CMD_UI_QUADS) == 1
+    assert n > 0 && n < gota.render.CMD_CAPACITY
+    assert count_op(cmd, n, gota.render.CMD_SHADOW_PASS) == 1
+    assert count_op(cmd, n, gota.render.CMD_CLEAR) == 2
+    assert count_op(cmd, n, gota.render.CMD_POST_PROCESS) == 1
+    assert count_op(cmd, n, gota.render.CMD_DRAW_ASSET_INSTANCED) >= 6
+    assert count_op(cmd, n, gota.render.CMD_UI_QUADS) == 1
 
     let pr = hud_key_pack_rect()
     let (kx, ky) = gota.math.project_screen(s.hud_vp, gota.math.vec3((pr.x0 + pr.x1) * 0.5, 0.48, (pr.z0 + pr.z1) * 0.5), 1280.0, 720.0)
     s.handle_pointer(PTR_DOWN, kx, ky, 0, 0.0)
     assert s.input.ui_mode == UI_PACK
     let n_pack = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert n_pack > 0 && count_op(cmd, n_pack, CMD_UI_QUADS) == 1
+    assert n_pack > 0 && count_op(cmd, n_pack, gota.render.CMD_UI_QUADS) == 1
 
     s.handle_key(KEY_ESCAPE, 0, 1, 0)
     assert s.input.ui_mode == UI_NONE
@@ -145,7 +140,7 @@ test "live procedural rogue frame emits shadow pass instanced dungeon hud overla
     s.apply_preset(5, 4207)
     assert s.sim.end_state == END_DEAD
     let n_rip = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert n_rip > 0 && count_op(cmd, n_rip, CMD_POST_PROCESS) == 1 && count_op(cmd, n_rip, CMD_UI_QUADS) == 1
+    assert n_rip > 0 && count_op(cmd, n_rip, gota.render.CMD_POST_PROCESS) == 1 && count_op(cmd, n_rip, gota.render.CMD_UI_QUADS) == 1
 
     s.handle_key(KEY_ENTER, 0, 1, 0)
     assert s.sim.end_state == END_ALIVE && s.sim.level == 1
@@ -199,27 +194,27 @@ test "wave1 bindings rip layout and audio event emission with mute toggle" {
     assert a3.x > a0.x
 
     let s = make_state()
-    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
-    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
-    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0)
 
     s.handle_key(105, 0, 1, 0)
-    assert s.input.sfx_count > 0
+    assert s.input.audio.count > 0
     let n1 = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert count_op(cmd, n1, CMD_AUDIO_EVENTS) == 1
-    assert s.input.sfx_count == 0
+    assert count_op(cmd, n1, gota.render.CMD_AUDIO_EVENTS) == 1
+    assert s.input.audio.count == 0
 
     s.handle_key(KEY_ESCAPE, 0, 1, 0)
     s.handle_key(109, 0, 1, 0)
-    assert s.input.muted == 1
+    assert s.input.audio.muted
     s.handle_key(105, 0, 1, 0)
     let n2 = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert count_op(cmd, n2, CMD_AUDIO_EVENTS) == 0
+    assert count_op(cmd, n2, gota.render.CMD_AUDIO_EVENTS) == 0
 }
 
 test "all 26 A-Z monsters map to distinct bespoke GLBs with valid rest FK rigs and bestiary renders cleanly" {
     let seen = [0u8; 64]
-    let rest = [joint_pose_rest(); 16]
+    let rest = [gota.rig.joint_pose_rest(); 16]
     for k in 0u8..26u8 {
         let aid = monster_asset_id(k)
         assert aid < 52
@@ -227,7 +222,7 @@ test "all 26 A-Z monsters map to distinct bespoke GLBs with valid rest FK rigs a
         seen[aid.to_u64()] = 1
         let bc = monster_bone_count(k)
         assert bc >= 6 && bc <= 16
-        let skin = eval_rig_fk(monster_parents(k), monster_rest_heads(k), rest, bc)
+        let skin = gota.rig.eval_rig_fk(monster_parents(k), monster_rest_heads(k), rest, bc)
         for j in 0u64..bc.to_u64() {
             assert gota.math.absf(skin[j].m[0] - 1.0) < 0.001
             assert gota.math.absf(skin[j].m[5] - 1.0) < 0.001
@@ -237,14 +232,14 @@ test "all 26 A-Z monsters map to distinct bespoke GLBs with valid rest FK rigs a
     }
 
     let s = make_state()
-    let cmd = Vec.filled<u32>(CMD_CAPACITY.to_u64(), 0)
-    let data = Vec.filled<f32>(DATA_CAPACITY.to_u64(), 0.0)
-    let idx = Vec.filled<u32>(IDX_CAPACITY.to_u64(), 0)
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0)
     s.apply_preset(7, 4207)
     let n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert n > 0 && n < CMD_CAPACITY
-    assert count_op(cmd, n, CMD_DRAW_ASSET) >= 54
-    assert count_op(cmd, n, CMD_UI_QUADS) == 1
+    assert n > 0 && n < gota.render.CMD_CAPACITY
+    assert count_op(cmd, n, gota.render.CMD_DRAW_ASSET) >= 54
+    assert count_op(cmd, n, gota.render.CMD_UI_QUADS) == 1
 }
 
 test "p0 pack hotkeys pick_item j k slots rip enter only and bfs over 128 steps" {

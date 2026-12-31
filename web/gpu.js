@@ -296,6 +296,7 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
+out float vIsSkinned;
 
 void main() {
   mat4 worldMat = uModel * uPartModel;
@@ -313,6 +314,7 @@ void main() {
   vEmissive = uEmissiveMat.rgb;
   vMat = uEmissiveMat.w;
   vShadowPos = uLightViewProj * wp;
+  vIsSkinned = 0.0;
 }
 `;
 
@@ -339,6 +341,7 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
+out float vIsSkinned;
 
 void main() {
   vec4 lp = uPartModel * vec4(aPos, 1.0);
@@ -371,6 +374,7 @@ void main() {
   vEmissive = col * iColorEmissive.a;
   vMat = iScaleMat.w;
   vShadowPos = uLightViewProj * vec4(wp, 1.0);
+  vIsSkinned = 0.0;
 }
 `;
 
@@ -400,6 +404,7 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
+out float vIsSkinned;
 
 void main() {
   ivec4 j = clamp(ivec4(aJoints + 0.5), ivec4(0), ivec4(15));
@@ -427,18 +432,34 @@ void main() {
   vEmissive = uEmissiveMat.rgb;
   vMat = uEmissiveMat.w;
   vShadowPos = uLightViewProj * wp;
+  vIsSkinned = 1.0;
 }
 `;
 
-const DEFAULT_GLB_CUSTOM_HOOK = `
-bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, out vec4 result) {
+const DEFAULT_GLB_PRE_SAMPLE_HOOK = `
+bool evalGlbPreSample(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec2 uv, vec4 color, vec3 emissive, float time, float isSkinned, out vec4 result) {
   result = vec4(0.0);
   return false;
 }
 `;
 
-function buildGlbFs(customHook) {
+const DEFAULT_GLB_CUSTOM_HOOK = `
+bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, float isSkinned, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+`;
+
+const DEFAULT_POST_PBR_HOOK = `
+vec3 evalPostPbr(int shadingId, vec3 lit, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float ao, float metallic, float roughness, float shadow, float time, float isSkinned) {
+  return lit;
+}
+`;
+
+function buildGlbFs(preSampleHook, customHook, postPbrHook) {
+  const preHook = typeof preSampleHook === 'string' && preSampleHook.trim() ? preSampleHook : DEFAULT_GLB_PRE_SAMPLE_HOOK;
   const hook = typeof customHook === 'string' && customHook.trim() ? customHook : DEFAULT_GLB_CUSTOM_HOOK;
+  const postHook = typeof postPbrHook === 'string' && postPbrHook.trim() ? postPbrHook : DEFAULT_POST_PBR_HOOK;
   return `#version 300 es
 precision highp float;
 
@@ -450,6 +471,7 @@ in vec4 vColor;
 in vec3 vEmissive;
 in float vMat;
 in vec4 vShadowPos;
+in float vIsSkinned;
 
 uniform vec4 uCamPosTime;
 uniform vec4 uKeyDirAmbient;
@@ -549,11 +571,23 @@ vec3 envRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
   return col;
 }
 
+${preHook}
+
 ${hook}
+
+${postHook}
 
 void main() {
   int shadingId = int(floor(vMat + 0.5));
   float time = uCamPosTime.w;
+
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec4 preOut;
+  if (evalGlbPreSample(shadingId, vWorldPos, vLocalPos, N, vUv, vColor, vEmissive, time, vIsSkinned, preOut)) {
+    fragColor = preOut;
+    return;
+  }
 
   vec4 baseTex = texture(uBaseMap, vUv);
   float alpha = baseTex.a * uBaseColor.a * vColor.a;
@@ -568,8 +602,6 @@ void main() {
   vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
   vec3 totalEmissive = matEmissive + vEmissive;
 
-  vec3 N = normalize(vNormal);
-  if (!gl_FrontFacing) N = -N;
   if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
     N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
   }
@@ -578,7 +610,7 @@ void main() {
 
   if (shadingId >= 16) {
     vec4 customOut;
-    if (evalCustomGlbShading(shadingId, vWorldPos, vLocalPos, N, V, albedo, alpha, totalEmissive, ao, metallic, roughness, time, customOut)) {
+    if (evalCustomGlbShading(shadingId, vWorldPos, vLocalPos, N, V, albedo, alpha, totalEmissive, ao, metallic, roughness, time, vIsSkinned, customOut)) {
       fragColor = customOut;
       return;
     }
@@ -645,6 +677,7 @@ void main() {
   vec3 specEnv = envRadiance(refl, roughness, keyDir, keyCol * 0.45) * fEnv * (1.0 - roughness * 0.55) * mix(0.32, 1.0, shadow);
   vec3 ambient = kdEnv * albedo * hemiAmb * (ambStrength * 6.4);
   vec3 lit = (ambient + total) * ao + specEnv + totalEmissive;
+  lit = evalPostPbr(shadingId, lit, vWorldPos, vLocalPos, N, V, albedo, ao, metallic, roughness, shadow, time, vIsSkinned);
 
   fragColor = vec4(max(lit, vec3(0.0)), alpha);
 }
@@ -921,7 +954,7 @@ export function createGpuShell(gl, canvas, audio = null, shaders = {}) {
   const shadowSkin = queryShadowUniforms(gl, linkProgram(gl, SHADOW_SKIN_VS, SHADOW_FS, 'shadowSkin'));
 
   const worldFs = buildWorldFs(shaders.worldCustomFs);
-  const glbFs = buildGlbFs(shaders.glbCustomFs);
+  const glbFs = buildGlbFs(shaders.glbPreSampleFs, shaders.glbCustomFs, shaders.postPbrHook);
 
   const world3d = queryLitUniforms(gl, linkProgram(gl, WORLD3D_VS, worldFs, 'world3d'));
   const glb3d = queryGlbUniforms(gl, linkProgram(gl, GLB3D_VS, glbFs, 'glb3d'));
@@ -1681,10 +1714,7 @@ export function createGpuShell(gl, canvas, audio = null, shaders = {}) {
         const count = cmd[args];
         const off = cmd[args + 1];
         if (audio && count > 0 && off + count * 4 <= data.length) {
-          for (let k = 0; k < count; k++) {
-            const s = off + k * 4;
-            audio.play(data[s], data[s + 1], data[s + 2], data[s + 3]);
-          }
+          audio.playEvents(data, count, off);
         }
       } else if (op === CMD_DRAW_ASSET && argCount >= 6) {
         const assetId = cmd[args];

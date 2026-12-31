@@ -217,6 +217,7 @@ pub fn State.step(
 ) -> u32 {
     let cl_dt = gota.math.clampf(dt, 0.0, 0.1)
     s.elapsed += cl_dt
+    s.input.audio.advance(cl_dt)
     if width > 0 { s.width = width }
     if height > 0 { s.height = height }
     s.frame_count += 1
@@ -322,7 +323,7 @@ pub fn State.step(
     s.move_blend = gota.math.lerpf(s.move_blend, move_target, gota.math.minf(1.0, cl_dt * move_rate))
     let written = emit_rogue_frame(
         s.sim,
-        s.input,
+        mut s.input,
         s.elapsed,
         s.width,
         s.height,
@@ -345,7 +346,6 @@ pub fn State.step(
         mut data,
         mut idx,
     )
-    s.input.sfx_count = 0
     s.assets_uploaded = 1
     written
 }

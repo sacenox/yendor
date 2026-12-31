@@ -3,8 +3,8 @@ namespace yendor
 pub const MESH_RIP_ECLIPSE: u32 = 5
 pub const MESH_RIP_CORONA: u32 = 6
 
-pub fn build_rip_eclipse_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
-    let eb = MeshBuilder.begin(w)
+pub fn build_rip_eclipse_meshes(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let eb = gota.render.MeshBuilder.begin(w)
     let segs: u32 = 48
     let r_in: f32 = 0.88
     let r_out: f32 = 1.00
@@ -27,7 +27,7 @@ pub fn build_rip_eclipse_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32
     }
     eb.finish(mut w, mut cmd, MESH_RIP_ECLIPSE)
 
-    let cb = MeshBuilder.begin(w)
+    let cb = gota.render.MeshBuilder.begin(w)
     let c_center = cb.vert(mut w, mut data, gota.math.vec3(0.0, 0.0, 0.0), fwd, 0.85, 0.08, 0.06, MAT_UNLIT)
     for i in 0u32..segs {
         let a0 = gota.math.TAU * i.to_f32() / segs.to_f32()
@@ -39,26 +39,12 @@ pub fn build_rip_eclipse_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32
     cb.finish(mut w, mut cmd, MESH_RIP_CORONA)
 }
 
-pub fn emit_queued_audio(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], inp: InputState) {
-    if inp.muted != 0 || inp.sfx_count == 0 { return }
-    let a_off = w.data_len.to_u32()
-    let emitted: u32 = 0
-    let cnt = if inp.sfx_count > 8 { 8u32 } else { inp.sfx_count }
-    for i in 0u32..cnt {
-        let s = i.to_u64()
-        if w.push_audio_event(mut data, inp.sfx_id[s].to_f32(), inp.sfx_vol[s], inp.sfx_pitch[s], 0.0) {
-            emitted += 1
-        }
-    }
-    w.emit_audio_events(mut cmd, emitted, a_off)
-}
-
 pub fn emit_rip_monolith_frame(
-    mut w: CmdWriter,
+    mut w: gota.render.CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
     sim: RogueSim,
-    inp: InputState,
+    mut inp: InputState,
     elapsed: f32,
     fw: f32,
     fh: f32,
@@ -97,7 +83,7 @@ pub fn emit_rip_monolith_frame(
 
     let cor_m = gota.math.mat4_mul(gota.math.mat4_translation(ec.x, ec.y, ec.z - 0.18), gota.math.mat4_scale(2.80, 2.80, 1.0))
     w.emit_draw_mesh(
-        mut cmd, mut data, MESH_RIP_CORONA, FLAG_ADDITIVE | FLAG_DOUBLE_SIDED, cor_m,
+        mut cmd, mut data, MESH_RIP_CORONA, gota.render.FLAG_ADDITIVE | gota.render.FLAG_DOUBLE_SIDED, cor_m,
         if is_win { 0.95 } else { 0.92 },
         if is_win { 0.68 } else { 0.12 },
         if is_win { 0.28 } else { 0.10 },
@@ -107,7 +93,7 @@ pub fn emit_rip_monolith_frame(
 
     let ring_m = gota.math.mat4_mul(gota.math.mat4_translation(ec.x, ec.y, ec.z), gota.math.mat4_scale(1.18, 1.18, 1.0))
     w.emit_draw_mesh(
-        mut cmd, mut data, MESH_RIP_ECLIPSE, FLAG_DOUBLE_SIDED, ring_m,
+        mut cmd, mut data, MESH_RIP_ECLIPSE, gota.render.FLAG_DOUBLE_SIDED, ring_m,
         1.0,
         if is_win { 0.82 } else { 0.22 },
         if is_win { 0.44 } else { 0.16 },
@@ -164,13 +150,13 @@ pub fn emit_rip_monolith_frame(
 
     let h1 = if is_win { "A TOTAL WINNER" } else { "REST IN PEACE" }
     let h1_sz = gota.math.clampf(mw * 0.105, 13.0, 19.0)
-    let h1_w = text_width_str(h1, h1_sz)
-    q += emit_text(mut w, mut data, h1, mcx - h1_w * 0.5, mtop + mh * 0.12, h1_sz, 0.94, 0.90, 0.84, 0.98)
+    let h1_w = gota.font.text_width_str(FONT_ATLAS, h1, h1_sz)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h1, mcx - h1_w * 0.5, mtop + mh * 0.12, gota.font.TextStyle.with_shadow(h1_sz, 0.94, 0.90, 0.84, 0.98))
 
     let h2 = "WANDERER"
     let h2_sz = gota.math.clampf(mw * 0.165, 18.0, 29.0)
-    let h2_w = text_width_str(h2, h2_sz)
-    q += emit_text(mut w, mut data, h2, mcx - h2_w * 0.5, mtop + mh * 0.27, h2_sz, 0.98, 0.95, 0.89, 0.99)
+    let h2_w = gota.font.text_width_str(FONT_ATLAS, h2, h2_sz)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, h2, mcx - h2_w * 0.5, mtop + mh * 0.27, gota.font.TextStyle.with_shadow(h2_sz, 0.98, 0.95, 0.89, 0.99))
 
     q += w.push_solid_quad(mut data, mcx - mw * 0.38, mtop + mh * 0.46, mw * 0.76, 2.0, 0.82, 0.14, 0.16, 0.90)
 
@@ -181,10 +167,10 @@ pub fn emit_rip_monolith_frame(
         sim.format_killer_line(sim.killer_kind, mut kbuf)
     }
     let k_sz = gota.math.clampf(mw * 0.082, 10.5, 14.0)
-    let k_tw = text_width_bytes(kbuf, klen, k_sz)
+    let k_tw = gota.font.text_width_bytes(FONT_ATLAS, kbuf, klen, k_sz)
     let k_eff = if k_tw > mw * 0.90 { k_sz * (mw * 0.90) / gota.math.maxf(k_tw, 1.0) } else { k_sz }
-    let k_ew = text_width_bytes(kbuf, klen, k_eff)
-    q += emit_text_bytes(mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, mtop + mh * 0.54, k_eff, 0.96, 0.32, 0.30, 0.98)
+    let k_ew = gota.font.text_width_bytes(FONT_ATLAS, kbuf, klen, k_eff)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, mtop + mh * 0.54, gota.font.TextStyle.with_shadow(k_eff, 0.96, 0.32, 0.30, 0.98))
 
     let dbuf = [0u8; 80]
     let dlen: u64 = 0
@@ -194,18 +180,18 @@ pub fn emit_rip_monolith_frame(
     dlen = fmt_push_i32(mut dbuf, dlen, sim.final_score)
     dlen = fmt_push_str(mut dbuf, dlen, " GOLD")
     let d_sz = gota.math.clampf(mw * 0.076, 10.0, 13.5)
-    let d_tw = text_width_bytes(dbuf, dlen, d_sz)
+    let d_tw = gota.font.text_width_bytes(FONT_ATLAS, dbuf, dlen, d_sz)
     let d_eff = if d_tw > mw * 0.90 { d_sz * (mw * 0.90) / gota.math.maxf(d_tw, 1.0) } else { d_sz }
-    let d_ew = text_width_bytes(dbuf, dlen, d_eff)
-    q += emit_text_bytes(mut w, mut data, dbuf, dlen, mcx - d_ew * 0.5, mtop + mh * 0.68, d_eff, 0.88, 0.84, 0.78, 0.96)
+    let d_ew = gota.font.text_width_bytes(FONT_ATLAS, dbuf, dlen, d_eff)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, dbuf, dlen, mcx - d_ew * 0.5, mtop + mh * 0.68, gota.font.TextStyle.with_shadow(d_eff, 0.88, 0.84, 0.78, 0.96))
 
     let yr = "2026"
-    let yw = text_width_str(yr, 13.5)
-    q += emit_text(mut w, mut data, yr, mcx - yw * 0.5, mtop + mh * 0.82, 13.5, 0.78, 0.76, 0.72, 0.92)
+    let yw = gota.font.text_width_str(FONT_ATLAS, yr, 13.5)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, yr, mcx - yw * 0.5, mtop + mh * 0.82, gota.font.TextStyle.with_shadow(13.5, 0.78, 0.76, 0.72, 0.92))
 
     let pack_r = rip_pack_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, pack_r, true)
-    q += emit_text(mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 20.0, pack_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 20.0, pack_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.93, 0.90, 0.84, 0.98))
     let active_items: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active != 0 { active_items += 1 }
@@ -225,16 +211,16 @@ pub fn emit_rip_monolith_frame(
         let ilen = sim.format_item_name(sim.pack[i], i.to_i32(), mut ibuf)
         for k in 0u64..ilen { nlen = fmt_push_byte(mut nbuf, nlen, ibuf[k]) }
         let max_w = pack_r.w - 38.0
-        let tw = text_width_bytes(nbuf, nlen, base_sz)
+        let tw = gota.font.text_width_bytes(FONT_ATLAS, nbuf, nlen, base_sz)
         let esz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
         let (cr, cg, cb) = item_badge_color(sim.pack[i].kind)
-        q += emit_text_bytes(mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, esz, gota.math.lerpf(0.88, cr, 0.35), gota.math.lerpf(0.85, cg, 0.35), gota.math.lerpf(0.80, cb, 0.35), 0.95)
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, gota.font.TextStyle.with_shadow(esz, gota.math.lerpf(0.88, cr, 0.35), gota.math.lerpf(0.85, cg, 0.35), gota.math.lerpf(0.80, cb, 0.35), 0.95))
         p_row += 1
     }
 
     let score_r = rip_score_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, score_r, true)
-    q += emit_text(mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.93, 0.90, 0.84, 0.98))
     let score_pitch = gota.math.minf(34.0, gota.math.maxf(18.0, (score_r.h - 78.0) / 10.0))
     let s_row: i32 = 0
     for i in 0u64..10u64 {
@@ -265,15 +251,9 @@ pub fn emit_rip_monolith_frame(
         }
         let max_w = score_r.w - 38.0
         let sz: f32 = 12.0
-        let tw = text_width_bytes(sbuf, slen, sz)
+        let tw = gota.font.text_width_bytes(FONT_ATLAS, sbuf, slen, sz)
         let esz = if tw > max_w { sz * max_w / gota.math.maxf(tw, 1.0) } else { sz }
-        q += emit_text_bytes(
-            mut w, mut data, sbuf, slen, score_r.x + 20.0, ry + 3.0, esz,
-            if sc.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 },
-            if sc.end_kind == END_VICTORY { 0.82 } else if is_cur { 0.92 } else { 0.83 },
-            if sc.end_kind == END_VICTORY { 0.44 } else if is_cur { 0.86 } else { 0.78 },
-            0.96,
-        )
+        q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, sbuf, slen, score_r.x + 20.0, ry + 3.0, gota.font.TextStyle.with_shadow(esz, if sc.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 }, if sc.end_kind == END_VICTORY { 0.82 } else if is_cur { 0.92 } else { 0.83 }, if sc.end_kind == END_VICTORY { 0.44 } else if is_cur { 0.86 } else { 0.78 }, 0.96))
         s_row += 1
     }
 
@@ -284,10 +264,10 @@ pub fn emit_rip_monolith_frame(
     q += w.push_solid_quad(mut data, btn.x, btn.y, btn.w, 2.0, 0.92, 0.18, 0.20, 0.98)
     q += w.push_solid_quad(mut data, btn.x, btn.y + btn.h - 2.0, btn.w, 2.0, 0.45, 0.08, 0.10, 0.95)
     let blbl = "[ENTER / CLICK] DESCEND AGAIN"
-    let btw = text_width_str(blbl, 13.5)
-    q += emit_text(mut w, mut data, blbl, btn.x + (btn.w - btw) * 0.5, btn.y + (btn.h - 13.5) * 0.5, 13.5, 0.98, 0.94, 0.88, 0.99)
+    let btw = gota.font.text_width_str(FONT_ATLAS, blbl, 13.5)
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, blbl, btn.x + (btn.w - btw) * 0.5, btn.y + (btn.h - 13.5) * 0.5, gota.font.TextStyle.with_shadow(13.5, 0.98, 0.94, 0.88, 0.99))
 
-    w.emit_ui_quads(mut cmd, FONT_TEX_ID, q, ui_off)
-    emit_queued_audio(mut w, mut cmd, mut data, inp)
+    w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
+    let _ = w.emit_sound_queue(mut cmd, mut data, mut inp.audio)
     w.cmd_len.to_u32()
 }

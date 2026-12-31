@@ -1,13 +1,62 @@
 Lock {
   deps: [
     LockedDep {
+      name: "gota.audio"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:3e436ed222da90e6deace7356da1500812a513f005bbf29d36f06415ea4b39dd"
+      path: "pkg/audio"
+    }
+    LockedDep {
+      name: "gota.camera"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:d55af5140329430891de9169cb4dfb7b0b11a04eebe544f5c12d855e3f608c06"
+      path: "pkg/camera"
+      deps: ["gota.math"]
+    }
+    LockedDep {
+      name: "gota.font"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:8d6e0a0123908005cb98b49ab440f841fa8c267633e1271567987f6caaa9ac88"
+      path: "pkg/font"
+      deps: ["gota.math", "gota.render"]
+    }
+    LockedDep {
       name: "gota.math"
       url: "https://github.com/sacenox/gota.git"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "a1cbc75b30e4864f8ab0b89c531b777c658f9c53"
-      hash: "blake3:65d71ccc36f1238d3d5a02b2ae5054107ffc4fc28b3c3a3d8b95e4a6e4c846ed"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:a9ae4d1e65e3fa8fa05b0c9a6545565e05aa5470a0ea1a92b6f0ff612194a3fb"
       path: "pkg/math"
+    }
+    LockedDep {
+      name: "gota.render"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:1f313d8372b7c49517b489a5b86e00b28efd3550251877d682c864329081033e"
+      path: "pkg/render"
+      deps: ["gota.audio", "gota.math"]
+    }
+    LockedDep {
+      name: "gota.rig"
+      url: "https://github.com/sacenox/gota.git"
+      version: "0.1.0"
+      ref: "refs/heads/main"
+      commit: "df80c063b902ebbc2e3d6d7823b394c31429fdc0"
+      hash: "blake3:0126b20630fd12b6eb518084eccd59c0f0a434546e6320fff39c808811f62a19"
+      path: "pkg/rig"
+      deps: ["gota.math"]
     }
   ]
 }
