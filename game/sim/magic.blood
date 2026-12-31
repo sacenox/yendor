@@ -13,30 +13,35 @@ pub fn RogueSim.teleport_hero(mut g: RogueSim) {
 }
 
 pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
-    g.pot_known[which.to_u64()] = 1
-    if which == P_CONFUSE {
+    let pw = which % 14
+    g.pot_known[pw.to_u64()] = 1
+    if pw == P_CONFUSE {
         g.pflags = g.pflags | PF_CONFUSED
         g.t_confuse += g.rng.spread(20)
         g.push_msg("WAIT, WHAT'S GOING ON HERE? HUH? WHAT? WHO?")
-    } else if which == P_LSD {
+    } else if pw == P_LSD {
         g.pflags = g.pflags | PF_HALLU
         g.t_hallu += g.rng.spread(850)
         g.push_msg("OH, WOW! EVERYTHING SEEMS SO COSMIC!")
-    } else if which == P_POISON {
+    } else if pw == P_POISON {
+        g.t_hallu = 0
+        g.pflags = g.pflags & (0xffffffff ^ PF_HALLU)
         if !g.is_wearing_ring(R_SUSTSTR) {
             g.chg_str(-(g.rng.rnd(3) + 1))
             g.push_msg("YOU FEEL VERY SICK NOW.")
         } else {
             g.push_msg("YOU FEEL MOMENTARILY SICK.")
         }
-    } else if which == P_STRENGTH {
+    } else if pw == P_STRENGTH {
         g.chg_str(1)
         g.push_msg("YOU FEEL STRONGER, NOW. WHAT BULGING MUSCLES!")
-    } else if which == P_SEEINVIS {
-        g.pflags = g.pflags | PF_SEEINVIS
+    } else if pw == P_SEEINVIS {
+        g.pflags = (g.pflags | PF_SEEINVIS) & (0xffffffff ^ PF_BLIND)
+        g.t_blind = 0
         g.t_seeinvis += g.rng.spread(850)
+        g.update_fov()
         g.push_msg("THIS POTION TASTES LIKE BLOOD-MOLD JUICE.")
-    } else if which == P_HEALING {
+    } else if pw == P_HEALING {
         let heal = g.rng.roll(g.exp_lvl, 4)
         g.hp += heal
         if g.hp > g.max_hp {
@@ -46,16 +51,17 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
         g.t_blind = 0
         g.pflags = g.pflags & (0xffffffff ^ PF_BLIND)
         g.push_msg("YOU BEGIN TO FEEL BETTER.")
-    } else if which == P_MFIND {
+    } else if pw == P_MFIND {
         g.pflags = g.pflags | PF_MFIND
+        g.t_mfind = 20
         g.push_msg("YOU SENSE THE PRESENCE OF MONSTERS.")
-    } else if which == P_TFIND {
+    } else if pw == P_TFIND {
         g.pflags = g.pflags | PF_TFIND
         g.push_msg("YOU SENSE THE PRESENCE OF MAGIC ON THIS LEVEL.")
-    } else if which == P_RAISE {
+    } else if pw == P_RAISE {
         g.raise_level()
         g.push_msg("YOU SUDDENLY FEEL MUCH MORE SKILLFUL.")
-    } else if which == P_XHEAL {
+    } else if pw == P_XHEAL {
         let heal = g.rng.roll(g.exp_lvl, 8)
         g.hp += heal
         if g.hp > g.max_hp {
@@ -66,7 +72,7 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
         g.t_hallu = 0
         g.pflags = g.pflags & (0xffffffff ^ (PF_BLIND | PF_HALLU))
         g.push_msg("YOU BEGIN TO FEEL MUCH BETTER.")
-    } else if which == P_HASTE {
+    } else if pw == P_HASTE {
         if (g.pflags & PF_HASTE) != 0 {
             g.no_command += g.rng.rnd(8)
             g.t_haste = 0
@@ -77,12 +83,16 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
             g.t_haste = g.rng.rnd(4) + 4
             g.push_msg("YOU FEEL YOURSELF MOVING MUCH FASTER.")
         }
-    } else if which == P_RESTORE {
-        if g.str_cur < g.str_max {
-            g.str_cur = g.str_max
+    } else if pw == P_RESTORE {
+        let ring_add = g.ring_bonus(R_ADDSTR)
+        let base = g.str_cur - ring_add
+        if base < g.str_max {
+            base = g.str_max
         }
+        let eff = base + ring_add
+        g.str_cur = if eff < 3 { 3 } else if eff > 31 { 31 } else { eff }
         g.push_msg("HEY, THIS TASTES GREAT. IT MAKES YOU FEEL WARM ALL OVER.")
-    } else if which == P_BLIND {
+    } else if pw == P_BLIND {
         g.pflags = g.pflags | PF_BLIND
         g.t_blind += g.rng.spread(850)
         g.update_fov()
@@ -95,14 +105,15 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
 }
 
 pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
-    g.scr_known[which.to_u64()] = 1
-    if which == S_CONFUSE {
+    let sw = which % 18
+    g.scr_known[sw.to_u64()] = 1
+    if sw == S_CONFUSE {
         g.pflags = g.pflags | PF_CANHUH
         g.push_msg("YOUR HANDS BEGIN TO GLOW ARTERIAL RED.")
-    } else if which == S_MAP {
+    } else if sw == S_MAP {
         g.reveal_magic_map()
         g.push_msg("OH, THIS TABLET HAS A MAP ON IT.")
-    } else if which == S_HOLD {
+    } else if sw == S_HOLD {
         let held_any = false
         for i in 0u64..R_MAXMONS {
             let m = g.monsters[i]
@@ -121,10 +132,10 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("YOU FEEL A STRANGE SENSE OF LOSS.")
         }
-    } else if which == S_SLEEP {
+    } else if sw == S_SLEEP {
         g.no_command += g.rng.rnd(5) + 4
         g.push_msg("YOU FALL ASLEEP.")
-    } else if which == S_ARMOR {
+    } else if sw == S_ARMOR {
         if g.armor_slot >= 0 {
             let ai = g.armor_slot.to_u64()
             g.pack[ai].arm -= 1
@@ -133,16 +144,16 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("YOU FEEL A STRANGE SENSE OF LOSS.")
         }
-    } else if which == S_ID_POTION || which == S_ID_SCROLL || which == S_ID_WEAPON || which == S_ID_ARMOR || which == S_ID_R_OR_S {
+    } else if sw == S_ID_POTION || sw == S_ID_SCROLL || sw == S_ID_WEAPON || sw == S_ID_ARMOR || sw == S_ID_R_OR_S {
         let expected_ok = false
         if target_slot >= 0 && target_slot < R_MAXPACK.to_i32() {
             let it = g.pack[target_slot.to_u64()]
             if it.active != 0 {
-                if which == S_ID_POTION && it.kind == ITEM_POTION { expected_ok = true }
-                else if which == S_ID_SCROLL && it.kind == ITEM_SCROLL { expected_ok = true }
-                else if which == S_ID_WEAPON && it.kind == ITEM_WEAPON { expected_ok = true }
-                else if which == S_ID_ARMOR && it.kind == ITEM_ARMOR { expected_ok = true }
-                else if which == S_ID_R_OR_S && (it.kind == ITEM_RING || it.kind == ITEM_STICK) { expected_ok = true }
+                if sw == S_ID_POTION && it.kind == ITEM_POTION { expected_ok = true }
+                else if sw == S_ID_SCROLL && it.kind == ITEM_SCROLL { expected_ok = true }
+                else if sw == S_ID_WEAPON && it.kind == ITEM_WEAPON { expected_ok = true }
+                else if sw == S_ID_ARMOR && it.kind == ITEM_ARMOR { expected_ok = true }
+                else if sw == S_ID_R_OR_S && (it.kind == ITEM_RING || it.kind == ITEM_STICK) { expected_ok = true }
             }
         }
         if expected_ok {
@@ -151,9 +162,9 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("THE IDENTIFY TABLET FADES WITHOUT A MATCHING RELIC.")
         }
-    } else if which == S_SCARE {
+    } else if sw == S_SCARE {
         g.push_msg("YOU HEAR MANIACAL LAUGHTER IN THE DISTANCE.")
-    } else if which == S_FDET {
+    } else if sw == S_FDET {
         let found = false
         for i in 0u64..R_MAXITEMS {
             let it = g.floor_items[i]
@@ -167,9 +178,9 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("YOUR NOSE TINGLES.")
         }
-    } else if which == S_TELEP {
+    } else if sw == S_TELEP {
         g.teleport_hero()
-    } else if which == S_ENCH {
+    } else if sw == S_ENCH {
         if g.weapon_slot >= 0 {
             let wi = g.weapon_slot.to_u64()
             g.pack[wi].flags = g.pack[wi].flags & (0xffff ^ IFLG_CURSED)
@@ -182,14 +193,14 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("YOU FEEL A STRANGE SENSE OF LOSS.")
         }
-    } else if which == S_CREATE {
+    } else if sw == S_CREATE {
         let spawned = false
         for dy in -1i32..=1i32 {
             for dx in -1i32..=1i32 {
                 if spawned || (dx == 0 && dy == 0) { continue }
                 let nx = g.px + dx
                 let ny = g.py + dy
-                if r_in_bounds(nx, ny) && r_tile_walkable(g.tiles[r_idx(nx, ny)]) && g.monster_at(nx, ny) < 0 {
+                if r_in_bounds(nx, ny) && r_tile_walkable(g.tiles[r_idx(nx, ny)]) && g.monster_at(nx, ny) < 0 && !g.has_scare_scroll_at(nx, ny) {
                     let mk = g.rand_monster_kind(false)
                     let _ = g.spawn_monster(mk, nx, ny)
                     spawned = true
@@ -201,13 +212,13 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
         } else {
             g.push_msg("YOU HEAR A FAINT CRY OF ANGUISH.")
         }
-    } else if which == S_REMOVE {
+    } else if sw == S_REMOVE {
         if g.weapon_slot >= 0 { g.pack[g.weapon_slot.to_u64()].flags = g.pack[g.weapon_slot.to_u64()].flags & (0xffff ^ IFLG_CURSED) }
         if g.armor_slot >= 0 { g.pack[g.armor_slot.to_u64()].flags = g.pack[g.armor_slot.to_u64()].flags & (0xffff ^ IFLG_CURSED) }
         if g.ring_left >= 0 { g.pack[g.ring_left.to_u64()].flags = g.pack[g.ring_left.to_u64()].flags & (0xffff ^ IFLG_CURSED) }
         if g.ring_right >= 0 { g.pack[g.ring_right.to_u64()].flags = g.pack[g.ring_right.to_u64()].flags & (0xffff ^ IFLG_CURSED) }
         g.push_msg("YOU FEEL AS IF SOMEBODY IS WATCHING OVER YOU.")
-    } else if which == S_AGGR {
+    } else if sw == S_AGGR {
         g.aggravate_all_monsters()
         g.push_msg("YOU HEAR A HIGH PITCHED HUMMING NOISE.")
     } else {
@@ -226,45 +237,67 @@ priv fn cast_bolt(mut g: RogueSim, dx: i32, dy: i32, which: u8) {
     let cy = g.py
     let cdx = dx
     let cdy = dy
+    let hit_hero = false
+    let changed = false
     for _ in 0i32..6 {
         let nx = cx + cdx
         let ny = cy + cdy
-        if !r_in_bounds(nx, ny) || !r_tile_walkable(g.tiles[r_idx(nx, ny)]) {
+        let blocked = !r_in_bounds(nx, ny)
+        if !blocked {
+            let t = g.tiles[r_idx(nx, ny)]
+            if !r_tile_walkable(t) || (t == RT_DOOR && !(nx == g.px && ny == g.py)) {
+                blocked = true
+            }
+        }
+        if blocked {
+            if !changed { hit_hero = !hit_hero }
+            changed = false
             cdx = -cdx
             cdy = -cdy
-            nx = cx + cdx
-            ny = cy + cdy
-            if !r_in_bounds(nx, ny) || !r_tile_walkable(g.tiles[r_idx(nx, ny)]) { break }
+            g.push_msg("THE BOLT BOUNCES OFF THE BASALT!")
+        } else {
+            cx = nx
+            cy = ny
         }
-        cx = nx
-        cy = ny
-        if cx == g.px && cy == g.py {
-            let dmg = g.rng.roll(6, 6)
-            let eff = if g.save_throw(2) { dmg / 2 } else { dmg }
-            g.hp -= eff
-            g.push_msg("THE BOLT BOUNCES BACK AND HITS YOU!")
-            if g.hp <= 0 { g.kill_hero(250, "SLAIN BY YOUR OWN MAGIC BOLT.") }
-            return
-        }
-        let mi = g.monster_at(cx, cy)
-        if mi >= 0 {
-            let midx = mi.to_u64()
-            let m = g.monsters[midx]
-            if which == WS_FIRE && m.kind == RM_DRAGON {
-                g.push_msg("THE FLAME HAS NO EFFECT ON THE DRAGON.")
+        if hit_hero && cx == g.px && cy == g.py {
+            hit_hero = false
+            changed = !changed
+            if !g.save_throw(3) {
+                let dmg = g.rng.roll(6, 6)
+                g.hp -= dmg
+                g.push_msg("THE BOLT BOUNCES BACK AND HITS YOU!")
+                if g.hp <= 0 { g.kill_hero(250, "SLAIN BY YOUR OWN MAGIC BOLT.") }
                 return
-            }
-            let dmg = g.rng.roll(6, 6)
-            g.monsters[midx].hp -= dmg
-            g.monsters[midx].flags = g.monsters[midx].flags | MF_RUN
-            g.monsters[midx].dest_x = g.px
-            g.monsters[midx].dest_y = g.py
-            if g.monsters[midx].hp <= 0 {
-                g.kill_monster(midx)
             } else {
-                g.push_msg("THE BOLT SCORCHES THE MONSTER!")
+                g.push_msg("THE BOLT WHIZZES BY YOU.")
             }
-            return
+        } else if !hit_hero {
+            let mi = g.monster_at(cx, cy)
+            if mi >= 0 {
+                let midx = mi.to_u64()
+                let m = g.monsters[midx]
+                hit_hero = true
+                changed = !changed
+                g.monsters[midx].flags = (g.monsters[midx].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+                g.monsters[midx].dest_x = g.px
+                g.monsters[midx].dest_y = g.py
+                if !g.monster_save_throw(3, m.lvl) {
+                    if which == WS_FIRE && m.kind == RM_DRAGON {
+                        g.push_msg("THE FLAME BOUNCES OFF THE DRAGON.")
+                        return
+                    }
+                    let dmg = g.rng.roll(6, 6)
+                    g.monsters[midx].hp -= dmg
+                    if g.monsters[midx].hp <= 0 {
+                        g.kill_monster(midx)
+                    } else {
+                        g.push_msg("THE BOLT SCORCHES THE MONSTER!")
+                    }
+                    return
+                } else {
+                    g.push_msg("THE BOLT WHIZZES PAST THE MONSTER.")
+                }
+            }
         }
     }
 }
@@ -278,8 +311,12 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         g.push_msg("NOTHING HAPPENS.")
         return true
     }
+    let which = it.which % 14
+    if which == WS_DRAIN && g.hp < 2 {
+        g.push_msg("YOU ARE TOO WEAK TO USE IT.")
+        return true
+    }
     g.pack[si].charges -= 1
-    let which = it.which
     g.stick_known[which.to_u64()] = 1
     g.pack[si].flags = g.pack[si].flags | IFLG_KNOW
 
@@ -295,10 +332,6 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         return true
     }
     if which == WS_DRAIN {
-        if g.hp < 2 {
-            g.push_msg("YOU ARE TOO WEAK TO USE IT.")
-            return true
-        }
         let hero_rm = g.room_of[r_idx(g.px, g.py)].to_i32()
         let targets = [0u64; 48]
         let cnt: i32 = 0
@@ -323,6 +356,10 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
                 g.monsters[mi].hp -= dmg
                 if g.monsters[mi].hp <= 0 {
                     g.kill_monster(mi)
+                } else {
+                    g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+                    g.monsters[mi].dest_x = g.px
+                    g.monsters[mi].dest_y = g.py
                 }
             }
             g.push_msg("LIFE FORCE RIPS THROUGH THE CHAMBER!")
@@ -347,12 +384,14 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         cx += dx
         cy += dy
         if !r_in_bounds(cx, cy) { break }
+        let t = g.tiles[r_idx(cx, cy)]
+        if which == WS_MISSILE && t == RT_DOOR { break }
         let mi = g.monster_at(cx, cy)
         if mi >= 0 {
             hit_mi = mi
             break
         }
-        if !r_tile_walkable(g.tiles[r_idx(cx, cy)]) { break }
+        if !r_tile_walkable(t) || t == RT_DOOR { break }
     }
     if hit_mi < 0 {
         g.push_msg("THE RAY VANISHES INTO THE BASALT.")
@@ -360,18 +399,26 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
     }
     let mi = hit_mi.to_u64()
     if which == WS_INVIS {
-        g.monsters[mi].flags = g.monsters[mi].flags | MF_INVIS
+        g.monsters[mi].flags = (g.monsters[mi].flags | MF_INVIS | MF_RUN) & (0xffffffff ^ MF_HELD)
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
         g.push_msg("THE MONSTER VANISHES FROM SIGHT!")
     } else if which == WS_POLYMORPH {
         let old = g.monsters[mi]
         let new_k = g.rng.rnd(26).to_u8()
         let mt = monster_template(new_k)
+        let lev_add = if g.level > R_AMULET_LEVEL { g.level - R_AMULET_LEVEL } else { 0 }
+        let nlvl = mt.lvl + lev_add
+        let nhp = g.rng.roll(nlvl, 8)
         g.monsters[mi].kind = new_k
-        g.monsters[mi].lvl = mt.lvl
-        g.monsters[mi].hp = g.rng.roll(mt.lvl, 8)
-        g.monsters[mi].max_hp = g.monsters[mi].hp
-        g.monsters[mi].arm = mt.arm
-        g.monsters[mi].flags = mt.flags | MF_RUN
+        g.monsters[mi].lvl = nlvl
+        g.monsters[mi].hp = nhp
+        g.monsters[mi].max_hp = nhp
+        g.monsters[mi].arm = mt.arm - lev_add
+        g.monsters[mi].exp_val = mt.exp_base + lev_add * 10 + exp_add_for_monster(nlvl, nhp)
+        g.monsters[mi].flags = (mt.flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
         g.monsters[mi].disguise_kind = ITEM_NONE
         if old.kind == RM_FLYTRAP {
             g.pflags = g.pflags & (0xffffffff ^ PF_HELD)
@@ -379,17 +426,26 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         }
         g.push_msg("THE MONSTER TRANSFORMS!")
     } else if which == WS_MISSILE {
-        let dmg = g.rng.roll(1, 4)
-        g.monsters[mi].hp -= dmg
-        g.monsters[mi].flags = g.monsters[mi].flags | MF_RUN
-        if g.monsters[mi].hp <= 0 { g.kill_monster(mi) }
-        else { g.push_msg("THE MAGIC MISSILE STRIKES THE MONSTER!") }
+        g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
+        if !g.monster_save_throw(3, g.monsters[mi].lvl) {
+            let dmg = g.rng.roll(1, 4) + 1
+            g.monsters[mi].hp -= dmg
+            if g.monsters[mi].hp <= 0 { g.kill_monster(mi) }
+            else { g.push_msg("THE MAGIC MISSILE STRIKES THE MONSTER!") }
+        } else {
+            g.push_msg("THE MAGIC MISSILE VANISHES WITH A PUFF OF SMOKE.")
+        }
     } else if which == WS_HASTE_M {
         if (g.monsters[mi].flags & MF_SLOW) != 0 {
             g.monsters[mi].flags = g.monsters[mi].flags & (0xffffffff ^ MF_SLOW)
         } else {
             g.monsters[mi].flags = g.monsters[mi].flags | MF_HASTE
         }
+        g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
         g.push_msg("THE MONSTER SPEEDS UP!")
     } else if which == WS_SLOW_M {
         if (g.monsters[mi].flags & MF_HASTE) != 0 {
@@ -397,6 +453,9 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         } else {
             g.monsters[mi].flags = g.monsters[mi].flags | MF_SLOW
         }
+        g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
         g.push_msg("THE MONSTER SLOWS DOWN.")
     } else if which == WS_TELAWAY {
         let (ok, nx, ny) = g.find_room_floor(-1, true)
@@ -407,6 +466,11 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
             }
             g.monsters[mi].x = nx
             g.monsters[mi].y = ny
+            g.monsters[mi].prev_x = -1
+            g.monsters[mi].prev_y = -1
+            g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+            g.monsters[mi].dest_x = g.px
+            g.monsters[mi].dest_y = g.py
             g.push_msg("THE MONSTER TELEPORTS AWAY.")
         }
     } else if which == WS_TELTO {
@@ -415,11 +479,17 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         if r_in_bounds(tx, ty) && r_tile_walkable(g.tiles[r_idx(tx, ty)]) && g.monster_at(tx, ty) < 0 {
             g.monsters[mi].x = tx
             g.monsters[mi].y = ty
-            g.monsters[mi].flags = g.monsters[mi].flags | MF_RUN
+            g.monsters[mi].prev_x = -1
+            g.monsters[mi].prev_y = -1
+            g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
+            g.monsters[mi].dest_x = g.px
+            g.monsters[mi].dest_y = g.py
             g.push_msg("THE MONSTER IS YANKED BEFORE YOU!")
         }
     } else if which == WS_CANCEL {
-        g.monsters[mi].flags = (g.monsters[mi].flags | MF_CANC) & (0xffffffff ^ (MF_INVIS | MF_REGEN))
+        g.monsters[mi].flags = ((g.monsters[mi].flags | MF_CANC | MF_RUN) & (0xffffffff ^ (MF_INVIS | MF_REGEN | MF_HELD)))
+        g.monsters[mi].dest_x = g.px
+        g.monsters[mi].dest_y = g.py
         g.monsters[mi].disguise_kind = ITEM_NONE
         if g.monsters[mi].kind == RM_FLYTRAP {
             g.pflags = g.pflags & (0xffffffff ^ PF_HELD)

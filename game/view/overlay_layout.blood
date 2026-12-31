@@ -13,11 +13,28 @@ pub fn ui_rect_hit(r: UiRect, mx: f32, my: f32) -> bool {
 }
 
 pub fn overlay_panel_rect(fw: f32, fh: f32) -> UiRect {
-    let pw = clampf(fw * 0.62, 560.0, 820.0)
-    let ph = clampf(fh * 0.67, 410.0, 496.0)
+    let pw = clampf(fw * 0.64, minf(fw - 32.0, 560.0), 820.0)
+    let ph = clampf(fh * 0.67, minf(fh - 64.0, 340.0), 496.0)
     let px = (fw - pw) * 0.5
-    let py = clampf(fh * 0.045, 22.0, 38.0)
+    let py = clampf(fh * 0.045, 18.0, 38.0)
     UiRect { x: px, y: py, w: pw, h: ph }
+}
+
+pub fn overlay_pack_max_vis(panel: UiRect) -> i32 {
+    let avail = panel.h - 126.0
+    let rows = floorf(avail / 30.0).to_i32()
+    if rows < 4 { 4 } else if rows > 11 { 11 } else { rows }
+}
+
+pub fn overlay_codex_max_vis(panel: UiRect) -> i32 {
+    let avail = panel.h - 110.0
+    let rows = floorf(avail / 30.0).to_i32()
+    if rows < 4 { 4 } else if rows > 12 { 12 } else { rows }
+}
+
+pub fn clamp_scroll_offset(off: i32, total: i32, max_vis: i32) -> i32 {
+    let lim = if total > max_vis { total - max_vis } else { 0 }
+    if off < 0 { 0 } else if off > lim { lim } else { off }
 }
 
 pub fn overlay_close_rect(panel: UiRect) -> UiRect {

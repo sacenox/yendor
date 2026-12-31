@@ -196,11 +196,17 @@ pub fn emit_rip_monolith_frame(
     let pack_r = rip_pack_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, pack_r, true)
     q += emit_text(mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 20.0, pack_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    let active_items: i32 = 0
+    for i in 0u64..R_MAXPACK {
+        if sim.pack[i].active != 0 { active_items += 1 }
+    }
+    let avail_h = maxf(100.0, pack_r.h - 76.0)
+    let row_pitch = minf(24.0, avail_h / maxf(active_items.to_f32(), 1.0))
+    let base_sz = clampf(row_pitch * 0.62, 8.5, 11.5)
     let p_row: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active == 0 { continue }
-        if p_row >= 15 { break }
-        let ry = pack_r.y + 64.0 + p_row.to_f32() * 25.0
+        let ry = pack_r.y + 62.0 + p_row.to_f32() * row_pitch
         let nbuf = [0u8; 80]
         let nlen: u64 = 0
         nlen = fmt_push_byte(mut nbuf, nlen, (97 + i).to_u8())
@@ -209,9 +215,8 @@ pub fn emit_rip_monolith_frame(
         let ilen = sim.format_item_name(sim.pack[i], i.to_i32(), mut ibuf)
         for k in 0u64..ilen { nlen = fmt_push_byte(mut nbuf, nlen, ibuf[k]) }
         let max_w = pack_r.w - 38.0
-        let sz: f32 = 11.5
-        let tw = text_width_bytes(nbuf, nlen, sz)
-        let esz = if tw > max_w { sz * max_w / maxf(tw, 1.0) } else { sz }
+        let tw = text_width_bytes(nbuf, nlen, base_sz)
+        let esz = if tw > max_w { base_sz * max_w / maxf(tw, 1.0) } else { base_sz }
         let (cr, cg, cb) = item_badge_color(sim.pack[i].kind)
         q += emit_text_bytes(mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, esz, lerpf(0.88, cr, 0.35), lerpf(0.85, cg, 0.35), lerpf(0.80, cb, 0.35), 0.95)
         p_row += 1
@@ -220,14 +225,20 @@ pub fn emit_rip_monolith_frame(
     let score_r = rip_score_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, score_r, true)
     q += emit_text(mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
+    let score_pitch = minf(34.0, maxf(18.0, (score_r.h - 78.0) / 10.0))
     let s_row: i32 = 0
     for i in 0u64..10u64 {
         let sc = sim.scores[i]
         if sc.active == 0 { continue }
-        let ry = score_r.y + 66.0 + s_row.to_f32() * 34.0
-        let is_cur = sc.score == sim.final_score && sc.level == sim.max_level && sc.end_kind == sim.end_state
+        let ry = score_r.y + 64.0 + s_row.to_f32() * score_pitch
+        let is_cur = if sim.last_score_slot >= 0 {
+            sim.last_score_slot == i.to_i32()
+        } else {
+            let match_lvl = if sim.end_state == END_VICTORY { sim.max_level } else { sim.level }
+            sc.score == sim.final_score && sc.level == match_lvl && sc.end_kind == sim.end_state
+        }
         if is_cur {
-            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 4.0, score_r.w - 32.0, 28.0, 0.28, 0.055, 0.07, 0.88)
+            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 3.0, score_r.w - 32.0, minf(26.0, score_pitch - 2.0), 0.28, 0.055, 0.07, 0.88)
         }
         let sbuf = [0u8; 80]
         let slen: u64 = 0

@@ -105,6 +105,11 @@ pub fn RogueSim.reveal_magic_map(mut g: RogueSim) {
             g.vis[i] = RV_EXPLORED
         }
     }
+    for ti in 0u32..g.trap_count {
+        if g.traps[ti.to_u64()].active != 0 {
+            g.traps[ti.to_u64()].revealed = 1
+        }
+    }
 }
 
 pub fn r_item_base_glyph(kind: u8) -> u8 {

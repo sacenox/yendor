@@ -89,7 +89,7 @@ test "rogue 5.4 starting kit and deterministic appearance shuffles" {
     assert g1.hp == 12 && g1.max_hp == 12
     assert g1.str_cur == 16 && g1.str_max == 16
     assert g1.exp_lvl == 1 && g1.exp_pts == 0
-    assert g1.food_left == 1250
+    assert g1.food_left == 1300
     assert g1.pack_count() == 5
     assert g1.weapon_slot >= 0
     assert g1.pack[g1.weapon_slot.to_u64()].which == W_MACE
@@ -388,8 +388,13 @@ test "special monsters flytrap ice vampire wraith rattlesnake leprechaun nymph x
 
     let di = g.spawn_monster(RM_DRAGON, 12, 6)
     let hp_pre_fire = g.hp
-    assert g.dragon_try_breath(di.to_u64())
-    assert g.hp < hp_pre_fire
+    let breathed_dmg = false
+    for _ in 0i32..25 {
+        g.hp = hp_pre_fire
+        assert g.dragon_try_breath(di.to_u64())
+        if g.hp < hp_pre_fire { breathed_dmg = true; break }
+    }
+    assert breathed_dmg
     g.monsters[di.to_u64()].active = 0
 
     let pi = g.spawn_monster(RM_PHANTOM, 9, 6)
@@ -509,6 +514,8 @@ test "scrolls identify classes scare monster remove curse rings hunger double ha
 
     g.hp = 40
     g.max_hp = 40
+    g.monsters[pi.to_u64()].x = g.px + 3
+    g.monsters[pi.to_u64()].y = g.py
     g.monsters[pi.to_u64()].hp = 50
     let w_drain = g.make_stick_item(WS_DRAIN)
     let wd_slot = g.add_to_pack(w_drain)
@@ -563,6 +570,7 @@ test "all 6 traps hunger starvation hallucination and rip unmasking" {
     assert g.food_left == f_amulet
     g.has_amulet = 0
 
+    g.no_command = 0
     g.food_left = 300
     g.tick_stomach()
     assert g.hungry_state == HUNGER_HUNGRY
@@ -659,4 +667,350 @@ test "all 5 identify classes call tag cursed rings secret door search and bow th
     g.monsters[ti.to_u64()].hp = 1
     assert g.act_throw(2, 1, 0)
     assert g.pack[2].count == arr_before - 1
+}
+
+test "p0 amulet drop throw cursed gear and addstr ring strength accounting" {
+    let g = make_clean_arena(601)
+    let amu = r_empty_item()
+    amu.active = 1
+    amu.kind = ITEM_AMULET
+    amu.count = 1
+    let aslot = g.add_to_pack(amu)
+    assert g.has_amulet == 1
+    assert g.act_drop(aslot)
+    assert g.has_amulet == 0
+    assert g.act_pickup()
+    assert g.has_amulet == 1
+    let aslot2 = g.pack_count() - 1
+    for i in 0i32..R_MAXPACK.to_i32() {
+        if g.pack[i.to_u64()].active != 0 && g.pack[i.to_u64()].kind == ITEM_AMULET { aslot2 = i }
+    }
+    assert g.act_throw(aslot2, 1, 0)
+    assert g.has_amulet == 0
+
+    let ring = g.make_ring_item(R_ADDSTR)
+    ring.arm = 2
+    ring.flags = IFLG_KNOW
+    let rslot = g.add_to_pack(ring)
+    assert g.act_put_on(rslot, 0)
+    assert g.str_cur == 18 && g.str_max == 16
+    g.chg_str(-3)
+    assert g.str_cur == 15 && g.str_max == 16
+    g.apply_potion(P_RESTORE)
+    assert g.str_cur == 18 && g.str_max == 16
+    assert g.act_drop(rslot)
+    assert g.str_cur == 16 && g.str_max == 16 && g.ring_left == -1
+
+    let cursed_ring = g.make_ring_item(R_ADDSTR)
+    cursed_ring.arm = 1
+    cursed_ring.flags = IFLG_CURSED | IFLG_KNOW
+    let cr_slot = g.add_to_pack(cursed_ring)
+    assert g.act_put_on(cr_slot, 0)
+    assert g.str_cur == 17
+    assert !g.act_drop(cr_slot)
+    assert !g.act_throw(cr_slot, 1, 0)
+    assert g.ring_left == cr_slot
+    g.pack[cr_slot.to_u64()].flags = IFLG_KNOW
+    assert g.act_throw(cr_slot, -1, 0)
+    assert g.str_cur == 16 && g.ring_left == -1
+}
+
+test "p0 no_command gates all actions and stairs gate no_move and pf_held" {
+    let g = make_clean_arena(602)
+    g.px = g.stairs_x
+    g.py = g.stairs_y
+    let pot = g.make_potion_item(P_HEALING)
+    let pslot = g.add_to_pack(pot)
+    let scr = g.make_scroll_item(S_MAP)
+    let sslot = g.add_to_pack(scr)
+    let wand = g.make_stick_item(WS_LIGHT)
+    let wslot = g.add_to_pack(wand)
+
+    g.no_command = 10
+    assert !g.act_eat(4) && g.no_command == 9
+    assert !g.act_quaff(pslot) && g.no_command == 8
+    assert !g.act_read(sslot, -1) && g.no_command == 7
+    assert !g.act_zap(wslot, 1, 0) && g.no_command == 6
+    assert !g.act_descend() && g.no_command == 5
+    assert !g.act_drop(pslot) && g.no_command == 4
+    assert !g.act_take_off() && g.no_command == 3
+    assert !g.act_throw(2, 1, 0) && g.no_command == 2
+    assert g.level == 1 && g.pack[pslot.to_u64()].active == 1
+
+    g.no_command = 0
+    g.no_move = 2
+    assert !g.act_descend() && g.level == 1 && g.no_move == 1
+    g.no_move = 0
+    g.pflags = g.pflags | PF_HELD
+    assert !g.act_descend() && g.level == 1
+    g.has_amulet = 1
+    assert !g.act_ascend() && g.level == 1
+}
+
+test "p0 floor_items full preserves pack items and throw avoids stacking" {
+    let g = make_clean_arena(603)
+    let amu = r_empty_item()
+    amu.active = 1
+    amu.kind = ITEM_AMULET
+    amu.count = 1
+    let aslot = g.add_to_pack(amu)
+    assert g.has_amulet == 1
+
+    for i in 0u64..R_MAXITEMS {
+        let filler = r_empty_item()
+        filler.active = 1
+        filler.kind = ITEM_GOLD
+        filler.count = 5
+        filler.x = 3 + (i % 10).to_i32()
+        filler.y = 3 + (i / 10).to_i32()
+        g.floor_items[i] = filler
+    }
+    assert !g.act_drop(aslot)
+    assert g.pack[aslot.to_u64()].active == 1 && g.has_amulet == 1
+    assert !g.act_throw(aslot, 1, 0)
+    assert g.pack[aslot.to_u64()].active == 1 && g.has_amulet == 1
+
+    for i in 0u64..R_MAXITEMS { g.floor_items[i] = r_empty_item() }
+    let blocker = g.make_potion_item(P_HEALING)
+    let _ = g.place_floor_item(blocker, 14, 6)
+    let scare = g.make_scroll_item(S_SCARE)
+    let sc_slot = g.add_to_pack(scare)
+    assert g.act_throw(sc_slot, 1, 0)
+    assert r_msg_contains(g.log[0], "FALLS TO THE BASALT")
+    let found_scare = false
+    for i in 0u64..R_MAXITEMS {
+        let it = g.floor_items[i]
+        if it.active != 0 && it.kind == ITEM_SCROLL && it.which == S_SCARE {
+            assert !(it.x == 14 && it.y == 6)
+            assert (it.flags & IFLG_DROPPED) != 0
+            found_scare = true
+        }
+    }
+    assert found_scare
+}
+
+test "p0 monster room exit routing orc gold guard and corridor no oscillation" {
+    let g = make_clean_arena(604)
+    g.tiles[r_idx(15, 6)] = RT_DOOR
+    for y in 6i32..=13i32 { g.tiles[r_idx(16, y)] = RT_CORRIDOR }
+    g.px = 16
+    g.py = 12
+    let mi = g.spawn_monster(RM_HOBGOBLIN, 6, 9)
+    g.monsters[mi.to_u64()].flags = g.monsters[mi.to_u64()].flags | MF_RUN
+    let exited_room = false
+    for _ in 0i32..25 {
+        g.step_all_monsters()
+        if g.monsters[mi.to_u64()].x >= 15 { exited_room = true; break }
+    }
+    assert exited_room
+
+    let g2 = make_clean_arena(605)
+    g2.px = 3
+    g2.py = 3
+    let gi = r_empty_item()
+    gi.active = 1
+    gi.kind = ITEM_GOLD
+    gi.count = 50
+    let _ = g2.place_floor_item(gi, 10, 6)
+    let oi = g2.spawn_monster(RM_ORC, 8, 6)
+    g2.monsters[oi.to_u64()].flags = g2.monsters[oi.to_u64()].flags | MF_RUN
+    g2.monsters[oi.to_u64()].dest_x = 10
+    g2.monsters[oi.to_u64()].dest_y = 6
+    for _ in 0i32..8 { g2.step_all_monsters() }
+    assert g2.monsters[oi.to_u64()].x == 10 && g2.monsters[oi.to_u64()].y == 6
+
+    let g3 = make_clean_arena(606)
+    for i in 0u64..R_MAP_SIZE { g3.tiles[i] = RT_VOID; g3.room_of[i] = -1 }
+    for x in 10i32..=14i32 { g3.tiles[r_idx(x, 5)] = RT_CORRIDOR }
+    for y in 5i32..=9i32 { g3.tiles[r_idx(14, y)] = RT_CORRIDOR }
+    for x in 10i32..=14i32 { g3.tiles[r_idx(x, 9)] = RT_CORRIDOR }
+    g3.px = 10
+    g3.py = 9
+    let zi = g3.spawn_monster(RM_ZOMBIE, 10, 5)
+    g3.monsters[zi.to_u64()].flags = g3.monsters[zi.to_u64()].flags | MF_RUN
+    let reached_bottom = false
+    for _ in 0i32..20 {
+        g3.step_all_monsters()
+        if g3.monsters[zi.to_u64()].y >= 8 { reached_bottom = true; break }
+    }
+    assert reached_bottom
+}
+
+test "p1 dungeon invariants row vertical gap no overlaps no maze traps no ascent treasure" {
+    for s in 1u32..=30u32 {
+        let g = RogueSim.new(s * 3571 + 99)
+        g.level = (s % 12 + 1).to_i32()
+        g.max_level = g.level
+        g.generate_level()
+        for r in 0i32..9i32 {
+            let rm = g.rooms[r.to_u64()]
+            if (rm.flags & RF_GONE) != 0 { continue }
+            let row = r / 3
+            if row == 0 { assert rm.y + rm.h - 1 <= 5 }
+            else if row == 1 { assert rm.y >= 7 && rm.y + rm.h - 1 <= 12 }
+            else { assert rm.y >= 14 && rm.y + rm.h - 1 <= 21 }
+        }
+        for ti in 0u32..g.trap_count {
+            let tr = g.traps[ti.to_u64()]
+            if tr.active == 0 { continue }
+            assert !(tr.x == g.stairs_x && tr.y == g.stairs_y)
+            assert g.floor_item_at(tr.x, tr.y) < 0
+            let rid = g.room_of[r_idx(tr.x, tr.y)].to_i32()
+            assert rid >= 0 && (g.rooms[rid.to_u64()].flags & RF_MAZE) == 0
+        }
+        for i in 0u64..R_MAXITEMS {
+            let a = g.floor_items[i]
+            if a.active == 0 { continue }
+            assert !(a.x == g.stairs_x && a.y == g.stairs_y)
+            for j in (i + 1)..R_MAXITEMS {
+                let b = g.floor_items[j]
+                if b.active != 0 {
+                    assert !(a.x == b.x && a.y == b.y)
+                }
+            }
+        }
+    }
+
+    let g_asc = RogueSim.new(7777)
+    g_asc.max_level = 26
+    g_asc.has_amulet = 1
+    for k in 1i32..=25i32 {
+        g_asc.level = k
+        g_asc.generate_level()
+        for r in 0u64..9u64 {
+            assert (g_asc.rooms[r].flags & RF_TREASURE) == 0
+        }
+    }
+
+    let g_pity = RogueSim.new(8888)
+    g_pity.no_food = 3
+    g_pity.level = 4
+    g_pity.max_level = 4
+    g_pity.generate_level()
+    let has_food = false
+    for i in 0u64..R_MAXITEMS {
+        if g_pity.floor_items[i].active != 0 && g_pity.floor_items[i].kind == ITEM_FOOD { has_food = true }
+    }
+    assert has_food && g_pity.no_food == 0
+}
+
+test "p1 combat bolts fly double step dragon range leprechaun timers and winner liquidation" {
+    let g = make_clean_arena(607)
+    let bi = g.spawn_monster(RM_BAT, 14, 6)
+    g.monsters[bi.to_u64()].flags = g.monsters[bi.to_u64()].flags | MF_RUN
+    let moved_two = false
+    for _ in 0i32..15 {
+        g.monsters[bi.to_u64()].x = 14
+        g.monsters[bi.to_u64()].y = 6
+        g.monsters[bi.to_u64()].prev_x = -1
+        g.monsters[bi.to_u64()].prev_y = -1
+        g.step_all_monsters()
+        if g.monsters[bi.to_u64()].x <= 12 { moved_two = true; break }
+    }
+    assert moved_two
+    g.monsters[bi.to_u64()].active = 0
+
+    let hi = g.spawn_monster(RM_HOBGOBLIN, g.px + 1, g.py)
+    g.monsters[hi.to_u64()].flags = g.monsters[hi.to_u64()].flags | MF_HELD
+    g.monsters[hi.to_u64()].hp = 40
+    let weap = g.pack[g.weapon_slot.to_u64()]
+    let _ = g.hero_attack_monster(hi.to_u64(), weap, false)
+    assert (g.monsters[hi.to_u64()].flags & MF_HELD) == 0
+    g.monsters[hi.to_u64()].active = 0
+
+    let g_bolt = make_clean_arena(608)
+    g_bolt.px = 14
+    g_bolt.py = 6
+    g_bolt.hp = 100
+    g_bolt.max_hp = 100
+    let wf = g_bolt.make_stick_item(WS_FIRE)
+    wf.charges = 20
+    let wf_slot = g_bolt.add_to_pack(wf)
+    let self_hit = false
+    for _ in 0i32..18 {
+        let hp0 = g_bolt.hp
+        assert g_bolt.act_zap(wf_slot, 1, 0)
+        if g_bolt.hp < hp0 { self_hit = true; break }
+    }
+    assert self_hit
+
+    let g_drg = make_clean_arena(609)
+    g_drg.px = 3
+    g_drg.py = 3
+    let di_far = g_drg.spawn_monster(RM_DRAGON, 9, 9)
+    assert !g_drg.dragon_try_breath(di_far.to_u64())
+    g_drg.monsters[di_far.to_u64()].x = 9
+    g_drg.monsters[di_far.to_u64()].y = 3
+    g_drg.exp_lvl = 20
+    let saved_zero = false
+    for _ in 0i32..20 {
+        let hp0 = g_drg.hp
+        assert g_drg.dragon_try_breath(di_far.to_u64())
+        if g_drg.hp == hp0 { saved_zero = true; break }
+    }
+    assert saved_zero
+
+    let g_lep = make_clean_arena(610)
+    g_lep.gold = 500
+    g_lep.level = 5
+    g_lep.max_level = 20
+    let li = g_lep.spawn_monster(RM_LEPRECHAUN, g_lep.px + 1, g_lep.py)
+    g_lep.kill_monster(li.to_u64())
+    assert count_floor_items(g_lep) == 0
+
+    let g_pot = make_clean_arena(611)
+    g_pot.apply_potion(P_LSD)
+    assert (g_pot.pflags & PF_HALLU) != 0
+    g_pot.apply_potion(P_POISON)
+    assert (g_pot.pflags & PF_HALLU) == 0
+    g_pot.apply_potion(P_BLIND)
+    assert (g_pot.pflags & PF_BLIND) != 0
+    g_pot.apply_potion(P_SEEINVIS)
+    assert (g_pot.pflags & PF_BLIND) == 0
+    g_pot.apply_potion(P_MFIND)
+    assert (g_pot.pflags & PF_MFIND) != 0 && g_pot.t_mfind == 20
+    for _ in 0i32..20 { g_pot.act_rest() }
+    assert (g_pot.pflags & PF_MFIND) == 0
+
+    g_pot.hp = 1
+    let wd = g_pot.make_stick_item(WS_DRAIN)
+    wd.charges = 5
+    let wd_slot = g_pot.add_to_pack(wd)
+    assert g_pot.act_zap(wd_slot, 1, 0)
+    assert g_pot.pack[wd_slot.to_u64()].charges == 5
+
+    g_pot.traps[0] = RTrap { x: 5, y: 5, kind: TRAP_BEAR, revealed: 0, active: 1, pad0: 0 }
+    g_pot.trap_count = 1
+    g_pot.reveal_magic_map()
+    assert g_pot.traps[0].revealed == 1
+
+    g_pot.food_left = -400
+    assert g_pot.act_eat(4)
+    assert g_pot.food_left >= 1000
+
+    let r_worn = g_pot.make_ring_item(R_ADORN)
+    let rw_slot = g_pot.add_to_pack(r_worn)
+    assert g_pot.act_put_on(rw_slot, 0)
+    assert !g_pot.act_wield(rw_slot)
+
+    let g_win = make_clean_arena(612)
+    for i in 0u64..R_MAXPACK { g_win.pack[i] = r_empty_item() }
+    g_win.weapon_slot = -1
+    g_win.armor_slot = -1
+    let unk_pot = g_win.make_potion_item(P_RAISE)
+    let _ = g_win.add_to_pack(unk_pot)
+    let amu = r_empty_item()
+    amu.active = 1
+    amu.kind = ITEM_AMULET
+    amu.count = 1
+    let _ = g_win.add_to_pack(amu)
+    g_win.gold = 100
+    g_win.level = 1
+    g_win.max_level = 26
+    g_win.px = g_win.stairs_x
+    g_win.py = g_win.stairs_y
+    assert g_win.act_ascend()
+    assert g_win.end_state == END_VICTORY
+    assert g_win.final_score == 100 + 1000 + (potion_worth(P_RAISE) / 2)
+    assert g_win.scores[0].level == 26
 }

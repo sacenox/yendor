@@ -78,8 +78,8 @@ pub struct InputState {
     pub path_active: u8,
     pub path_len: u32,
     pub path_step: u32,
-    pub path_x: [i32; 128],
-    pub path_y: [i32; 128],
+    pub path_x: [i32; 512],
+    pub path_y: [i32; 512],
     pub queue_head: u32,
     pub queue_len: u32,
     pub queue_dx: [i8; 8],
@@ -182,6 +182,16 @@ pub fn InputState.cancel_auto(mut inp: InputState) {
     inp.path_step = 0
 }
 
+pub fn InputState.clear_hover_state(mut inp: InputState) {
+    inp.hover_tile_x = -1
+    inp.hover_tile_y = -1
+    inp.hover_hud_btn = HUD_BTN_NONE
+    inp.active_hud_btn = HUD_BTN_NONE
+    inp.hover_row = -1
+    inp.hover_action_btn = -1
+    inp.hover_rip_restart = 0
+}
+
 pub fn InputState.close_overlay(mut inp: InputState) {
     inp.ui_mode = UI_NONE
     inp.pending_action = ACT_NONE
@@ -207,6 +217,54 @@ pub fn InputState.sync_log_more(mut inp: InputState, sim: RogueSim) {
     }
 }
 
+pub fn item_matches_identify_scroll(it: RItem, scroll_which: u8) -> bool {
+    if it.active == 0 { return false }
+    let sw = scroll_which % 18
+    if sw == S_ID_POTION { return it.kind == ITEM_POTION }
+    if sw == S_ID_SCROLL { return it.kind == ITEM_SCROLL }
+    if sw == S_ID_WEAPON { return it.kind == ITEM_WEAPON }
+    if sw == S_ID_ARMOR { return it.kind == ITEM_ARMOR }
+    if sw == S_ID_R_OR_S { return it.kind == ITEM_RING || it.kind == ITEM_STICK }
+    false
+}
+
+pub fn collect_identify_slots(sim: RogueSim, scroll_which: u8, exclude_slot: i32, mut out: [i32; 23]) -> i32 {
+    let n: i32 = 0
+    for i in 0i32..R_MAXPACK.to_i32() {
+        if i == exclude_slot { continue }
+        if item_matches_identify_scroll(sim.pack[i.to_u64()], scroll_which) {
+            out[n.to_u64()] = i
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn collect_ui_pack_slots(sim: RogueSim, inp: InputState, mut out: [i32; 23]) -> i32 {
+    if inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET {
+        return collect_identify_slots(sim, inp.pending_slot.to_u8(), inp.pending_scroll_slot.to_i32(), mut out)
+    }
+    let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
+    collect_pack_slots(sim, filter, mut out)
+}
+
+pub fn count_codex_entries(sim: RogueSim) -> i32 {
+    let total: i32 = 0
+    for i in 0u64..MAX_POTIONS {
+        if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 { total += 1 }
+    }
+    for i in 0u64..MAX_SCROLLS {
+        if sim.scr_known[i] != 0 || sim.scr_call[i].len > 0 { total += 1 }
+    }
+    for i in 0u64..MAX_RINGS {
+        if sim.ring_known[i] != 0 || sim.ring_call[i].len > 0 { total += 1 }
+    }
+    for i in 0u64..MAX_STICKS {
+        if sim.stick_known[i] != 0 || sim.stick_call[i].len > 0 { total += 1 }
+    }
+    total
+}
+
 pub fn item_matches_action(sim: RogueSim, slot: i32, act: u8) -> bool {
     if slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
     let it = sim.pack[slot.to_u64()]
@@ -215,7 +273,7 @@ pub fn item_matches_action(sim: RogueSim, slot: i32, act: u8) -> bool {
     if act == ACT_EAT { return it.kind == ITEM_FOOD }
     if act == ACT_QUAFF { return it.kind == ITEM_POTION }
     if act == ACT_READ { return it.kind == ITEM_SCROLL }
-    if act == ACT_WIELD { return it.kind != ITEM_ARMOR }
+    if act == ACT_WIELD { return it.kind != ITEM_ARMOR && slot != sim.ring_left && slot != sim.ring_right }
     if act == ACT_WEAR { return it.kind == ITEM_ARMOR }
     if act == ACT_PUT_ON { return it.kind == ITEM_RING && slot != sim.ring_left && slot != sim.ring_right }
     if act == ACT_REMOVE_RING { return slot == sim.ring_left || slot == sim.ring_right }
@@ -310,14 +368,42 @@ pub fn execute_item_action(mut inp: InputState, mut sim: RogueSim, act: u8, slot
     } else if act == ACT_READ {
         if slot >= 0 && slot < R_MAXPACK.to_i32() {
             let it = sim.pack[slot.to_u64()]
-            if it.active != 0 && it.kind == ITEM_SCROLL && RogueSim.is_identify_scroll(it.which) {
+            if it.active != 0 && it.kind == ITEM_SCROLL && RogueSim.is_identify_scroll(it.which % 18) {
+                if sim.no_command > 0 {
+                    sim.no_command -= 1
+                    sim.advance_turn()
+                    inp.close_overlay()
+                    inp.sync_log_more(sim)
+                    return
+                }
+                if (sim.pflags & PF_BLIND) != 0 {
+                    sim.push_msg("YOU CAN'T READ WHILE BLIND.")
+                    inp.close_overlay()
+                    inp.sync_log_more(sim)
+                    return
+                }
+                let sw = it.which % 18
+                sim.scr_known[sw.to_u64()] = 1
+                sim.consume_pack_slot(slot)
+                let cand = [-1i32; 23]
+                let ccnt = collect_identify_slots(sim, sw, slot, mut cand)
+                if ccnt == 0 {
+                    sim.push_msg("THE IDENTIFY TABLET FADES WITHOUT A MATCHING RELIC.")
+                    sim.advance_turn()
+                    inp.push_sfx(SFX_SCROLL, 0.84, 1.0)
+                    inp.close_overlay()
+                    inp.sync_log_more(sim)
+                    return
+                }
+                inp.clear_hover_state()
                 inp.ui_mode = UI_PICK_ITEM
                 inp.pending_action = ACT_IDENTIFY_TARGET
+                inp.pending_slot = sw.to_i8()
                 inp.pending_scroll_slot = slot.to_i8()
                 inp.selected_row = 0
                 inp.scroll_offset = 0
-                inp.push_sfx(SFX_UI, 0.65, 1.0)
-                sim.push_msg("CHOOSE AN ITEM TO IDENTIFY.")
+                inp.push_sfx(SFX_SCROLL, 0.82, 1.0)
+                sim.push_msg("CHOOSE A MATCHING RELIC TO IDENTIFY.")
                 inp.sync_log_more(sim)
                 return
             }
@@ -325,8 +411,10 @@ pub fn execute_item_action(mut inp: InputState, mut sim: RogueSim, act: u8, slot
         if sim.act_read(slot, -1) { inp.push_sfx(SFX_SCROLL, 0.84, 1.0) }
         inp.close_overlay()
     } else if act == ACT_IDENTIFY_TARGET {
-        let sslot = inp.pending_scroll_slot.to_i32()
-        if sim.act_read(sslot, slot) { inp.push_sfx(SFX_SCROLL, 0.86, 1.08) }
+        let sw = inp.pending_slot.to_u8()
+        sim.apply_scroll(sw, slot)
+        sim.advance_turn()
+        inp.push_sfx(SFX_SCROLL, 0.86, 1.08)
         inp.close_overlay()
     } else if act == ACT_WIELD {
         if sim.act_wield(slot) { inp.push_sfx(SFX_PICKUP, 0.75, 0.92) }
@@ -384,6 +472,7 @@ pub fn open_item_picker(mut inp: InputState, mut sim: RogueSim, act: u8, prompt:
         execute_item_action(mut inp, mut sim, act, slots[0])
         return
     }
+    inp.clear_hover_state()
     inp.ui_mode = UI_PICK_ITEM
     inp.pending_action = act
     inp.selected_row = 0
@@ -400,6 +489,7 @@ pub fn trigger_hud_action(mut inp: InputState, mut sim: RogueSim, btn: i32) {
         if inp.ui_mode == UI_PACK {
             inp.close_overlay()
         } else {
+            inp.clear_hover_state()
             inp.ui_mode = UI_PACK
             inp.pending_action = ACT_NONE
             inp.selected_row = 0
@@ -410,6 +500,7 @@ pub fn trigger_hud_action(mut inp: InputState, mut sim: RogueSim, btn: i32) {
         if inp.ui_mode == UI_CODEX {
             inp.close_overlay()
         } else {
+            inp.clear_hover_state()
             inp.ui_mode = UI_CODEX
             inp.scroll_offset = 0
         }
@@ -426,6 +517,7 @@ pub fn trigger_hud_action(mut inp: InputState, mut sim: RogueSim, btn: i32) {
         if inp.ui_mode == UI_HELP {
             inp.close_overlay()
         } else {
+            inp.clear_hover_state()
             inp.ui_mode = UI_HELP
             inp.scroll_offset = 0
         }
@@ -453,6 +545,11 @@ priv fn decode_dir_key(key_code: u32) -> (i32, i32) {
 pub fn start_fresh_run(mut inp: InputState, mut sim: RogueSim) {
     inp.cancel_auto()
     inp.close_overlay()
+    inp.clear_hover_state()
+    inp.btn_flash = [0.0; 4]
+    inp.queue_head = 0
+    inp.queue_len = 0
+    inp.zoom_target = 0.40
     let x = if inp.run_seed == 0 { 4207u32 } else { inp.run_seed }
     x = x ^ (x << 13)
     x = x ^ (x >> 17)
@@ -469,12 +566,14 @@ pub fn handle_key_event(
     key_code: u32,
     mods: u32,
     down: u32,
+    width: f32,
+    height: f32,
 ) -> bool {
     if down == 0 { return false }
     let shift = (mods & 1) != 0
 
     if sim.end_state != END_ALIVE {
-        if key_code == KEY_ENTER || key_code == 32 || key_code == 114 || key_code == 82 {
+        if key_code == KEY_ENTER {
             start_fresh_run(mut inp, mut sim)
             return true
         }
@@ -484,8 +583,8 @@ pub fn handle_key_event(
     if inp.msg_more_offset > 0 {
         if key_code == 32 || key_code == KEY_ENTER || key_code == KEY_ESCAPE {
             inp.msg_more_offset -= 1
-            return false
         }
+        return false
     }
 
     if inp.ui_mode == UI_CALL_INPUT {
@@ -542,34 +641,37 @@ pub fn handle_key_event(
 
     if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
         if key_code == KEY_ESCAPE || (inp.ui_mode == UI_PACK && key_code == 105) {
+            let was_id = inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET
             inp.close_overlay()
+            if was_id {
+                sim.push_msg("THE IDENTIFY TABLET FADES.")
+                sim.advance_turn()
+                inp.sync_log_more(sim)
+            }
             return false
         }
-        let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
         let slots = [-1i32; 23]
-        let cnt = collect_pack_slots(sim, filter, mut slots)
+        let cnt = collect_ui_pack_slots(sim, inp, mut slots)
+        let panel = overlay_panel_rect(width, height)
+        let max_vis = overlay_pack_max_vis(panel)
+        inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
         if cnt > 0 {
-            if key_code == KEY_UP || key_code == 107 {
-                inp.selected_row = (inp.selected_row + cnt - 1) % cnt
-                return false
-            }
-            if key_code == KEY_DOWN || key_code == 106 {
-                inp.selected_row = (inp.selected_row + 1) % cnt
-                return false
-            }
-            if key_code >= 97 && key_code <= 119 {
-                let want_slot = (key_code - 97).to_i32()
-                for r in 0i32..cnt {
-                    if slots[r.to_u64()] == want_slot {
-                        inp.selected_row = r
-                        if inp.ui_mode == UI_PICK_ITEM {
-                            execute_item_action(mut inp, mut sim, inp.pending_action, want_slot)
-                        }
-                        return false
-                    }
-                }
-            }
             if inp.selected_row >= cnt { inp.selected_row = cnt - 1 }
+            if inp.selected_row < 0 { inp.selected_row = 0 }
+            if key_code == KEY_UP {
+                inp.selected_row = (inp.selected_row + cnt - 1) % cnt
+                if inp.selected_row < inp.scroll_offset { inp.scroll_offset = inp.selected_row }
+                if inp.selected_row >= inp.scroll_offset + max_vis { inp.scroll_offset = inp.selected_row - max_vis + 1 }
+                inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
+                return false
+            }
+            if key_code == KEY_DOWN {
+                inp.selected_row = (inp.selected_row + 1) % cnt
+                if inp.selected_row < inp.scroll_offset { inp.scroll_offset = inp.selected_row }
+                if inp.selected_row >= inp.scroll_offset + max_vis { inp.scroll_offset = inp.selected_row - max_vis + 1 }
+                inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
+                return false
+            }
             let sel_slot = slots[inp.selected_row.to_u64()]
             if key_code == KEY_ENTER {
                 if inp.ui_mode == UI_PICK_ITEM {
@@ -606,6 +708,21 @@ pub fn handle_key_event(
                     }
                 }
             }
+            if key_code >= 97 && key_code <= 119 {
+                let want_slot = (key_code - 97).to_i32()
+                for r in 0i32..cnt {
+                    if slots[r.to_u64()] == want_slot {
+                        inp.selected_row = r
+                        if inp.selected_row < inp.scroll_offset { inp.scroll_offset = inp.selected_row }
+                        if inp.selected_row >= inp.scroll_offset + max_vis { inp.scroll_offset = inp.selected_row - max_vis + 1 }
+                        inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
+                        if inp.ui_mode == UI_PICK_ITEM {
+                            execute_item_action(mut inp, mut sim, inp.pending_action, want_slot)
+                        }
+                        return false
+                    }
+                }
+            }
         }
         return false
     }
@@ -617,10 +734,15 @@ pub fn handle_key_event(
             inp.close_overlay()
             return false
         }
-        if key_code == KEY_UP || key_code == 107 {
-            if inp.scroll_offset > 0 { inp.scroll_offset -= 1 }
-        } else if key_code == KEY_DOWN || key_code == 106 {
-            inp.scroll_offset += 1
+        if inp.ui_mode == UI_CODEX {
+            let panel = overlay_panel_rect(width, height)
+            let max_vis = overlay_codex_max_vis(panel)
+            let total = count_codex_entries(sim)
+            if key_code == KEY_UP || key_code == 107 {
+                inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset - 1, total, max_vis)
+            } else if key_code == KEY_DOWN || key_code == 106 {
+                inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset + 1, total, max_vis)
+            }
         }
         return false
     }
@@ -766,13 +888,35 @@ pub fn handle_pointer_event(
     }
 
     if kind == PTR_WHEEL {
-        if inp.ui_mode == UI_CODEX || inp.ui_mode == UI_HELP || inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
-            if wheel > 0.0 { inp.scroll_offset += 1 }
-            else if inp.scroll_offset > 0 { inp.scroll_offset -= 1 }
+        if inp.ui_mode == UI_HELP {
+            return false
+        }
+        if inp.ui_mode == UI_CODEX {
+            let panel = overlay_panel_rect(width, height)
+            let max_vis = overlay_codex_max_vis(panel)
+            let total = count_codex_entries(sim)
+            let step = if wheel > 0.0 { 1 } else { -1 }
+            inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset + step, total, max_vis)
+            return false
+        }
+        if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
+            let panel = overlay_panel_rect(width, height)
+            let max_vis = overlay_pack_max_vis(panel)
+            let slots = [-1i32; 23]
+            let cnt = collect_ui_pack_slots(sim, inp, mut slots)
+            let step = if wheel > 0.0 { 1 } else { -1 }
+            inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset + step, cnt, max_vis)
             return false
         }
         let delta = if wheel > 0.0 { 0.18 } else { -0.18 }
         inp.zoom_target = clampf(inp.zoom_target + delta, 0.0, 1.0)
+        return false
+    }
+
+    if inp.msg_more_offset > 0 {
+        if kind == PTR_DOWN && button == 0 {
+            inp.msg_more_offset -= 1
+        }
         return false
     }
 
@@ -783,24 +927,38 @@ pub fn handle_pointer_event(
             inp.hover_row = -1
             inp.hover_action_btn = -1
             if kind == PTR_DOWN && button == 0 {
+                let was_id = inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET
                 let hud_hit = pick_hud_button(inv_hud_vp, x, y, width, height)
-                if hud_hit != HUD_BTN_NONE {
+                if !was_id && hud_hit != HUD_BTN_NONE {
                     trigger_hud_action(mut inp, mut sim, hud_hit)
                 } else {
                     inp.close_overlay()
+                    if was_id {
+                        sim.push_msg("THE IDENTIFY TABLET FADES.")
+                        sim.advance_turn()
+                        inp.sync_log_more(sim)
+                    }
                 }
             }
             return false
         }
         if ui_rect_hit(close_r, x, y) {
-            if kind == PTR_DOWN && button == 0 { inp.close_overlay() }
+            if kind == PTR_DOWN && button == 0 {
+                let was_id = inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET
+                inp.close_overlay()
+                if was_id {
+                    sim.push_msg("THE IDENTIFY TABLET FADES.")
+                    sim.advance_turn()
+                    inp.sync_log_more(sim)
+                }
+            }
             return false
         }
         if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
-            let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
             let slots = [-1i32; 23]
-            let cnt = collect_pack_slots(sim, filter, mut slots)
-            let max_vis: i32 = 11
+            let cnt = collect_ui_pack_slots(sim, inp, mut slots)
+            let max_vis = overlay_pack_max_vis(panel)
+            inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
             inp.hover_row = -1
             inp.hover_action_btn = -1
             for vr in 0i32..max_vis {
@@ -851,11 +1009,6 @@ pub fn handle_pointer_event(
         return false
     }
 
-    if kind == PTR_DOWN && button == 0 && inp.msg_more_offset > 0 {
-        inp.msg_more_offset -= 1
-        return false
-    }
-
     let ray = screen_ray(inv_view_proj, x, y, width, height)
     let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
         inp.hover_tile_x = -1
@@ -883,9 +1036,9 @@ pub fn handle_pointer_event(
                 let slot = inp.pending_slot.to_i32()
                 inp.close_overlay()
                 if act == ACT_ZAP {
-                    let _ = sim.act_zap(slot, sx, sy)
+                    if sim.act_zap(slot, sx, sy) { inp.push_sfx(SFX_ZAP, 0.85, 1.0) }
                 } else if act == ACT_THROW {
-                    let _ = sim.act_throw(slot, sx, sy)
+                    if sim.act_throw(slot, sx, sy) { inp.push_sfx(SFX_SWING, 0.78, 1.06) }
                 }
                 inp.sync_log_more(sim)
             }
@@ -897,6 +1050,7 @@ pub fn handle_pointer_event(
         if dx == 0 && dy == 0 {
             if sim.tiles[r_idx(sim.px, sim.py)] == RT_STAIRS {
                 let ok = if sim.has_amulet != 0 { sim.act_ascend() } else { sim.act_descend() }
+                if ok { inp.push_sfx(SFX_STAIRS, 0.88, if sim.has_amulet != 0 { 1.08 } else { 0.95 }) }
                 inp.sync_log_more(sim)
                 return ok
             }
@@ -914,6 +1068,9 @@ pub fn handle_pointer_event(
                 inp.path_active = 1
                 inp.path_len = len
                 inp.path_step = 0
+            } else {
+                sim.push_msg("NO EXPLORED PATH TO THAT TILE.")
+                inp.sync_log_more(sim)
             }
         }
     }

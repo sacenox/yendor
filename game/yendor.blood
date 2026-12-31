@@ -25,6 +25,11 @@ pub fn init(mut s: State) {
     s.init()
 }
 
+@export("yendor_reset_gpu_uploads")
+pub fn reset_gpu_uploads(mut s: State) {
+    s.assets_uploaded = 0
+}
+
 @export("yendor_debug_preset")
 pub fn debug_preset(mut s: State, preset: u32, seed: u32) {
     s.apply_preset(preset, seed)

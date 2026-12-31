@@ -277,6 +277,9 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
 
   const nodes = gltf.nodes ?? [];
   const parts = [];
+  const ownedBuffers = [];
+  const ownedVaos = [];
+  const ownedTextures = textures.filter(t => t !== null);
   let triCount = 0;
   let hasBlend = false;
 
@@ -312,6 +315,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
         const wAcc = gltf.accessors[prim.attributes.WEIGHTS_0];
         attrs.push(createAttrBuffer(gl, gltf, bin, prim.attributes.WEIGHTS_0, 5, wAcc.componentType !== 5126));
       }
+      for (const a of attrs) ownedBuffers.push(a.buffer);
 
       let indexType = null;
       let indexBuffer = null;
@@ -323,13 +327,16 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxInfo.bytes, gl.STATIC_DRAW);
         indexType = idxInfo.acc.componentType;
         count = idxInfo.acc.count;
+        ownedBuffers.push(indexBuffer);
       }
 
       const vao = gl.createVertexArray();
       bindVaoAttributes(gl, vao, indexBuffer, attrs, null);
+      ownedVaos.push(vao);
 
       const instVao = gl.createVertexArray();
       bindVaoAttributes(gl, instVao, indexBuffer, attrs, instanceVbo);
+      ownedVaos.push(instVao);
 
       gl.bindVertexArray(null);
 
@@ -390,5 +397,10 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo) {
     jointNames,
     triCount,
     hasBlend,
+    glResources: {
+      buffers: ownedBuffers,
+      vaos: ownedVaos,
+      textures: ownedTextures,
+    },
   };
 }

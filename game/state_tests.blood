@@ -16,8 +16,8 @@ priv fn make_state() -> State {
         path_active: 0,
         path_len: 0,
         path_step: 0,
-        path_x: [0; 128],
-        path_y: [0; 128],
+        path_x: [0; 512],
+        path_y: [0; 512],
         queue_head: 0,
         queue_len: 0,
         queue_dx: [0; 8],
@@ -178,8 +178,8 @@ test "rogue input verbs z is zap v is zoom bfs explored autowalk and score round
     let gx = rm.x + 1
     let gy = rm.y + 1
     if gx == s.sim.px && gy == s.sim.py { gx = rm.x + rm.w - 2; gy = rm.y + rm.h - 2 }
-    let px = [0i32; 128]
-    let py = [0i32; 128]
+    let px = [0i32; 512]
+    let py = [0i32; 512]
     let plen = s.sim.compute_bfs_path(gx, gy, mut px, mut py)
     assert plen > 0
 
@@ -250,4 +250,135 @@ test "all 26 A-Z monsters map to distinct bespoke GLBs with valid rest FK rigs a
     assert n > 0 && n < CMD_CAPACITY
     assert count_op(cmd, n, CMD_DRAW_ASSET) >= 54
     assert count_op(cmd, n, CMD_UI_QUADS) == 1
+}
+
+test "p0 pack hotkeys pick_item j k slots rip enter only and bfs over 128 steps" {
+    let s = make_state()
+    s.handle_key(105, 0, 1, 0)
+    assert s.input.ui_mode == UI_PACK
+    s.input.selected_row = 1
+    let pack_before = s.sim.pack_count()
+    s.handle_key(100, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+    assert s.sim.pack_count() == pack_before - 1
+
+    for _ in 0i32..10 {
+        let p = s.sim.make_potion_item(P_HEALING)
+        p.count = 1
+        let _ = s.sim.add_to_pack(p)
+    }
+    let j_pot = s.sim.make_potion_item(P_STRENGTH)
+    s.sim.pack[9] = j_pot
+    s.sim.pack[9].active = 1
+    s.sim.pack[9].pack_letter = 106
+    let str0 = s.sim.str_cur
+    s.handle_key(113, 0, 1, 0)
+    assert s.input.ui_mode == UI_PICK_ITEM && s.input.pending_action == ACT_QUAFF
+    s.handle_key(106, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+    assert s.sim.str_cur == str0 + 1
+
+    s.apply_preset(5, 4207)
+    assert s.sim.end_state == END_DEAD
+    assert s.input.scores_dirty == 1
+    s.handle_key(32, 0, 1, 0)
+    assert s.sim.end_state == END_DEAD
+    s.handle_key(114, 0, 1, 0)
+    assert s.sim.end_state == END_DEAD
+    s.input.hover_hud_btn = HUD_BTN_PACK
+    s.input.zoom_target = 0.9
+    s.handle_key(KEY_ENTER, 0, 1, 0)
+    assert s.sim.end_state == END_ALIVE
+    assert s.input.hover_hud_btn == HUD_BTN_NONE
+    assert absf(s.input.zoom_target - 0.40) < 0.01
+
+    for i in 0u64..R_MAP_SIZE {
+        s.sim.tiles[i] = RT_VOID
+        s.sim.vis[i] = RV_UNEXPLORED
+    }
+    for row in 0i32..5i32 {
+        let y = 2 + row * 2
+        for x in 2i32..=34i32 {
+            s.sim.tiles[r_idx(x, y)] = RT_CORRIDOR
+            s.sim.vis[r_idx(x, y)] = RV_EXPLORED
+        }
+        if row < 4 {
+            let turn_x = if (row % 2) == 0 { 34 } else { 2 }
+            s.sim.tiles[r_idx(turn_x, y + 1)] = RT_CORRIDOR
+            s.sim.vis[r_idx(turn_x, y + 1)] = RV_EXPLORED
+        }
+    }
+    s.sim.px = 2
+    s.sim.py = 2
+    let px = [0i32; 512]
+    let py = [0i32; 512]
+    let plen = s.sim.compute_bfs_path(34, 10, mut px, mut py)
+    assert plen > 128
+}
+
+test "p1 scroll clamp more gate identify scroll no free cancel and score validation" {
+    let s = make_state()
+    s.apply_preset(4, 4207)
+    assert s.input.ui_mode == UI_CODEX
+    for _ in 0i32..40 {
+        s.handle_pointer(PTR_WHEEL, 640.0, 360.0, 0, 120.0)
+    }
+    let total = count_codex_entries(s.sim)
+    let max_vis = overlay_codex_max_vis(overlay_panel_rect(1280.0, 720.0))
+    let expected_max = if total > max_vis { total - max_vis } else { 0 }
+    assert s.input.scroll_offset == expected_max
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+
+    s.handle_key(63, 0, 1, 0)
+    assert s.input.ui_mode == UI_HELP
+    s.handle_pointer(PTR_WHEEL, 640.0, 360.0, 0, 120.0)
+    assert s.input.scroll_offset == 0
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+
+    s.sim.push_msg("FIRST LINE")
+    s.sim.push_msg("SECOND LINE")
+    s.input.sync_log_more(s.sim)
+    assert s.input.msg_more_offset > 0
+    s.handle_key(105, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE && s.input.msg_more_offset > 0
+    s.handle_key(32, 0, 1, 0)
+    assert s.input.msg_more_offset == 0
+
+    let unk_pot = s.sim.make_potion_item(P_LEVIT)
+    let p_slot = s.sim.add_to_pack(unk_pot)
+    let id_scr = s.sim.make_scroll_item(S_ID_POTION)
+    let id_slot = s.sim.add_to_pack(id_scr)
+    let cnt_before = s.sim.pack_count()
+    execute_item_action(mut s.input, mut s.sim, ACT_READ, id_slot)
+    assert s.sim.pack_count() == cnt_before - 1
+    assert s.sim.scr_known[S_ID_POTION.to_u64()] == 1
+    assert s.input.ui_mode == UI_PICK_ITEM && s.input.pending_action == ACT_IDENTIFY_TARGET
+    let filt = [-1i32; 23]
+    let fcnt = collect_ui_pack_slots(s.sim, s.input, mut filt)
+    assert fcnt == 2
+    let saw_levit = false
+    for i in 0i32..fcnt {
+        let sl = filt[i.to_u64()]
+        assert s.sim.pack[sl.to_u64()].kind == ITEM_POTION
+        if sl == p_slot { saw_levit = true }
+    }
+    assert saw_levit
+    s.handle_key(KEY_ESCAPE, 0, 1, 0)
+    assert s.input.ui_mode == UI_NONE
+    assert s.sim.pack_count() == cnt_before - 1
+    assert s.sim.pot_known[P_LEVIT.to_u64()] == 0
+
+    let bad_scores = [0i32; 50]
+    bad_scores[0] = 1
+    bad_scores[1] = -999
+    bad_scores[2] = 5
+    bad_scores[3] = 1
+    bad_scores[4] = 3
+    bad_scores[5] = 1
+    bad_scores[6] = 1234
+    bad_scores[7] = 12
+    bad_scores[8] = 1
+    bad_scores[9] = 3
+    s.sim.import_scores_i32(bad_scores, 50)
+    assert s.sim.scores[0].active == 1 && s.sim.scores[0].score == 1234 && s.sim.scores[1].active == 0
 }

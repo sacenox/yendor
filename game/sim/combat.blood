@@ -41,11 +41,20 @@ pub fn RogueSim.ring_bonus(g: RogueSim, ring_kind: u8) -> i32 {
 }
 
 pub fn RogueSim.chg_str(mut g: RogueSim, amt: i32) {
+    if amt == 0 { return }
     let n = g.str_cur + amt
     g.str_cur = if n < 3 { 3 } else if n > 31 { 31 } else { n }
-    if g.str_cur > g.str_max {
-        g.str_max = g.str_cur
+    let comp = g.str_cur - g.ring_bonus(R_ADDSTR)
+    if comp < 3 { comp = 3 }
+    if comp > 31 { comp = 31 }
+    if comp > g.str_max {
+        g.str_max = comp
     }
+}
+
+pub fn RogueSim.monster_save_throw(mut g: RogueSim, which: i32, mon_lvl: i32) -> bool {
+    let need = 14 + which - mon_lvl / 2
+    g.rng.roll(1, 20) >= need
 }
 
 pub fn RogueSim.save_throw(mut g: RogueSim, which: i32) -> bool {
@@ -60,9 +69,10 @@ pub fn RogueSim.swing_hits(mut g: RogueSim, at_lvl: i32, op_arm: i32, wplus: i32
 }
 
 pub fn RogueSim.record_score(mut g: RogueSim, score: i32, end_kind: u8, killer: u8) {
+    let rec_level = if end_kind == END_VICTORY { g.max_level } else { g.level }
     let entry = RScoreEntry {
         score: score,
-        level: g.level,
+        level: rec_level,
         end_kind: end_kind,
         killer_kind: killer,
         active: 1,
@@ -75,6 +85,7 @@ pub fn RogueSim.record_score(mut g: RogueSim, score: i32, end_kind: u8, killer: 
             break
         }
     }
+    g.last_score_slot = pos
     if pos < 0 { return }
     let j: u64 = R_MAX_SCORES - 1
     while j > pos.to_u64() {
@@ -100,11 +111,11 @@ pub fn RogueSim.kill_hero(mut g: RogueSim, killer: u8, reason: str) {
 pub fn RogueSim.win_game(mut g: RogueSim) {
     if g.end_state != END_ALIVE { return }
     g.end_state = END_VICTORY
-    g.unmask_all_pack()
     let total = g.gold
     for i in 0u64..R_MAXPACK {
         total += g.item_liquidation_value(g.pack[i])
     }
+    g.unmask_all_pack()
     g.gold = total
     g.final_score = total
     g.record_score(g.final_score, END_VICTORY, 0)
@@ -141,13 +152,15 @@ pub fn RogueSim.kill_monster(mut g: RogueSim, mi: u64) {
     g.check_level_up()
 
     if m.kind == RM_LEPRECHAUN {
-        let bonus = g.rng.rnd(50 + 10 * g.level) + 2
-        let amt = if g.rng.rnd(5) == 0 { bonus * 5 } else { bonus }
-        let gi = r_empty_item()
-        gi.active = 1
-        gi.kind = ITEM_GOLD
-        gi.count = amt
-        let _ = g.place_floor_item(gi, m.x, m.y)
+        if g.level >= g.max_level {
+            let bonus = g.rng.rnd(50 + 10 * g.level) + 2
+            let amt = if g.rng.rnd(5) == 0 { bonus * 5 } else { bonus }
+            let gi = r_empty_item()
+            gi.active = 1
+            gi.kind = ITEM_GOLD
+            gi.count = amt
+            let _ = g.place_floor_item(gi, m.x, m.y)
+        }
     } else if m.carry_item != 0 {
         let drop = g.roll_random_item(false)
         let _ = g.place_floor_item(drop, m.x, m.y)
@@ -158,8 +171,9 @@ pub fn RogueSim.kill_monster(mut g: RogueSim, mi: u64) {
 pub fn RogueSim.hero_attack_monster(mut g: RogueSim, mi: u64, weapon_opt: RItem, thrown: bool) -> bool {
     let m = g.monsters[mi]
     if m.active == 0 { return false }
+    let was_asleep = (m.flags & MF_RUN) == 0
     g.quiet = 0
-    g.monsters[mi].flags = m.flags | MF_RUN
+    g.monsters[mi].flags = (m.flags | MF_RUN) & (0xffffffff ^ MF_HELD)
     g.monsters[mi].dest_x = g.px
     g.monsters[mi].dest_y = g.py
 
@@ -171,7 +185,7 @@ pub fn RogueSim.hero_attack_monster(mut g: RogueSim, mi: u64, weapon_opt: RItem,
 
     let w_n: i32 = 1
     let w_s: i32 = 4
-    let hplus = str_hit_bonus(g.str_cur) + g.ring_bonus(R_ADDHIT)
+    let hplus = str_hit_bonus(g.str_cur) + g.ring_bonus(R_ADDHIT) + (if was_asleep { 4 } else { 0 })
     let dplus = str_dam_bonus(g.str_cur) + g.ring_bonus(R_ADDDAM)
 
     if weapon_opt.active != 0 && weapon_opt.kind == ITEM_WEAPON {
@@ -194,8 +208,7 @@ pub fn RogueSim.hero_attack_monster(mut g: RogueSim, mi: u64, weapon_opt: RItem,
         dplus += weapon_opt.dplus
     }
 
-    let effective_arm = m.arm + (if (m.flags & MF_FLY) != 0 { -4 } else { 0 })
-    if !g.swing_hits(g.exp_lvl, effective_arm, hplus) {
+    if !g.swing_hits(g.exp_lvl, m.arm, hplus) {
         g.push_msg("YOU MISS.")
         return false
     }

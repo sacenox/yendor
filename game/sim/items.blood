@@ -141,53 +141,33 @@ pub fn RogueSim.roll_random_item(mut g: RogueSim, magic_only: bool) -> RItem {
     let p = g.rng.rnd(100)
     if magic_only {
         if p < 35 {
-            let it = r_empty_item()
-            it.active = 1
-            it.kind = ITEM_POTION
-            it.which = g.rng.rnd(MAX_POTIONS.to_i32()).to_u8()
-            it.count = 1
-            return it
+            return g.make_potion_item(pick_weighted_potion(g.rng.rnd(100)))
         } else if p < 70 {
-            let it = r_empty_item()
-            it.active = 1
-            it.kind = ITEM_SCROLL
-            it.which = g.rng.rnd(MAX_SCROLLS.to_i32()).to_u8()
-            it.count = 1
-            return it
+            return g.make_scroll_item(pick_weighted_scroll(g.rng.rnd(100)))
         } else if p < 85 {
-            return g.make_ring_item(g.rng.rnd(MAX_RINGS.to_i32()).to_u8())
+            return g.make_ring_item(pick_weighted_ring(g.rng.rnd(100)))
         }
-        return g.make_stick_item(g.rng.rnd(MAX_STICKS.to_i32()).to_u8())
+        return g.make_stick_item(pick_weighted_stick(g.rng.rnd(100)))
     }
     if p < 26 {
-        let it = r_empty_item()
-        it.active = 1
-        it.kind = ITEM_POTION
-        it.which = g.rng.rnd(MAX_POTIONS.to_i32()).to_u8()
-        it.count = 1
-        return it
+        return g.make_potion_item(pick_weighted_potion(g.rng.rnd(100)))
     }
     if p < 62 {
-        let it = r_empty_item()
-        it.active = 1
-        it.kind = ITEM_SCROLL
-        it.which = g.rng.rnd(MAX_SCROLLS.to_i32()).to_u8()
-        it.count = 1
-        return it
+        return g.make_scroll_item(pick_weighted_scroll(g.rng.rnd(100)))
     }
     if p < 78 {
         return g.make_food_item()
     }
     if p < 85 {
-        return g.make_weapon_item(g.rng.rnd(MAX_WEAPONS.to_i32()).to_u8())
+        return g.make_weapon_item(pick_weighted_weapon(g.rng.rnd(100)))
     }
     if p < 92 {
-        return g.make_armor_item(g.rng.rnd(MAX_ARMORS.to_i32()).to_u8())
+        return g.make_armor_item(pick_weighted_armor(g.rng.rnd(100)))
     }
     if p < 96 {
-        return g.make_ring_item(g.rng.rnd(MAX_RINGS.to_i32()).to_u8())
+        return g.make_ring_item(pick_weighted_ring(g.rng.rnd(100)))
     }
-    g.make_stick_item(g.rng.rnd(MAX_STICKS.to_i32()).to_u8())
+    g.make_stick_item(pick_weighted_stick(g.rng.rnd(100)))
 }
 
 pub fn RogueSim.place_floor_item(mut g: RogueSim, item: RItem, x: i32, y: i32) -> i32 {
@@ -269,10 +249,21 @@ pub fn RogueSim.add_to_pack(mut g: RogueSim, item: RItem) -> i32 {
     -1
 }
 
+pub fn RogueSim.recompute_has_amulet(mut g: RogueSim) {
+    g.has_amulet = 0
+    for k in 0u64..R_MAXPACK {
+        if g.pack[k].active != 0 && g.pack[k].kind == ITEM_AMULET {
+            g.has_amulet = 1
+            return
+        }
+    }
+}
+
 pub fn RogueSim.consume_pack_slot(mut g: RogueSim, slot: i32) {
     if slot < 0 || slot >= R_MAXPACK.to_i32() { return }
     let i = slot.to_u64()
     if g.pack[i].active == 0 { return }
+    let was_amulet = g.pack[i].kind == ITEM_AMULET
     g.pack[i].count -= 1
     if g.pack[i].count <= 0 {
         g.pack[i] = r_empty_item()
@@ -280,6 +271,9 @@ pub fn RogueSim.consume_pack_slot(mut g: RogueSim, slot: i32) {
         if g.armor_slot == slot { g.armor_slot = -1 }
         if g.ring_left == slot { g.ring_left = -1 }
         if g.ring_right == slot { g.ring_right = -1 }
+    }
+    if was_amulet {
+        g.recompute_has_amulet()
     }
 }
 
@@ -293,10 +287,10 @@ pub fn RogueSim.identify_slot(mut g: RogueSim, slot: i32) -> bool {
     if g.pack[i].active == 0 { return false }
     let it = g.pack[i]
     g.pack[i].flags = it.flags | IFLG_KNOW
-    if it.kind == ITEM_POTION { g.pot_known[it.which.to_u64()] = 1 }
-    else if it.kind == ITEM_SCROLL { g.scr_known[it.which.to_u64()] = 1 }
-    else if it.kind == ITEM_RING { g.ring_known[it.which.to_u64()] = 1 }
-    else if it.kind == ITEM_STICK { g.stick_known[it.which.to_u64()] = 1 }
+    if it.kind == ITEM_POTION { g.pot_known[(it.which % 14).to_u64()] = 1 }
+    else if it.kind == ITEM_SCROLL { g.scr_known[(it.which % 18).to_u64()] = 1 }
+    else if it.kind == ITEM_RING { g.ring_known[(it.which % 14).to_u64()] = 1 }
+    else if it.kind == ITEM_STICK { g.stick_known[(it.which % 14).to_u64()] = 1 }
     true
 }
 
@@ -316,10 +310,10 @@ pub fn RogueSim.call_item(mut g: RogueSim, slot: i32, tag: str) -> bool {
     let n = if tag.len() < 24 { tag.len() } else { 24 }
     for k in 0u64..n { lbl.buf[k] = tag.byte(k) }
     lbl.len = n.to_u8()
-    if it.kind == ITEM_POTION { g.pot_call[it.which.to_u64()] = lbl; return true }
-    if it.kind == ITEM_SCROLL { g.scr_call[it.which.to_u64()] = lbl; return true }
-    if it.kind == ITEM_RING { g.ring_call[it.which.to_u64()] = lbl; return true }
-    if it.kind == ITEM_STICK { g.stick_call[it.which.to_u64()] = lbl; return true }
+    if it.kind == ITEM_POTION { g.pot_call[(it.which % 14).to_u64()] = lbl; return true }
+    if it.kind == ITEM_SCROLL { g.scr_call[(it.which % 18).to_u64()] = lbl; return true }
+    if it.kind == ITEM_RING { g.ring_call[(it.which % 14).to_u64()] = lbl; return true }
+    if it.kind == ITEM_STICK { g.stick_call[(it.which % 14).to_u64()] = lbl; return true }
     false
 }
 
@@ -378,24 +372,39 @@ pub fn RogueSim.item_liquidation_value(g: RogueSim, it: RItem) -> i32 {
     if it.active == 0 { return 0 }
     if it.kind == ITEM_AMULET { return 1000 }
     if it.kind == ITEM_FOOD { return 2 * it.count }
-    if it.kind == ITEM_POTION { return potion_worth(it.which) * it.count }
-    if it.kind == ITEM_SCROLL { return scroll_worth(it.which) * it.count }
+    let known = (it.flags & IFLG_KNOW) != 0
+    if it.kind == ITEM_POTION {
+        let k = known || g.pot_known[(it.which % 14).to_u64()] != 0
+        let v = potion_worth(it.which) * it.count
+        return if k { v } else { v / 2 }
+    }
+    if it.kind == ITEM_SCROLL {
+        let k = known || g.scr_known[(it.which % 18).to_u64()] != 0
+        let v = scroll_worth(it.which) * it.count
+        return if k { v } else { v / 2 }
+    }
     if it.kind == ITEM_WEAPON {
         let base = weapon_template(it.which).worth
         let bonus = (it.hplus + it.dplus) * 10
-        return maxf(1.0, (base + bonus).to_f32()).to_i32() * it.count
+        let v = maxf(1.0, (base + bonus).to_f32()).to_i32() * it.count
+        return if known { v } else { v / 2 }
     }
     if it.kind == ITEM_ARMOR {
         let enchant = armor_base_ac(it.which) - it.arm
-        let v = armor_worth(it.which) + enchant * 100
-        return if v > 0 { v } else { 1 }
+        let raw = armor_worth(it.which) + enchant * 100
+        let v = if raw > 0 { raw } else { 1 }
+        return if known { v } else { v / 2 }
     }
     if it.kind == ITEM_RING {
-        let v = ring_worth(it.which) + it.arm * 100
-        return if v > 0 { v } else { 1 }
+        let k = known || g.ring_known[(it.which % 14).to_u64()] != 0
+        let raw = ring_worth(it.which) + it.arm * 100
+        let v = if raw > 0 { raw } else { 1 }
+        return if k { v } else { v / 2 }
     }
     if it.kind == ITEM_STICK {
-        return stick_worth(it.which) + it.charges * 20
+        let k = known || g.stick_known[(it.which % 14).to_u64()] != 0
+        let v = stick_worth(it.which) + it.charges * 20
+        return if k { v } else { v / 2 }
     }
     0
 }

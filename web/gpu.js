@@ -1013,10 +1013,15 @@ export function createGpuShell(gl, canvas, audio = null) {
   gl.readBuffer(gl.NONE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
+  const maxRbSize = Math.min(
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096,
+    gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096,
+  );
   let rtWidth = 0;
   let rtHeight = 0;
   let bloomW = 0;
   let bloomH = 0;
+  let fboReady = false;
   let sceneFbo = null;
   let sceneColorTex = null;
   let sceneDepthRb = null;
@@ -1039,9 +1044,11 @@ export function createGpuShell(gl, canvas, audio = null) {
     return tex;
   }
 
-  function ensureRenderTargets(w, h) {
-    if (w <= 0 || h <= 0) return;
-    if (rtWidth === w && rtHeight === h && sceneFbo) return;
+  function ensureRenderTargets(reqW, reqH) {
+    if (reqW <= 0 || reqH <= 0) return;
+    const w = Math.max(1, Math.min(reqW, maxRbSize));
+    const h = Math.max(1, Math.min(reqH, maxRbSize));
+    if (rtWidth === w && rtHeight === h && sceneFbo && fboReady) return;
     rtWidth = w;
     rtHeight = h;
     bloomW = Math.max(1, w >> 1);
@@ -1063,16 +1070,28 @@ export function createGpuShell(gl, canvas, audio = null) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepthRb);
+    const sceneStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
 
     bloomTexA = createColorTarget(bloomW, bloomH);
     bloomFboA = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTexA, 0);
+    const bloomAStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
 
     bloomTexB = createColorTarget(bloomW, bloomH);
     bloomFboB = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTexB, 0);
+    const bloomBStatus = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+
+    fboReady = (
+      sceneStatus === gl.FRAMEBUFFER_COMPLETE &&
+      bloomAStatus === gl.FRAMEBUFFER_COMPLETE &&
+      bloomBStatus === gl.FRAMEBUFFER_COMPLETE
+    );
+    if (!fboReady) {
+      console.warn(`Render target incomplete (scene=${sceneStatus}, bloomA=${bloomAStatus}, bloomB=${bloomBStatus}); falling back to default framebuffer.`);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     stTex0 = null;
@@ -1558,6 +1577,12 @@ export function createGpuShell(gl, canvas, audio = null) {
 
   function setAsset(assetId, asset) {
     if (assetId < 0 || assetId >= MAX_ASSETS) return;
+    const prev = assets[assetId];
+    if (prev && prev !== asset && prev.glResources) {
+      for (const vao of prev.glResources.vaos) gl.deleteVertexArray(vao);
+      for (const buf of prev.glResources.buffers) gl.deleteBuffer(buf);
+      for (const tex of prev.glResources.textures) gl.deleteTexture(tex);
+    }
     assets[assetId] = asset;
     stTex0 = null;
     stTex1 = null;
@@ -1612,8 +1637,13 @@ export function createGpuShell(gl, canvas, audio = null) {
         }
         if ((clearFlags & CLEAR_COLOR) !== 0) {
           ensureRenderTargets(canvas.width, canvas.height);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
-          usingSceneFbo = true;
+          if (fboReady && sceneFbo) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
+            usingSceneFbo = true;
+          } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            usingSceneFbo = false;
+          }
           gl.activeTexture(gl.TEXTURE4);
           gl.bindTexture(gl.TEXTURE_2D, shadowTex);
           gl.activeTexture(gl.TEXTURE0);

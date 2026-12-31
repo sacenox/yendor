@@ -108,9 +108,8 @@ priv fn emit_pack_overlay(
     q += emit_text(mut w, mut data, title, panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
     q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
 
-    let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
     let slots = [-1i32; 23]
-    let cnt = collect_pack_slots(sim, filter, mut slots)
+    let cnt = collect_ui_pack_slots(sim, inp, mut slots)
 
     let cbuf = [0u8; 80]
     let clen: u64 = 0
@@ -127,10 +126,8 @@ priv fn emit_pack_overlay(
     }
 
     let sel = if inp.selected_row >= cnt { cnt - 1 } else if inp.selected_row < 0 { 0 } else { inp.selected_row }
-    let max_vis: i32 = 11
-    let off = inp.scroll_offset
-    if off > cnt - max_vis { off = cnt - max_vis }
-    if off < 0 { off = 0 }
+    let max_vis = overlay_pack_max_vis(panel)
+    let off = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
 
     for vr in 0i32..max_vis {
         let idx = off + vr
@@ -229,10 +226,11 @@ priv fn emit_codex_overlay(
     q += emit_text(mut w, mut data, "DISCOVERIES CODEX  [D]", panel.x + 26.0, panel.y + 21.0, 18.0, 0.93, 0.90, 0.84, 0.98)
     q += emit_close_button(mut w, mut data, panel, inp.mouse_x, inp.mouse_y)
 
+    let total_entries = count_codex_entries(sim)
     let total: i32 = 0
     let row_vis: i32 = 0
-    let max_vis: i32 = 12
-    let skip = inp.scroll_offset
+    let max_vis = overlay_codex_max_vis(panel)
+    let skip = clamp_scroll_offset(inp.scroll_offset, total_entries, max_vis)
 
     for i in 0u64..MAX_POTIONS {
         if sim.pot_known[i] != 0 || sim.pot_call[i].len > 0 {

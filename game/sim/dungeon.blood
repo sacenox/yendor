@@ -1,10 +1,18 @@
 namespace yendor
 
-pub fn RogueSim.find_room_floor(mut g: RogueSim, room_id: i32, avoid_monsters: bool) -> (bool, i32, i32) {
-    for _ in 0i32..250 {
+pub fn RogueSim.find_empty_floor(
+    mut g: RogueSim,
+    room_id: i32,
+    avoid_monsters: bool,
+    avoid_items: bool,
+    avoid_traps: bool,
+    allow_maze: bool,
+) -> (bool, i32, i32) {
+    for _ in 0i32..320 {
         let rid = if room_id >= 0 { room_id } else { g.rng.rnd(9) }
         let rm = g.rooms[rid.to_u64()]
         if (rm.flags & RF_GONE) != 0 { continue }
+        if !allow_maze && (rm.flags & RF_MAZE) != 0 { continue }
         let x: i32 = 0
         let y: i32 = 0
         if (rm.flags & RF_MAZE) != 0 {
@@ -19,19 +27,29 @@ pub fn RogueSim.find_room_floor(mut g: RogueSim, room_id: i32, avoid_monsters: b
         let t = g.tiles[r_idx(x, y)]
         if t != RT_FLOOR && t != RT_CORRIDOR { continue }
         if avoid_monsters && g.monster_at(x, y) >= 0 { continue }
+        if avoid_items && g.floor_item_at(x, y) >= 0 { continue }
+        if avoid_traps && g.trap_at(x, y) >= 0 { continue }
         return (true, x, y)
     }
     for y in 1i32..(R_MAP_H - 1) {
         for x in 1i32..(R_MAP_W - 1) {
             let t = g.tiles[r_idx(x, y)]
-            if t == RT_FLOOR || t == RT_CORRIDOR {
-                if !avoid_monsters || g.monster_at(x, y) < 0 {
-                    return (true, x, y)
-                }
-            }
+            if t != RT_FLOOR && t != RT_CORRIDOR { continue }
+            let rid = g.room_of[r_idx(x, y)].to_i32()
+            if room_id >= 0 && rid != room_id { continue }
+            if !allow_maze && rid >= 0 && (g.rooms[rid.to_u64()].flags & RF_MAZE) != 0 { continue }
+            if !allow_maze && rid < 0 { continue }
+            if avoid_monsters && g.monster_at(x, y) >= 0 { continue }
+            if avoid_items && g.floor_item_at(x, y) >= 0 { continue }
+            if avoid_traps && g.trap_at(x, y) >= 0 { continue }
+            return (true, x, y)
         }
     }
     (false, 1, 1)
+}
+
+pub fn RogueSim.find_room_floor(mut g: RogueSim, room_id: i32, avoid_monsters: bool) -> (bool, i32, i32) {
+    g.find_empty_floor(room_id, avoid_monsters, false, false, true)
 }
 
 priv fn carve_maze_sector(mut g: RogueSim, rid: i32, sx: i32, sy: i32, sw: i32, sh: i32) {
@@ -211,7 +229,7 @@ pub fn RogueSim.populate_treasure_room(mut g: RogueSim, rid: i32) {
     g.rooms[rid.to_u64()].flags = g.rooms[rid.to_u64()].flags | RF_TREASURE
     let spots = g.rng.rnd(9) + 2
     for _ in 0i32..spots {
-        let (ok_i, ix, iy) = g.find_room_floor(rid, false)
+        let (ok_i, ix, iy) = g.find_empty_floor(rid, false, true, true, false)
         if ok_i && g.level >= g.max_level {
             let it = g.roll_random_item(false)
             let _ = g.place_floor_item(it, ix, iy)
@@ -244,6 +262,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         g.monsters[i] = r_empty_monster()
     }
     g.vf_hit = 0
+    g.t_mfind = 0
     g.pflags = g.pflags & (0xffffffff ^ (PF_HELD | PF_MFIND | PF_TFIND))
 
     let gone_target = g.rng.rnd(4)
@@ -260,7 +279,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
     let col_x: [i32; 3] = [0, 26, 52]
     let col_w: [i32; 3] = [26, 26, 28]
     let row_y: [i32; 3] = [0, 7, 14]
-    let row_h: [i32; 3] = [7, 7, 8]
+    let row_h: [i32; 3] = [6, 6, 8]
 
     for rid in 0i32..9i32 {
         let col = (rid % 3).to_u64()
@@ -291,12 +310,13 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
             carve_maze_sector(mut g, rid, sx, sy, sw, sh)
         } else {
             let max_w = sw - 2
-            let max_h = sh - 1
+            let max_h = if sh > 6 { sh - 1 } else { sh }
             let rw = 4 + g.rng.rnd(max_w - 3)
             let rh = 4 + g.rng.rnd(max_h - 3)
             let rx = sx + 1 + g.rng.rnd(sw - rw - 1)
             let ry = sy + g.rng.rnd(sh - rh + 1)
-            if ry < 0 { ry = 0 }
+            if ry < sy { ry = sy }
+            if ry + rh > sy + sh { ry = sy + sh - rh }
             if ry + rh > R_MAP_H { ry = R_MAP_H - rh }
             if rx + rw > R_MAP_W { rx = R_MAP_W - rw }
             g.rooms[rid.to_u64()] = RRoom { x: rx, y: ry, w: rw, h: rh, flags: rflags, pad0: 0, pad1: 0, pad2: 0 }
@@ -373,7 +393,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         if (rm.flags & RF_GONE) != 0 { continue }
         let has_gold = false
         if !ascending && g.rng.rnd(2) == 0 {
-            let (ok_g, gx, gy) = g.find_room_floor(rid, false)
+            let (ok_g, gx, gy) = g.find_empty_floor(rid, false, true, true, true)
             if ok_g {
                 let gold_amt = g.rng.rnd(50 + 10 * g.level) + 2
                 let gi = r_empty_item()
@@ -394,7 +414,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         }
     }
 
-    if g.rng.rnd(20) == 0 {
+    if !ascending && g.rng.rnd(20) == 0 {
         for _ in 0i32..12 {
             let rid = g.rng.rnd(9)
             if (g.rooms[rid.to_u64()].flags & (RF_GONE | RF_MAZE)) == 0 {
@@ -406,8 +426,8 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
 
     if !ascending {
         let spawned_food = false
-        if g.no_food > 3 {
-            let (ok_f, fx, fy) = g.find_room_floor(-1, false)
+        if g.no_food >= 3 {
+            let (ok_f, fx, fy) = g.find_empty_floor(-1, false, true, true, true)
             if ok_f {
                 let fi = g.make_food_item()
                 let _ = g.place_floor_item(fi, fx, fy)
@@ -416,7 +436,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         }
         for _ in 0i32..9 {
             if g.rng.rnd(100) < 35 {
-                let (ok_i, ix, iy) = g.find_room_floor(-1, false)
+                let (ok_i, ix, iy) = g.find_empty_floor(-1, false, true, true, true)
                 if ok_i {
                     let it = g.roll_random_item(false)
                     if it.kind == ITEM_FOOD { spawned_food = true }
@@ -430,7 +450,7 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
             g.no_food += 1
         }
         if g.has_amulet == 0 && g.level >= R_AMULET_LEVEL {
-            let (ok_a, ax, ay) = g.find_room_floor(-1, false)
+            let (ok_a, ax, ay) = g.find_empty_floor(-1, false, true, true, true)
             if ok_a {
                 let am = r_empty_item()
                 am.active = 1
@@ -446,8 +466,8 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         let nt = g.rng.rnd(g.level / 4 + 1) + 1
         let cap = if nt > R_MAXTRAPS.to_i32() { R_MAXTRAPS.to_i32() } else { nt }
         for _ in 0i32..cap {
-            let (ok_t, tx, ty) = g.find_room_floor(-1, false)
-            if ok_t && g.trap_at(tx, ty) < 0 {
+            let (ok_t, tx, ty) = g.find_empty_floor(-1, false, true, true, false)
+            if ok_t && g.trap_at(tx, ty) < 0 && g.floor_item_at(tx, ty) < 0 {
                 let tk = g.rng.rnd(MAX_TRAPS_KIND.to_i32()).to_u8()
                 g.traps[g.trap_count.to_u64()] = RTrap { x: tx, y: ty, kind: tk, revealed: 0, active: 1, pad0: 0 }
                 g.trap_count += 1
@@ -455,11 +475,18 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         }
     }
 
-    let (ok_s, sx, sy) = g.find_room_floor(-1, false)
+    let (ok_s, sx, sy) = g.find_empty_floor(-1, false, true, true, true)
     if ok_s {
         g.tiles[r_idx(sx, sy)] = RT_STAIRS
         g.stairs_x = sx
         g.stairs_y = sy
+    } else {
+        let (ok_s2, sx2, sy2) = g.find_room_floor(-1, false)
+        if ok_s2 {
+            g.tiles[r_idx(sx2, sy2)] = RT_STAIRS
+            g.stairs_x = sx2
+            g.stairs_y = sy2
+        }
     }
 
     let placed_hero = false

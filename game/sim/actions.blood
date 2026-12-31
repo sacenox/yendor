@@ -19,7 +19,7 @@ pub fn RogueSim.new(seed: u32) -> RogueSim {
         exp_lvl: 1,
         exp_pts: 0,
         gold: 0,
-        food_left: 1250,
+        food_left: 1300,
         quiet: 0,
         no_command: 0,
         no_move: 0,
@@ -33,6 +33,7 @@ pub fn RogueSim.new(seed: u32) -> RogueSim {
         t_haste: 0,
         t_levit: 0,
         t_seeinvis: 0,
+        t_mfind: 0,
         weapon_slot: -1,
         armor_slot: -1,
         ring_left: -1,
@@ -66,6 +67,7 @@ pub fn RogueSim.new(seed: u32) -> RogueSim {
         log_count: 0,
         log_seq: 0,
         final_score: 0,
+        last_score_slot: -1,
         scores: [RScoreEntry { score: 0, level: 0, end_kind: 0, killer_kind: 0, active: 0, pad0: 0 }; 10],
     }
     g.shuffle_appearances()
@@ -126,7 +128,7 @@ pub fn RogueSim.trigger_trap(mut g: RogueSim, ti: u64) -> bool {
     } else if tr.kind == TRAP_TELEP {
         g.teleport_hero()
     } else {
-        if g.swing_hits(g.exp_lvl - 1, g.effective_ac(), 1) {
+        if g.swing_hits(g.exp_lvl + 1, g.effective_ac(), 1) {
             g.hp -= g.rng.roll(1, 4)
             if !g.save_throw(0) && !g.is_wearing_ring(R_SUSTSTR) {
                 g.chg_str(-1)
@@ -210,10 +212,6 @@ priv fn tick_statuses(mut g: RogueSim) {
             g.update_fov()
         }
     }
-    if g.t_haste > 0 {
-        g.t_haste -= 1
-        if g.t_haste == 0 { g.pflags = g.pflags & (0xffffffff ^ PF_HASTE) }
-    }
     if g.t_levit > 0 {
         g.t_levit -= 1
         if g.t_levit == 0 { g.pflags = g.pflags & (0xffffffff ^ PF_LEVIT) }
@@ -221,6 +219,10 @@ priv fn tick_statuses(mut g: RogueSim) {
     if g.t_seeinvis > 0 {
         g.t_seeinvis -= 1
         if g.t_seeinvis == 0 { g.pflags = g.pflags & (0xffffffff ^ PF_SEEINVIS) }
+    }
+    if g.t_mfind > 0 {
+        g.t_mfind -= 1
+        if g.t_mfind == 0 { g.pflags = g.pflags & (0xffffffff ^ PF_MFIND) }
     }
 }
 
@@ -247,6 +249,10 @@ pub fn RogueSim.advance_turn(mut g: RogueSim) {
 
     if (g.pflags & PF_HASTE) == 0 || (g.turn % 2 == 0) {
         g.step_all_monsters()
+        if g.t_haste > 0 {
+            g.t_haste -= 1
+            if g.t_haste == 0 { g.pflags = g.pflags & (0xffffffff ^ PF_HASTE) }
+        }
     }
     g.update_fov()
 }
@@ -317,8 +323,37 @@ pub fn RogueSim.act_search(mut g: RogueSim) -> i32 {
     f
 }
 
+priv fn consume_no_command(mut g: RogueSim) -> bool {
+    if g.no_command > 0 {
+        g.no_command -= 1
+        g.advance_turn()
+        return true
+    }
+    false
+}
+
+priv fn unequip_slot_for_discard(mut g: RogueSim, slot: i32) {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return }
+    let it = g.pack[slot.to_u64()]
+    if slot == g.weapon_slot && it.count <= 1 { g.weapon_slot = -1 }
+    if slot == g.armor_slot { g.armor_slot = -1 }
+    if slot == g.ring_left {
+        g.ring_left = -1
+        if it.active != 0 && it.kind == ITEM_RING && it.which == R_ADDSTR {
+            g.chg_str(-it.arm)
+        }
+    }
+    if slot == g.ring_right {
+        g.ring_right = -1
+        if it.active != 0 && it.kind == ITEM_RING && it.which == R_ADDSTR {
+            g.chg_str(-it.arm)
+        }
+    }
+}
+
 pub fn RogueSim.act_pickup(mut g: RogueSim) -> bool {
     if g.end_state != END_ALIVE { return false }
+    if consume_no_command(mut g) { return false }
     if (g.pflags & PF_LEVIT) != 0 {
         g.push_msg("YOU CANNOT PICK THINGS UP WHILE LEVITATING.")
         return false
@@ -398,6 +433,18 @@ pub fn RogueSim.act_move(mut g: RogueSim, dx_in: i32, dy_in: i32, auto_pickup: b
 
 pub fn RogueSim.act_descend(mut g: RogueSim) -> bool {
     if g.end_state != END_ALIVE { return false }
+    if consume_no_command(mut g) { return false }
+    if g.no_move > 0 {
+        g.no_move -= 1
+        g.push_msg("YOU ARE STILL STUCK IN THE BEARTRAP.")
+        g.advance_turn()
+        return false
+    }
+    if (g.pflags & PF_HELD) != 0 {
+        g.push_msg("YOU ARE BEING HELD!")
+        g.advance_turn()
+        return false
+    }
     if (g.pflags & PF_LEVIT) != 0 {
         g.push_msg("YOU CAN'T DESCEND WHILE FLOATING!")
         return false
@@ -415,6 +462,18 @@ pub fn RogueSim.act_descend(mut g: RogueSim) -> bool {
 
 pub fn RogueSim.act_ascend(mut g: RogueSim) -> bool {
     if g.end_state != END_ALIVE { return false }
+    if consume_no_command(mut g) { return false }
+    if g.no_move > 0 {
+        g.no_move -= 1
+        g.push_msg("YOU ARE STILL STUCK IN THE BEARTRAP.")
+        g.advance_turn()
+        return false
+    }
+    if (g.pflags & PF_HELD) != 0 {
+        g.push_msg("YOU ARE BEING HELD!")
+        g.advance_turn()
+        return false
+    }
     if (g.pflags & PF_LEVIT) != 0 {
         g.push_msg("YOU CAN'T ASCEND WHILE FLOATING!")
         return false
@@ -435,6 +494,7 @@ pub fn RogueSim.act_ascend(mut g: RogueSim) -> bool {
 
 pub fn RogueSim.act_drop(mut g: RogueSim, slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 { return false }
     if g.is_slot_equipped(slot) && (it.flags & IFLG_CURSED) != 0 {
@@ -448,7 +508,12 @@ pub fn RogueSim.act_drop(mut g: RogueSim, slot: i32) -> bool {
     let dropped = it
     dropped.count = 1
     dropped.flags = dropped.flags | IFLG_DROPPED
-    let _ = g.place_floor_item(dropped, g.px, g.py)
+    let placed = g.place_floor_item(dropped, g.px, g.py)
+    if placed < 0 {
+        g.push_msg("THERE IS NO ROOM ON THE FLOOR.")
+        return false
+    }
+    unequip_slot_for_discard(mut g, slot)
     g.consume_pack_slot(slot)
     g.push_msg("YOU DROP THE RELIC.")
     g.advance_turn()
@@ -457,8 +522,10 @@ pub fn RogueSim.act_drop(mut g: RogueSim, slot: i32) -> bool {
 
 pub fn RogueSim.act_eat(mut g: RogueSim, slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 || it.kind != ITEM_FOOD { return false }
+    if g.food_left < 0 { g.food_left = 0 }
     let add = 1300 - 200 + g.rng.rnd(400)
     g.food_left += add
     if g.food_left > 2000 { g.food_left = 2000 }
@@ -475,6 +542,7 @@ pub fn RogueSim.act_eat(mut g: RogueSim, slot: i32) -> bool {
 
 pub fn RogueSim.act_quaff(mut g: RogueSim, slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 || it.kind != ITEM_POTION { return false }
     let which = it.which
@@ -486,6 +554,7 @@ pub fn RogueSim.act_quaff(mut g: RogueSim, slot: i32) -> bool {
 
 pub fn RogueSim.act_read(mut g: RogueSim, slot: i32, target_slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     if (g.pflags & PF_BLIND) != 0 {
         g.push_msg("YOU CAN'T READ WHILE BLIND.")
         return false
@@ -501,12 +570,17 @@ pub fn RogueSim.act_read(mut g: RogueSim, slot: i32, target_slot: i32) -> bool {
 
 pub fn RogueSim.act_wield(mut g: RogueSim, slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     if g.weapon_slot >= 0 && (g.pack[g.weapon_slot.to_u64()].flags & IFLG_CURSED) != 0 {
         g.push_msg("YOU CAN'T. IT APPEARS TO BE CURSED.")
         return false
     }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 || it.kind == ITEM_ARMOR { return false }
+    if slot == g.ring_left || slot == g.ring_right {
+        g.push_msg("YOU CANNOT WIELD A RING YOU ARE WEARING.")
+        return false
+    }
     g.weapon_slot = slot
     g.push_msg("YOU ARE NOW WIELDING THE WEAPON.")
     g.advance_turn()
@@ -515,6 +589,7 @@ pub fn RogueSim.act_wield(mut g: RogueSim, slot: i32) -> bool {
 
 pub fn RogueSim.act_wear(mut g: RogueSim, slot: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     if g.armor_slot >= 0 {
         g.push_msg("YOU ARE ALREADY WEARING ARMOR.")
         return false
@@ -530,6 +605,7 @@ pub fn RogueSim.act_wear(mut g: RogueSim, slot: i32) -> bool {
 
 pub fn RogueSim.act_take_off(mut g: RogueSim) -> bool {
     if g.end_state != END_ALIVE || g.armor_slot < 0 { return false }
+    if consume_no_command(mut g) { return false }
     if (g.pack[g.armor_slot.to_u64()].flags & IFLG_CURSED) != 0 {
         g.push_msg("YOU CAN'T. IT APPEARS TO BE CURSED.")
         return false
@@ -542,6 +618,7 @@ pub fn RogueSim.act_take_off(mut g: RogueSim) -> bool {
 
 pub fn RogueSim.act_put_on(mut g: RogueSim, slot: i32, hand: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 || it.kind != ITEM_RING { return false }
     if slot == g.ring_left || slot == g.ring_right { return false }
@@ -566,6 +643,7 @@ pub fn RogueSim.act_put_on(mut g: RogueSim, slot: i32, hand: i32) -> bool {
 
 pub fn RogueSim.act_remove_ring(mut g: RogueSim, hand: i32) -> bool {
     if g.end_state != END_ALIVE { return false }
+    if consume_no_command(mut g) { return false }
     let slot = if hand == 0 { g.ring_left } else { g.ring_right }
     if slot < 0 { return false }
     let it = g.pack[slot.to_u64()]
@@ -573,10 +651,10 @@ pub fn RogueSim.act_remove_ring(mut g: RogueSim, hand: i32) -> bool {
         g.push_msg("YOU CAN'T. IT APPEARS TO BE CURSED.")
         return false
     }
+    if hand == 0 { g.ring_left = -1 } else { g.ring_right = -1 }
     if it.which == R_ADDSTR {
         g.chg_str(-it.arm)
     }
-    if hand == 0 { g.ring_left = -1 } else { g.ring_right = -1 }
     g.push_msg("YOU REMOVE THE RING.")
     g.advance_turn()
     true
@@ -584,13 +662,32 @@ pub fn RogueSim.act_remove_ring(mut g: RogueSim, hand: i32) -> bool {
 
 pub fn RogueSim.act_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) -> bool {
     if g.end_state != END_ALIVE { return false }
+    if consume_no_command(mut g) { return false }
     if !g.apply_stick_zap(slot, dx, dy) { return false }
     g.advance_turn()
     true
 }
 
+priv fn find_throw_landing(g: RogueSim, lx: i32, ly: i32) -> (bool, i32, i32) {
+    if r_in_bounds(lx, ly) && r_tile_walkable(g.tiles[r_idx(lx, ly)]) && g.floor_item_at(lx, ly) < 0 {
+        return (true, lx, ly)
+    }
+    for dy in -1i32..=1i32 {
+        for dx in -1i32..=1i32 {
+            if dx == 0 && dy == 0 { continue }
+            let nx = lx + dx
+            let ny = ly + dy
+            if r_in_bounds(nx, ny) && r_tile_walkable(g.tiles[r_idx(nx, ny)]) && g.floor_item_at(nx, ny) < 0 {
+                return (true, nx, ny)
+            }
+        }
+    }
+    (false, lx, ly)
+}
+
 pub fn RogueSim.act_throw(mut g: RogueSim, slot: i32, dx: i32, dy: i32) -> bool {
     if g.end_state != END_ALIVE || slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
+    if consume_no_command(mut g) { return false }
     let it = g.pack[slot.to_u64()]
     if it.active == 0 { return false }
     if g.is_slot_equipped(slot) && (it.flags & IFLG_CURSED) != 0 {
@@ -599,22 +696,20 @@ pub fn RogueSim.act_throw(mut g: RogueSim, slot: i32, dx: i32, dy: i32) -> bool 
     }
     let proj = it
     proj.count = 1
-    g.consume_pack_slot(slot)
+    proj.flags = proj.flags | IFLG_DROPPED
 
     let cx = g.px
     let cy = g.py
     let last_x = g.px
     let last_y = g.py
-    let hit = false
+    let hit_mi: i32 = -1
     for _ in 0i32..24 {
         let nx = cx + dx
         let ny = cy + dy
         if !r_in_bounds(nx, ny) { break }
         let mi = g.monster_at(nx, ny)
         if mi >= 0 {
-            hit = g.hero_attack_monster(mi.to_u64(), proj, true)
-            cx = nx
-            cy = ny
+            hit_mi = mi
             break
         }
         let t = g.tiles[r_idx(nx, ny)]
@@ -624,9 +719,34 @@ pub fn RogueSim.act_throw(mut g: RogueSim, slot: i32, dx: i32, dy: i32) -> bool 
         cx = nx
         cy = ny
     }
-    if !hit {
-        let _ = g.place_floor_item(proj, last_x, last_y)
+
+    if hit_mi >= 0 {
+        unequip_slot_for_discard(mut g, slot)
+        g.consume_pack_slot(slot)
+        let hit = g.hero_attack_monster(hit_mi.to_u64(), proj, true)
+        if !hit {
+            let (ok_l, tx, ty) = find_throw_landing(g, last_x, last_y)
+            if ok_l {
+                let _ = g.place_floor_item(proj, tx, ty)
+            }
+        }
+        g.advance_turn()
+        return true
     }
+
+    let (ok_l, tx, ty) = find_throw_landing(g, last_x, last_y)
+    if !ok_l {
+        g.push_msg("THERE IS NO ROOM FOR THE RELIC TO LAND.")
+        return false
+    }
+    let placed = g.place_floor_item(proj, tx, ty)
+    if placed < 0 {
+        g.push_msg("THERE IS NO ROOM ON THE FLOOR.")
+        return false
+    }
+    unequip_slot_for_discard(mut g, slot)
+    g.consume_pack_slot(slot)
+    g.push_msg("THE RELIC SAILS THROUGH THE DARK AND FALLS TO THE BASALT.")
     g.advance_turn()
     true
 }

@@ -452,3 +452,63 @@ pub fn exp_add_for_monster(lvl: i32, max_hp: i32) -> i32 {
     else if lvl > 6 { mod_v * 4 }
     else { mod_v }
 }
+
+pub fn pick_weighted_potion(roll: i32) -> u8 {
+    let probs: [i32; 14] = [7, 8, 8, 13, 3, 13, 6, 6, 2, 5, 5, 13, 5, 6]
+    let acc: i32 = 0
+    for i in 0u64..14u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    13
+}
+
+pub fn pick_weighted_scroll(roll: i32) -> u8 {
+    let probs: [i32; 18] = [7, 4, 2, 3, 7, 10, 10, 6, 7, 10, 3, 2, 5, 8, 4, 7, 3, 2]
+    let acc: i32 = 0
+    for i in 0u64..18u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    17
+}
+
+pub fn pick_weighted_weapon(roll: i32) -> u8 {
+    let probs: [i32; 9] = [11, 11, 12, 12, 8, 10, 12, 12, 12]
+    let acc: i32 = 0
+    for i in 0u64..9u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    8
+}
+
+pub fn pick_weighted_armor(roll: i32) -> u8 {
+    let probs: [i32; 8] = [20, 15, 15, 13, 12, 10, 10, 5]
+    let acc: i32 = 0
+    for i in 0u64..8u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    7
+}
+
+pub fn pick_weighted_ring(roll: i32) -> u8 {
+    let probs: [i32; 14] = [9, 9, 5, 10, 10, 1, 10, 8, 8, 4, 9, 5, 7, 5]
+    let acc: i32 = 0
+    for i in 0u64..14u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    13
+}
+
+pub fn pick_weighted_stick(roll: i32) -> u8 {
+    let probs: [i32; 14] = [12, 6, 3, 3, 3, 15, 10, 10, 11, 9, 1, 6, 6, 5]
+    let acc: i32 = 0
+    for i in 0u64..14u64 {
+        acc += probs[i]
+        if roll < acc { return i.to_u8() }
+    }
+    13
+}

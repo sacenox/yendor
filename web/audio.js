@@ -22,6 +22,7 @@ export function createAudioShell() {
   let unlocked = false;
   let loading = false;
   const buffers = new Array(SFX_FILES.length).fill(null);
+  const failedCues = new Set();
   const lastPlayed = new Float64Array(SFX_FILES.length);
 
   function ensureContext() {
@@ -45,10 +46,15 @@ export function createAudioShell() {
       if (!path) return;
       try {
         const resp = await fetch(path);
-        if (!resp.ok) return;
+        if (!resp.ok) {
+          failedCues.add(path);
+          return;
+        }
         const arr = await resp.arrayBuffer();
         buffers[id] = await ac.decodeAudioData(arr);
-      } catch {}
+      } catch {
+        failedCues.add(path);
+      }
     }));
   }
 
@@ -90,5 +96,9 @@ export function createAudioShell() {
     } catch {}
   }
 
-  return { unlock, play };
+  function getFailedCues() {
+    return Array.from(failedCues);
+  }
+
+  return { unlock, play, getFailedCues };
 }

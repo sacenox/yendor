@@ -269,8 +269,8 @@ pub fn RogueSim.compute_bfs_path(
     g: RogueSim,
     target_x: i32,
     target_y: i32,
-    mut out_x: [i32; 128],
-    mut out_y: [i32; 128],
+    mut out_x: [i32; 512],
+    mut out_y: [i32; 512],
 ) -> u32 {
     if !r_in_bounds(target_x, target_y) { return 0 }
     if target_x == g.px && target_y == g.py { return 0 }
@@ -317,10 +317,10 @@ pub fn RogueSim.compute_bfs_path(
     }
     if !found { return 0 }
 
-    let rev = [0i32; 128]
+    let rev = [0i32; 512]
     let rlen: u64 = 0
     let walk = goal
-    while walk != start && walk >= 0 && rlen < 128 {
+    while walk != start && walk >= 0 && rlen < 512 {
         rev[rlen] = walk
         rlen += 1
         walk = parent[walk.to_u64()]
@@ -370,17 +370,32 @@ pub fn RogueSim.export_scores_i32(g: RogueSim, mut out: [i32]) -> u32 {
 
 pub fn RogueSim.import_scores_i32(mut g: RogueSim, src: [i32], count: u32) {
     let limit = if count.to_u64() < src.len { count.to_u64() } else { src.len }
+    let dst: u64 = 0
+    for i in 0u64..10u64 {
+        g.scores[i] = RScoreEntry { score: 0, level: 0, end_kind: 0, killer_kind: 0, active: 0, pad0: 0 }
+    }
     for i in 0u64..10u64 {
         let base = i * 5
         if base + 4 >= limit { break }
-        g.scores[i] = RScoreEntry {
-            active: if src[base] != 0 { 1 } else { 0 },
-            score: src[base + 1],
-            level: src[base + 2],
-            end_kind: src[base + 3].to_u8(),
-            killer_kind: src[base + 4].to_u8(),
+        let act = src[base]
+        let sc = src[base + 1]
+        let lvl = src[base + 2]
+        let ek = src[base + 3]
+        let kk = src[base + 4]
+        if act == 0 { continue }
+        if sc < 0 || sc > 10000000 { continue }
+        if lvl < 1 || lvl > 100 { continue }
+        if ek < 1 || ek > 3 { continue }
+        if kk < 0 || kk > 255 || (kk >= 26 && kk < 250) { continue }
+        g.scores[dst] = RScoreEntry {
+            active: 1,
+            score: sc,
+            level: lvl,
+            end_kind: ek.to_u8(),
+            killer_kind: kk.to_u8(),
             pad0: 0,
         }
+        dst += 1
     }
 }
 

@@ -862,13 +862,22 @@ pub fn emit_rogue_frame(
     let (mx, my, mw, mh) = rect_screen_box(hud_vp, hud_message_rect(), fw, fh)
     let m_idx = if inp.msg_more_offset < R_LOG_LINES.to_u32() { inp.msg_more_offset.to_u64() } else { 0 }
     let m_src = sim.log[m_idx]
-    let mbuf = [0u8; 80]
+    let mbuf = [0u8; 96]
     let mlen: u64 = 0
     for k in 0u64..m_src.len.to_u64() {
-        mlen = fmt_push_byte(mut mbuf, mlen, m_src.buf[k])
+        if mlen < 96 {
+            mbuf[mlen] = m_src.buf[k]
+            mlen += 1
+        }
     }
     if inp.msg_more_offset > 0 {
-        mlen = fmt_push_str(mut mbuf, mlen, "  --MORE--")
+        let more = "  --MORE--"
+        for k in 0u64..more.len() {
+            if mlen < 96 {
+                mbuf[mlen] = more.byte(k)
+                mlen += 1
+            }
+        }
     }
     let msg_sz = clampf(mh * 0.52, 9.5, 14.5)
     let msg_tw = text_width_bytes(mbuf, mlen, msg_sz)

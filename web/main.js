@@ -36,6 +36,11 @@ function fail(err) {
   problemEl.hidden = false;
 }
 
+function clearProblem() {
+  problemEl.textContent = '';
+  problemEl.hidden = true;
+}
+
 function mapKeyCode(key) {
   if (key.length === 1) {
     const c = key.charCodeAt(0);
@@ -109,35 +114,62 @@ async function boot() {
   }
 
   const audio = createAudioShell();
-  const gpu = createGpuShell(gl, canvas, audio);
+  let gpu = createGpuShell(gl, canvas, audio);
+  let contextLost = false;
 
-  try {
+  async function loadAllAssets(targetGpu) {
     const [manifestResp, fontResp] = await Promise.all([
       fetch('models/manifest.json'),
       fetch('textures/font-sdf.png'),
     ]);
-    if (fontResp.ok) {
-      const fontBitmap = await createImageBitmap(await fontResp.blob(), {
-        imageOrientation: 'none',
-        colorSpaceConversion: 'none',
-      });
-      gpu.setTextureImage(0, fontBitmap, 3);
-      fontBitmap.close();
+    if (!fontResp.ok) {
+      throw new Error(`Loading textures/font-sdf.png failed (${fontResp.status}).`);
     }
-    if (manifestResp.ok) {
-      const manifest = await manifestResp.json();
-      await Promise.all(manifest.map(async entry => {
-        try {
-          const asset = await loadGlb(gl, entry.path, gpu.fallbacks, gpu.instanceVbo);
-          gpu.setAsset(entry.id, asset);
-        } catch (err) {
-          console.warn(`Asset ${entry.id} (${entry.path}) skipped: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }));
+    if (!manifestResp.ok) {
+      throw new Error(`Loading models/manifest.json failed (${manifestResp.status}).`);
     }
-  } catch (err) {
-    console.warn(`Asset manifest unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    const fontBitmap = await createImageBitmap(await fontResp.blob(), {
+      imageOrientation: 'none',
+      colorSpaceConversion: 'none',
+    });
+    targetGpu.setTextureImage(0, fontBitmap, 3);
+    fontBitmap.close();
+
+    const manifest = await manifestResp.json();
+    const failures = [];
+    await Promise.all(manifest.map(async entry => {
+      try {
+        const asset = await loadGlb(gl, entry.path, targetGpu.fallbacks, targetGpu.instanceVbo);
+        targetGpu.setAsset(entry.id, asset);
+      } catch (err) {
+        failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }));
+    if (failures.length > 0) {
+      throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
+    }
   }
+
+  await loadAllAssets(gpu);
+
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    contextLost = true;
+    fail('WebGL2 graphics context lost. Attempting recovery...');
+  });
+
+  canvas.addEventListener('webglcontextrestored', async () => {
+    try {
+      gpu = createGpuShell(gl, canvas, audio);
+      await loadAllAssets(gpu);
+      blood.yendor_reset_gpu_uploads(statePtr);
+      window.__yendor.assetsLoaded = gpu.getAssetCount();
+      contextLost = false;
+      clearProblem();
+    } catch (err) {
+      fail(err);
+    }
+  });
 
   let memBuf = null;
   let memLen = 0;
@@ -178,7 +210,7 @@ async function boot() {
 
   window.addEventListener('keydown', e => {
     audio.unlock();
-    if (e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     const code = mapKeyCode(e.key);
     if (!code) return;
     if (PREVENT_KEYS.has(e.key)) e.preventDefault();
@@ -186,7 +218,7 @@ async function boot() {
   });
 
   window.addEventListener('keyup', e => {
-    if (e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     const code = mapKeyCode(e.key);
     if (!code) return;
     blood.yendor_input_key(statePtr, code, keyMods(e), 0, 0);
@@ -238,27 +270,29 @@ async function boot() {
   function frame(now) {
     const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    resize();
-    const written = Math.min(
-      cmdCap,
-      blood.yendor_step(
-        statePtr,
-        dt,
-        canvas.width,
-        canvas.height,
-        cmdPtr,
+    if (!contextLost) {
+      resize();
+      const written = Math.min(
         cmdCap,
-        dataPtr,
-        dataCap,
-        idxPtr,
-        idxCap,
-      ) >>> 0,
-    );
-    if (blood.yendor_scores_dirty(statePtr) >>> 0) {
-      savePersistedScores();
+        blood.yendor_step(
+          statePtr,
+          dt,
+          canvas.width,
+          canvas.height,
+          cmdPtr,
+          cmdCap,
+          dataPtr,
+          dataCap,
+          idxPtr,
+          idxCap,
+        ) >>> 0,
+      );
+      if (blood.yendor_scores_dirty(statePtr) >>> 0) {
+        savePersistedScores();
+      }
+      syncViews();
+      gpu.execute(cmdView, written, dataView, idxView);
     }
-    syncViews();
-    gpu.execute(cmdView, written, dataView, idxView);
     requestAnimationFrame(frame);
   }
 
