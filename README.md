@@ -1,83 +1,66 @@
-# Yendor — Blood-Moon Monolith
+# Yendor
 
-**Play Live:** https://yendor.xonecas.io
+Play live at [yendor.xonecas.io](https://yendor.xonecas.io).
 
-A faithful 3D browser port of classic **Unix Rogue v5.4.4** set in the **Blood-Moon Monolith** visual universe—floating black basalt monoliths over a pitch-black abyss, stark bone-white moonlight highlights, Mignola-style chiaroscuro shadows, and glossy arterial crimson as the single vivid hero color.
+![Yendor 3D dungeon gameplay](assets/gameplay-dungeon.png)
 
-Built with **Blood** (`wasm32`) and **[Gota](https://github.com/sacenox/gota)** (`gota.math`, `gota.render`, `gota.font`, `gota.rig`, `gota.camera`, `gota.audio`, plus a thin WebGL2/WebAudio browser shell). All 3D meshes, rigs, baked PBR maps, SDF font atlases, and sound effects are authored in Blood via **Baku** and the tools in `tools/`.
+![Yendor RIP monolith screen](assets/gameplay-rip.png)
 
-## Features
+A 3D WebGL2 adaptation of classic Unix Rogue v5.4.4, written in Blood (`wasm32`, 373 KB / 382,458 bytes) on [Gota v0.7.0](https://github.com/sacenox/gota).
 
-- **Faithful Unix Rogue v5.4.4 rules:** 26 subterranean levels, procedural 3×3 floating monolith chambers and causeway bridges, lit/dark rooms, field of view, hunger/Vitality clock, 6 classic traps, unidentified potions, stone-tablet scrolls, rings, and wands/staffs, curses, combat, permadeath RIP Monolith, and ascending back to the surface with the Amulet of Yendor.
-- **Complete 26-monster A–Z bestiary:** All 26 Rogue monsters (`A`–`Z`) plus the Wanderer (`@`), modular basalt dungeon kit, gear, relics, traps, HUD console, and RIP monolith (52 GLB assets in `web/models/`).
-- **Zero DOM gameplay UI:** All HUD meters, ruby HP well, fractured bone hunger gauge, message log, stone-tablet Pack (`i`), Discoveries Codex (`D`), Help (`?`), and RIP/Victory screens are rendered in-engine via Blood's render-command stream and SDF text.
-- **First-class keyboard and mouse:** Full classic Rogue keybindings alongside explored-only BFS click-to-walk, click-to-attack/target, hover inspection, and clickable diegetic HUD keys.
-- **Blood-synthesized Web Audio:** 15 procedural sound effects generated from Blood (`tools/sfx_gen/`) and triggered from WASM.
+The simulation implements 26 subterranean levels, procedural 3x3 monolith chambers and causeway corridors, lit and dark rooms, field of view, hunger, 6 classic traps, unidentified potions, stone-tablet scrolls, rings, wands and staffs, curses, permadeath, and ascending with the Amulet of Yendor. All 26 Rogue monsters (`A` to `Z`), the Wanderer (`@`), dungeon geometry, items, traps, HUD console, and RIP monolith are modeled and baked in Blood via Baku (52 `.glb` assets in `web/models/`), paired with 15 synthesized `.wav` sound effects in `web/audio/`. The HUD, pack, discoveries codex, help screen, and RIP screen render inside WebGL2 with no HTML gameplay overlays.
 
-## Quickstart
+## Run locally
 
-Requirements:
-- Blood toolchain (`blood` with `wasm32-unknown-unknown` target)
-- `caddy` (used by `scripts/serve.sh`, or any static HTTP server pointing at `web/`)
-
-Build the release WebAssembly module and start the local server:
+Building `web/yendor.wasm` requires the Blood compiler (`blood`) with the `wasm32-unknown-unknown` target. Serving locally requires `caddy` (or any static HTTP server pointing at `web/`) and a WebGL2 browser.
 
 ```sh
 ./scripts/build.sh && ./scripts/serve.sh
 ```
 
-Then open `http://127.0.0.1:4189` in a WebGL2-capable browser. You can pass a custom port as the first argument to `./scripts/serve.sh <port>`.
+Open `http://127.0.0.1:4189` (or pass a custom port to `./scripts/serve.sh <port>`).
 
-## Controls
-
-### Keyboard
-
-| Key | Action |
-| :--- | :--- |
-| `h j k l` / Arrow keys | Move or melee attack |
-| `y u b n` | Diagonal move / attack |
-| `Shift` + direction | Run down corridor / room |
-| `.` | Rest one turn |
-| `s` | Search for hidden doors and traps |
-| `>` / `<` | Descend / ascend stairs (`<` unlocks with the Amulet) |
-| `,` | Pick up relic |
-| `i` | Open Stone Pack (inventory) |
-| `D` | Open Discoveries Codex |
-| `e` / `q` / `r` | Eat ration / Quaff phial / Read stone-tablet scroll |
-| `w` / `W` / `T` | Wield weapon / Wear armor / Take off armor |
-| `P` / `R` | Put on ring / Remove ring |
-| `z` / `t` | Zap wand or staff / Throw item |
-| `d` / `c` | Drop item / Call (name) unidentified relic |
-| `v` / `Tab` / `+` / `-` | Cycle or adjust camera zoom |
-| `Space` / `Enter` | Advance `--MORE--` messages (or restart from RIP/Victory) |
-| `?` | Toggle Codex of Commands (Help) |
-| `m` | Mute / unmute audio |
-| `Esc` | Cancel auto-walk, prompt, or active overlay |
-
-### Mouse
-
-- **Click tile:** Step/attack adjacent tile or BFS auto-walk along explored tiles; click current tile to pick up or use stairs.
-- **Hover:** Inspect tiles, actors, and diegetic HUD sockets.
-- **Scroll wheel:** Zoom camera (or scroll inside Pack / Codex overlays).
-- **Click HUD keys:** Open Pack, Codex, Search, or Help directly from the carved obsidian console.
-
-## Tests
-
-Run the headless Rogue v5.4.4 simulation and state test suite in Blood:
+Run the 24 headless simulation and state tests in Blood:
 
 ```sh
 cd game && blood test
 ```
 
-## Project Layout
+## Controls
 
-- `game/` — Blood WASM entry point (`yendor.blood`), headless Rogue 5.4.4 simulation (`game/sim/`), 3D presentation & diegetic HUD (`game/view/`), and keyboard/mouse input controller (`game/input/`).
-- `web/` — Thin Gota WebGL2 + WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 exported `.glb` models, SDF font atlas, and `.wav` SFX.
-- `art/` — Baku-based Blood scripts that build, rig, bake, and QA every 3D asset group.
-- `tools/` — Blood utilities for SDF font generation, audio SFX synthesis, and asset bindings generation.
-- `docs/` — Blood-Moon Monolith Theme & Art Bible (`docs/theme-bible.md`) and locked concept plates (`docs/concepts/`).
-- `scripts/` — Build, serve, art pipeline, screenshot, and benchmark helpers.
+Click tiles to step, attack adjacent monsters, or BFS auto-walk along explored tiles; click the tile you stand on to pick up an item or use stairs. Hover tiles, monsters, or items to inspect them, scroll the mouse wheel to zoom, and click the carved HUD keys to open Pack, Codex, Search, or Help.
+
+| Key | Action |
+| :--- | :--- |
+| `h j k l` / Arrow keys | Move or melee attack |
+| `y u b n` | Diagonal move or attack |
+| `Shift` + direction | Run through corridor or room |
+| `.` | Rest one turn |
+| `s` | Search for hidden doors and traps |
+| `>` / `<` | Descend or ascend stairs (`<` unlocks with the Amulet) |
+| `,` | Pick up item |
+| `i` | Open Pack (inventory) |
+| `D` | Open Discoveries Codex |
+| `e` / `q` / `r` | Eat ration, quaff phial, or read stone-tablet scroll |
+| `w` / `W` / `T` | Wield weapon, wear armor, or take off armor |
+| `P` / `R` | Put on ring or remove ring |
+| `z` / `t` | Zap wand/staff or throw item |
+| `d` / `c` | Drop item or call (name) unidentified item |
+| `v` / `Tab` / `+` / `-` | Cycle or adjust camera zoom |
+| `Space` / `Enter` | Advance `--MORE--` messages or restart from RIP/Victory |
+| `?` | Toggle Help overlay |
+| `m` | Mute or unmute audio |
+| `Esc` | Cancel auto-walk, prompt, or active overlay |
+
+## Layout
+
+- `game/`: Blood WASM entry point (`yendor.blood`), headless Rogue 5.4.4 simulation (`game/sim/`), 3D presentation and HUD (`game/view/`), and keyboard/mouse input (`game/input/`)
+- `web/`: Thin Gota v0.7.0 WebGL2 and WebAudio browser shell (`main.js`, `shell.js`, `gpu.js`, `glb.js`, `audio.js`), 52 `.glb` models, SDF font atlas, and 15 `.wav` sound effects
+- `art/`: Baku Blood scripts that build, rig, bake, and verify each 3D asset group
+- `tools/`: Blood utilities for SDF font generation, SFX synthesis, and asset bindings
+- `docs/`: Visual theme bible (`docs/theme-bible.md`) and pre-production concept plates (`docs/concepts/`)
+- `scripts/`: Build, serve, art pipeline, screenshot, and benchmark helpers
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

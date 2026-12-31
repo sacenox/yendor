@@ -25,14 +25,14 @@ const AUDIO_CUES = [
 const YENDOR_WORLD_SHADER = `
 bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
   if (shadingId == 16) {
-    float edgeFade = pow(abs(dot(N, V)), 2.9);
+    float edgeFade = pow(abs(dot(N, V)), 3.2);
     float h = clamp(localPos.y, 0.0, 1.0);
-    float bottomFade = smoothstep(0.04, 0.22, h);
-    float topFade = 1.0 - smoothstep(0.58, 1.0, h);
-    float shimmer = 0.93 + 0.07 * sin(localPos.x * 7.0 + localPos.y * 4.0 - time * 0.8);
+    float bottomFade = smoothstep(0.04, 0.24, h);
+    float topFade = 1.0 - smoothstep(0.42, 0.94, h);
+    float shimmer = 0.94 + 0.06 * sin(localPos.x * 7.0 + localPos.y * 4.0 - time * 0.8);
     float alpha = edgeFade * bottomFade * topFade * color.a * shimmer;
-    if (alpha < 0.002) discard;
-    vec3 col = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (1.05 + 0.35 * (1.0 - h));
+    if (alpha < 0.0015) discard;
+    vec3 col = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (0.95 + 0.30 * (1.0 - h));
     result = vec4(col * alpha, alpha);
     return true;
   }
@@ -71,7 +71,8 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   bool isDeepSkirt = (!isHud && worldPos.y < -0.50);
 
   float cavityAo = ao;
-  float inkCrevice = mix(0.14, 1.0, pow(cavityAo, 1.65));
+  float inkFloor = mix(0.14, 0.28, isSkinned);
+  float inkCrevice = mix(inkFloor, 1.0, pow(cavityAo, mix(1.65, 1.45, isSkinned)));
   vec3 nGeo = normalize(vNormal);
   float creaseEdge = isDeepSkirt ? 0.0 : length(fwidth(nGeo));
   float inkContour = 1.0 - smoothstep(0.20, 0.62, creaseEdge) * 0.34;
@@ -163,12 +164,12 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   bool isCrimson = (code == 1);
 
   vec3 keyCol = isCrimson
-    ? vec3(1.18, 1.24, 1.36)
+    ? vec3(1.36, 1.34, 1.42)
     : isHud
       ? vec3(1.08, 1.10, 1.16)
       : vec3(1.34, 1.42, 1.56);
   vec3 rimCol = isCrimson
-    ? vec3(0.68, 0.22, 0.24)
+    ? vec3(0.82, 0.42, 0.42)
     : isHud
       ? vec3(0.86, 0.92, 1.02)
       : vec3(0.88, 1.02, 1.24);
@@ -179,12 +180,13 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   if (!isDark) {
     float rawNdl = max(dot(effN, keyDir), 0.0);
     float termBoost = mix(1.0, smoothstep(0.02, 0.26, rawNdl) / max(rawNdl, 0.05), 0.25);
-    total += shadeGgx(keyDir, keyCol * shadow * clamp(termBoost, 0.35, 1.22), effN, V, diffBase, f0, a2, k, gvDenom);
+    float actorKeyLift = mix(1.0, 1.34, isSkinned);
+    total += shadeGgx(keyDir, keyCol * shadow * clamp(termBoost, 0.35, 1.22) * actorKeyLift, effN, V, diffBase, f0, a2, k, gvDenom);
     vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
     vec3 bounceCol = isCrimson
-      ? vec3(0.14, 0.16, 0.22)
-      : vec3(0.16, 0.22, 0.32);
-    total += shadeGgx(bounceDir, bounceCol * mix(0.42, 1.0, shadow), effN, V, diffBase, f0, a2, k, gvDenom);
+      ? vec3(0.22, 0.22, 0.28)
+      : vec3(0.18, 0.24, 0.34);
+    total += shadeGgx(bounceDir, bounceCol * mix(0.45, 1.0, shadow) * mix(1.0, 1.35, isSkinned), effN, V, diffBase, f0, a2, k, gvDenom);
   }
 
   for (int i = 0; i < 16; i++) {
@@ -233,7 +235,7 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   vec3 hemiAmb = isDark
     ? vec3(0.0025, 0.0032, 0.0052)
     : isCrimson
-      ? mix(vec3(0.010, 0.012, 0.018), vec3(0.052, 0.058, 0.072), effN.y * 0.5 + 0.5)
+      ? mix(vec3(0.014, 0.015, 0.022), vec3(0.072, 0.076, 0.092), effN.y * 0.5 + 0.5)
       : mix(vec3(0.012, 0.016, 0.024), vec3(0.068, 0.088, 0.125), effN.y * 0.5 + 0.5);
 
   vec3 refl = reflect(-V, effN);
@@ -242,12 +244,14 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
   vec3 specEnv = (isDark ? vec3(0.002) : yendorEnvRadiance(refl, roughness, keyDir, keyCol * 0.45))
     * fEnv * (1.0 - roughness * 0.55) * mix(0.30, 1.0, shadow);
 
-  float fresRim = pow(1.0 - ndv, isCrimson ? 4.2 : 3.2) * smoothstep(-0.25, 0.80, effN.y) * (isDark ? 0.03 : 0.28);
+  float fresRim = pow(1.0 - ndv, isCrimson ? 3.6 : 3.2) * smoothstep(-0.25, 0.80, effN.y) * (isDark ? 0.03 : 0.28);
   vec3 rimLight = rimCol * fresRim * mix(0.30, 1.0, shadow) * cavityAo;
-  vec3 actorBoneRim = vec3(0.76, 0.86, 1.00) * pow(1.0 - ndv, 2.7) * smoothstep(-0.15, 0.85, effN.y) * (0.42 * isSkinned) * (isDark ? 0.35 : 1.0);
+  float actorFres = pow(1.0 - ndv, 2.35) * smoothstep(-0.32, 0.58, effN.y);
+  vec3 actorBoneRim = vec3(0.92, 0.94, 1.00) * actorFres * (0.72 * isSkinned) * (isDark ? 0.42 : 1.0);
+  vec3 actorTopFill = (albedo * 0.14 + vec3(0.012, 0.014, 0.020)) * (0.35 + 0.65 * max(effN.y, 0.0)) * isSkinned * (isDark ? 0.35 : 1.0);
 
-  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.4));
-  vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + (rimLight + actorBoneRim) * undersideFade;
+  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.4)) * mix(1.0, 1.65, isSkinned);
+  vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + (rimLight + actorBoneRim + actorTopFill) * undersideFade;
 
   float floorEmDamp = (!isHud && worldPos.y < 0.04 && effN.y > 0.75) ? 0.80 : 1.0;
   float emBoost = (isHud ? 1.24 : isDark ? 0.88 : 1.00) * floorEmDamp;
