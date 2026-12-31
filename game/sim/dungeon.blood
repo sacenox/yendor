@@ -1,6 +1,6 @@
 namespace yendor
 
-pub fn RogueSim.find_empty_floor(
+priv fn RogueSim.find_empty_floor(
     mut g: RogueSim,
     room_id: i32,
     avoid_monsters: bool,
@@ -489,15 +489,15 @@ pub fn RogueSim.generate_level(mut g: RogueSim) {
         }
     }
 
-    let placed_hero = false
-    for _ in 0i32..80 {
+    let placed_hero = for _ in 0i32..80 {
         let (ok_p, px, py) = g.find_room_floor(-1, true)
         if ok_p && !(px == g.stairs_x && py == g.stairs_y) && g.trap_at(px, py) < 0 {
             g.px = px
             g.py = py
-            placed_hero = true
-            break
+            break true
         }
+    } else {
+        false
     }
     if !placed_hero {
         let (ok_p, px, py) = g.find_room_floor(-1, true)

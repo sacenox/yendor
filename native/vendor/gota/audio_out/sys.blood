@@ -1,0 +1,102 @@
+namespace gota.audio_out
+
+pub const PA_STREAM_PLAYBACK: i32 = 1
+pub const PA_SAMPLE_S16LE: i32 = 3
+pub const SND_PCM_STREAM_PLAYBACK: i32 = 0
+pub const SND_PCM_FORMAT_S16_LE: i32 = 2
+pub const SND_PCM_ACCESS_RW_INTERLEAVED: i32 = 3
+
+@repr(C) @derive(Copy)
+pub struct PaSampleSpec {
+    pub format: i32
+    pub rate: u32
+    pub channels: u8
+    pub pad0: u8
+    pub pad1: u8
+    pub pad2: u8
+}
+
+@repr(C) @derive(Copy)
+pub struct PaBufferAttr {
+    pub maxlength: u32
+    pub tlength: u32
+    pub prebuf: u32
+    pub minreq: u32
+    pub fragsize: u32
+}
+
+pub shareable extern service AudioSys {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn dlclose(handle: u64) -> i32 = "dlclose"
+    fn dlerror() -> u64 = "dlerror"
+
+    @indirect fn pa_simple_new(
+        fp: u64,
+        server: u64,
+        name: std.ffi.CStr,
+        dir: i32,
+        dev: u64,
+        stream_name: std.ffi.CStr,
+        ss: PaSampleSpec,
+        channel_map: u64,
+        attr: PaBufferAttr,
+        mut err: i32,
+    ) -> u64
+    @indirect fn pa_simple_write(fp: u64, pa: u64, @ptr data: [i16], bytes: u64, mut err: i32) -> i32
+    @indirect fn pa_simple_drain(fp: u64, pa: u64, mut err: i32) -> i32
+    @indirect fn pa_simple_free(fp: u64, pa: u64)
+
+    @indirect fn snd_pcm_open(fp: u64, mut pcm: u64, name: std.ffi.CStr, stream: i32, mode: i32) -> i32
+    @indirect fn snd_pcm_set_params(fp: u64, pcm: u64, fmt: i32, access: i32, channels: u32, rate: u32, soft_resample: i32, latency_us: u32) -> i32
+    @indirect fn snd_pcm_writei(fp: u64, pcm: u64, @ptr buf: [i16], frames: u64) -> i64
+    @indirect fn snd_pcm_prepare(fp: u64, pcm: u64) -> i32
+    @indirect fn snd_pcm_close(fp: u64, pcm: u64) -> i32
+}
+
+priv fn read_cstr(addr: u64) -> str needs { std.Unsafe } {
+    if addr == 0u64 {
+        return "unknown dlopen error"
+    }
+    let ptr = std.ffi.Ptr.from_raw<u8>(addr)
+    let buf = std.bytes.Bytes.with_capacity(64u64)
+    let i: u64 = 0u64
+    while i < 4096u64 {
+        let b = ptr.read_at(i)
+        if b == 0u8 { break }
+        buf.push_byte(b)
+        i += 1u64
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "<invalid-utf8>" }
+}
+
+priv fn dl_open(name: str) -> u64 needs { std.Unsafe, AudioSys } fails { AudioError } {
+    let _ = AudioSys.dlerror()
+    let handle: u64 = provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+            std.Malformed { .. } => fail AudioError.LibraryLoadFailed {
+                name: name.clone()
+                detail: "library name contains NUL byte"
+            }
+        }
+        AudioSys.dlopen(c_name, 2)
+    }
+    if handle == 0u64 {
+        let detail = read_cstr(AudioSys.dlerror())
+        fail AudioError.LibraryLoadFailed { name: name.clone(), detail: move detail }
+    }
+    handle
+}
+
+priv fn dl_sym(handle: u64, lib_name: str, sym: str) -> u64 needs { std.Unsafe, AudioSys } fails { AudioError } {
+    let addr: u64 = provide { std.mem.Arena } {
+        let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
+            std.Malformed { .. } => fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+        }
+        AudioSys.dlsym(handle, c_sym)
+    }
+    if addr == 0u64 {
+        fail AudioError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+    }
+    addr
+}

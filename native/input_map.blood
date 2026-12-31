@@ -1,0 +1,40 @@
+namespace yendor_native
+
+priv const KEY_KP_ENTER: u32 = 0xff8d
+priv const KEY_ISO_LEFT_TAB: u32 = 0xfe20
+
+pub fn map_yendor_keycode(keycode: u32, mods: u32) -> u32 {
+    if keycode == gota.window.KEY_UP { return yendor.KEY_UP }
+    if keycode == gota.window.KEY_DOWN { return yendor.KEY_DOWN }
+    if keycode == gota.window.KEY_LEFT { return yendor.KEY_LEFT }
+    if keycode == gota.window.KEY_RIGHT { return yendor.KEY_RIGHT }
+    if keycode == gota.window.KEY_RETURN || keycode == KEY_KP_ENTER { return yendor.KEY_ENTER }
+    if keycode == gota.window.KEY_ESCAPE { return yendor.KEY_ESCAPE }
+    if keycode == gota.window.KEY_TAB || keycode == KEY_ISO_LEFT_TAB { return yendor.KEY_TAB }
+    if keycode == gota.window.KEY_BACKSPACE { return yendor.KEY_BACKSPACE }
+
+    if keycode >= 32u32 && keycode <= 126u32 {
+        let shift = (mods & gota.window.MOD_SHIFT) != 0u32
+        if shift {
+            if keycode >= 97u32 && keycode <= 122u32 { return keycode - 32u32 }
+            if keycode == 44u32 { return 60u32 }
+            if keycode == 46u32 { return 62u32 }
+            if keycode == 47u32 { return 63u32 }
+            if keycode == 61u32 { return 43u32 }
+            if keycode == 45u32 { return 95u32 }
+        }
+        return keycode
+    }
+    0u32
+}
+
+pub fn map_yendor_button(button: u32) -> u32 {
+    if button == gota.window.MOUSE_RIGHT { 2u32 }
+    else if button == gota.window.MOUSE_MIDDLE { 1u32 }
+    else { 0u32 }
+}
+
+pub fn is_quit_shortcut(keycode: u32, mods: u32) -> bool {
+    let ctrl = (mods & gota.window.MOD_CTRL) != 0u32
+    ctrl && (keycode == 113u32 || keycode == 81u32)
+}

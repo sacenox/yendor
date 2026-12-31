@@ -1,0 +1,583 @@
+namespace gota.gl
+
+@derive(Copy)
+pub struct ColorMask {
+    pub r: bool
+    pub g: bool
+    pub b: bool
+    pub a: bool
+}
+
+pub struct Gl {
+    priv get_error_fp: u64
+    priv get_string_fp: u64
+    priv get_integerv_fp: u64
+    priv enable_fp: u64
+    priv disable_fp: u64
+    priv viewport_fp: u64
+    priv scissor_fp: u64
+    priv clear_color_fp: u64
+    priv clear_depthf_fp: u64
+    priv clear_fp: u64
+    priv color_mask_fp: u64
+    priv depth_mask_fp: u64
+    priv depth_func_fp: u64
+    priv blend_func_fp: u64
+    priv blend_func_separate_fp: u64
+    priv blend_equation_fp: u64
+    priv cull_face_fp: u64
+    priv front_face_fp: u64
+    priv polygon_offset_fp: u64
+    priv pixel_storei_fp: u64
+    priv flush_fp: u64
+    priv finish_fp: u64
+
+    priv create_shader_fp: u64
+    priv delete_shader_fp: u64
+    priv shader_source_fp: u64
+    priv compile_shader_fp: u64
+    priv get_shaderiv_fp: u64
+    priv get_shader_info_log_fp: u64
+    priv create_program_fp: u64
+    priv delete_program_fp: u64
+    priv attach_shader_fp: u64
+    priv detach_shader_fp: u64
+    priv link_program_fp: u64
+    priv get_programiv_fp: u64
+    priv get_program_info_log_fp: u64
+    priv use_program_fp: u64
+    priv get_uniform_location_fp: u64
+    priv get_attrib_location_fp: u64
+
+    priv uniform1i_fp: u64
+    priv uniform1f_fp: u64
+    priv uniform2f_fp: u64
+    priv uniform3f_fp: u64
+    priv uniform4f_fp: u64
+    priv uniform1fv_fp: u64
+    priv uniform2fv_fp: u64
+    priv uniform3fv_fp: u64
+    priv uniform4fv_fp: u64
+    priv uniform_matrix3fv_fp: u64
+    priv uniform_matrix4fv_fp: u64
+
+    priv gen_buffers_fp: u64
+    priv delete_buffers_fp: u64
+    priv bind_buffer_fp: u64
+    priv buffer_data_fp: u64
+    priv buffer_sub_data_fp: u64
+
+    priv gen_vertex_arrays_fp: u64
+    priv delete_vertex_arrays_fp: u64
+    priv bind_vertex_array_fp: u64
+    priv enable_vertex_attrib_array_fp: u64
+    priv disable_vertex_attrib_array_fp: u64
+    priv vertex_attrib_pointer_fp: u64
+    priv vertex_attrib_i_pointer_fp: u64
+    priv vertex_attrib_divisor_fp: u64
+    priv vertex_attrib2f_fp: u64
+    priv vertex_attrib3f_fp: u64
+    priv vertex_attrib4f_fp: u64
+
+    priv gen_textures_fp: u64
+    priv delete_textures_fp: u64
+    priv active_texture_fp: u64
+    priv bind_texture_fp: u64
+    priv tex_parameteri_fp: u64
+    priv tex_parameterf_fp: u64
+    priv tex_image_2d_fp: u64
+    priv tex_sub_image_2d_fp: u64
+    priv tex_storage_2d_fp: u64
+    priv tex_storage_3d_fp: u64
+    priv tex_sub_image_3d_fp: u64
+    priv copy_tex_sub_image_2d_fp: u64
+    priv generate_mipmap_fp: u64
+
+    priv gen_samplers_fp: u64
+    priv delete_samplers_fp: u64
+    priv bind_sampler_fp: u64
+    priv sampler_parameteri_fp: u64
+
+    priv gen_framebuffers_fp: u64
+    priv delete_framebuffers_fp: u64
+    priv bind_framebuffer_fp: u64
+    priv framebuffer_texture_2d_fp: u64
+    priv framebuffer_renderbuffer_fp: u64
+    priv check_framebuffer_status_fp: u64
+    priv draw_buffers_fp: u64
+    priv read_buffer_fp: u64
+    priv blit_framebuffer_fp: u64
+    priv invalidate_framebuffer_fp: u64
+
+    priv gen_renderbuffers_fp: u64
+    priv delete_renderbuffers_fp: u64
+    priv bind_renderbuffer_fp: u64
+    priv renderbuffer_storage_fp: u64
+
+    priv draw_arrays_fp: u64
+    priv draw_arrays_instanced_fp: u64
+    priv draw_elements_fp: u64
+    priv draw_elements_instanced_fp: u64
+    priv read_pixels_fp: u64
+}
+
+priv fn load_proc(egl_gpa: u64, gles_lib: u64, name: str) -> u64 needs { std.Unsafe, GlSys } fails { GlError } {
+    let addr: u64 = provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+            std.Malformed { .. } => fail GlError.SymbolMissing { library: "libGLESv2.so.2", symbol: name.clone() }
+        }
+        let p = GlSys.egl_get_proc_address(egl_gpa, c_name)
+        if p != 0u64 {
+            p
+        } else {
+            GlSys.dlsym(gles_lib, c_name)
+        }
+    }
+    if addr == 0u64 {
+        fail GlError.SymbolMissing { library: "libGLESv2.so.2", symbol: name.clone() }
+    }
+    addr
+}
+
+pub fn Gl.load(egl_gpa: u64, gles_lib: u64) -> Gl needs { std.Unsafe, GlSys } fails { GlError } {
+    Gl {
+        get_error_fp: load_proc(egl_gpa, gles_lib, "glGetError")?
+        get_string_fp: load_proc(egl_gpa, gles_lib, "glGetString")?
+        get_integerv_fp: load_proc(egl_gpa, gles_lib, "glGetIntegerv")?
+        enable_fp: load_proc(egl_gpa, gles_lib, "glEnable")?
+        disable_fp: load_proc(egl_gpa, gles_lib, "glDisable")?
+        viewport_fp: load_proc(egl_gpa, gles_lib, "glViewport")?
+        scissor_fp: load_proc(egl_gpa, gles_lib, "glScissor")?
+        clear_color_fp: load_proc(egl_gpa, gles_lib, "glClearColor")?
+        clear_depthf_fp: load_proc(egl_gpa, gles_lib, "glClearDepthf")?
+        clear_fp: load_proc(egl_gpa, gles_lib, "glClear")?
+        color_mask_fp: load_proc(egl_gpa, gles_lib, "glColorMask")?
+        depth_mask_fp: load_proc(egl_gpa, gles_lib, "glDepthMask")?
+        depth_func_fp: load_proc(egl_gpa, gles_lib, "glDepthFunc")?
+        blend_func_fp: load_proc(egl_gpa, gles_lib, "glBlendFunc")?
+        blend_func_separate_fp: load_proc(egl_gpa, gles_lib, "glBlendFuncSeparate")?
+        blend_equation_fp: load_proc(egl_gpa, gles_lib, "glBlendEquation")?
+        cull_face_fp: load_proc(egl_gpa, gles_lib, "glCullFace")?
+        front_face_fp: load_proc(egl_gpa, gles_lib, "glFrontFace")?
+        polygon_offset_fp: load_proc(egl_gpa, gles_lib, "glPolygonOffset")?
+        pixel_storei_fp: load_proc(egl_gpa, gles_lib, "glPixelStorei")?
+        flush_fp: load_proc(egl_gpa, gles_lib, "glFlush")?
+        finish_fp: load_proc(egl_gpa, gles_lib, "glFinish")?
+
+        create_shader_fp: load_proc(egl_gpa, gles_lib, "glCreateShader")?
+        delete_shader_fp: load_proc(egl_gpa, gles_lib, "glDeleteShader")?
+        shader_source_fp: load_proc(egl_gpa, gles_lib, "glShaderSource")?
+        compile_shader_fp: load_proc(egl_gpa, gles_lib, "glCompileShader")?
+        get_shaderiv_fp: load_proc(egl_gpa, gles_lib, "glGetShaderiv")?
+        get_shader_info_log_fp: load_proc(egl_gpa, gles_lib, "glGetShaderInfoLog")?
+        create_program_fp: load_proc(egl_gpa, gles_lib, "glCreateProgram")?
+        delete_program_fp: load_proc(egl_gpa, gles_lib, "glDeleteProgram")?
+        attach_shader_fp: load_proc(egl_gpa, gles_lib, "glAttachShader")?
+        detach_shader_fp: load_proc(egl_gpa, gles_lib, "glDetachShader")?
+        link_program_fp: load_proc(egl_gpa, gles_lib, "glLinkProgram")?
+        get_programiv_fp: load_proc(egl_gpa, gles_lib, "glGetProgramiv")?
+        get_program_info_log_fp: load_proc(egl_gpa, gles_lib, "glGetProgramInfoLog")?
+        use_program_fp: load_proc(egl_gpa, gles_lib, "glUseProgram")?
+        get_uniform_location_fp: load_proc(egl_gpa, gles_lib, "glGetUniformLocation")?
+        get_attrib_location_fp: load_proc(egl_gpa, gles_lib, "glGetAttribLocation")?
+
+        uniform1i_fp: load_proc(egl_gpa, gles_lib, "glUniform1i")?
+        uniform1f_fp: load_proc(egl_gpa, gles_lib, "glUniform1f")?
+        uniform2f_fp: load_proc(egl_gpa, gles_lib, "glUniform2f")?
+        uniform3f_fp: load_proc(egl_gpa, gles_lib, "glUniform3f")?
+        uniform4f_fp: load_proc(egl_gpa, gles_lib, "glUniform4f")?
+        uniform1fv_fp: load_proc(egl_gpa, gles_lib, "glUniform1fv")?
+        uniform2fv_fp: load_proc(egl_gpa, gles_lib, "glUniform2fv")?
+        uniform3fv_fp: load_proc(egl_gpa, gles_lib, "glUniform3fv")?
+        uniform4fv_fp: load_proc(egl_gpa, gles_lib, "glUniform4fv")?
+        uniform_matrix3fv_fp: load_proc(egl_gpa, gles_lib, "glUniformMatrix3fv")?
+        uniform_matrix4fv_fp: load_proc(egl_gpa, gles_lib, "glUniformMatrix4fv")?
+
+        gen_buffers_fp: load_proc(egl_gpa, gles_lib, "glGenBuffers")?
+        delete_buffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteBuffers")?
+        bind_buffer_fp: load_proc(egl_gpa, gles_lib, "glBindBuffer")?
+        buffer_data_fp: load_proc(egl_gpa, gles_lib, "glBufferData")?
+        buffer_sub_data_fp: load_proc(egl_gpa, gles_lib, "glBufferSubData")?
+
+        gen_vertex_arrays_fp: load_proc(egl_gpa, gles_lib, "glGenVertexArrays")?
+        delete_vertex_arrays_fp: load_proc(egl_gpa, gles_lib, "glDeleteVertexArrays")?
+        bind_vertex_array_fp: load_proc(egl_gpa, gles_lib, "glBindVertexArray")?
+        enable_vertex_attrib_array_fp: load_proc(egl_gpa, gles_lib, "glEnableVertexAttribArray")?
+        disable_vertex_attrib_array_fp: load_proc(egl_gpa, gles_lib, "glDisableVertexAttribArray")?
+        vertex_attrib_pointer_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribPointer")?
+        vertex_attrib_i_pointer_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribIPointer")?
+        vertex_attrib_divisor_fp: load_proc(egl_gpa, gles_lib, "glVertexAttribDivisor")?
+        vertex_attrib2f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib2f")?
+        vertex_attrib3f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib3f")?
+        vertex_attrib4f_fp: load_proc(egl_gpa, gles_lib, "glVertexAttrib4f")?
+
+        gen_textures_fp: load_proc(egl_gpa, gles_lib, "glGenTextures")?
+        delete_textures_fp: load_proc(egl_gpa, gles_lib, "glDeleteTextures")?
+        active_texture_fp: load_proc(egl_gpa, gles_lib, "glActiveTexture")?
+        bind_texture_fp: load_proc(egl_gpa, gles_lib, "glBindTexture")?
+        tex_parameteri_fp: load_proc(egl_gpa, gles_lib, "glTexParameteri")?
+        tex_parameterf_fp: load_proc(egl_gpa, gles_lib, "glTexParameterf")?
+        tex_image_2d_fp: load_proc(egl_gpa, gles_lib, "glTexImage2D")?
+        tex_sub_image_2d_fp: load_proc(egl_gpa, gles_lib, "glTexSubImage2D")?
+        tex_storage_2d_fp: load_proc(egl_gpa, gles_lib, "glTexStorage2D")?
+        tex_storage_3d_fp: load_proc(egl_gpa, gles_lib, "glTexStorage3D")?
+        tex_sub_image_3d_fp: load_proc(egl_gpa, gles_lib, "glTexSubImage3D")?
+        copy_tex_sub_image_2d_fp: load_proc(egl_gpa, gles_lib, "glCopyTexSubImage2D")?
+        generate_mipmap_fp: load_proc(egl_gpa, gles_lib, "glGenerateMipmap")?
+
+        gen_samplers_fp: load_proc(egl_gpa, gles_lib, "glGenSamplers")?
+        delete_samplers_fp: load_proc(egl_gpa, gles_lib, "glDeleteSamplers")?
+        bind_sampler_fp: load_proc(egl_gpa, gles_lib, "glBindSampler")?
+        sampler_parameteri_fp: load_proc(egl_gpa, gles_lib, "glSamplerParameteri")?
+
+        gen_framebuffers_fp: load_proc(egl_gpa, gles_lib, "glGenFramebuffers")?
+        delete_framebuffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteFramebuffers")?
+        bind_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glBindFramebuffer")?
+        framebuffer_texture_2d_fp: load_proc(egl_gpa, gles_lib, "glFramebufferTexture2D")?
+        framebuffer_renderbuffer_fp: load_proc(egl_gpa, gles_lib, "glFramebufferRenderbuffer")?
+        check_framebuffer_status_fp: load_proc(egl_gpa, gles_lib, "glCheckFramebufferStatus")?
+        draw_buffers_fp: load_proc(egl_gpa, gles_lib, "glDrawBuffers")?
+        read_buffer_fp: load_proc(egl_gpa, gles_lib, "glReadBuffer")?
+        blit_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glBlitFramebuffer")?
+        invalidate_framebuffer_fp: load_proc(egl_gpa, gles_lib, "glInvalidateFramebuffer")?
+
+        gen_renderbuffers_fp: load_proc(egl_gpa, gles_lib, "glGenRenderbuffers")?
+        delete_renderbuffers_fp: load_proc(egl_gpa, gles_lib, "glDeleteRenderbuffers")?
+        bind_renderbuffer_fp: load_proc(egl_gpa, gles_lib, "glBindRenderbuffer")?
+        renderbuffer_storage_fp: load_proc(egl_gpa, gles_lib, "glRenderbufferStorage")?
+
+        draw_arrays_fp: load_proc(egl_gpa, gles_lib, "glDrawArrays")?
+        draw_arrays_instanced_fp: load_proc(egl_gpa, gles_lib, "glDrawArraysInstanced")?
+        draw_elements_fp: load_proc(egl_gpa, gles_lib, "glDrawElements")?
+        draw_elements_instanced_fp: load_proc(egl_gpa, gles_lib, "glDrawElementsInstanced")?
+        read_pixels_fp: load_proc(egl_gpa, gles_lib, "glReadPixels")?
+    }
+}
+
+pub fn Gl.get_error(gl: Gl) -> u32 needs { std.Unsafe, GlSys } { GlSys.gl_get_error(gl.get_error_fp) }
+pub fn Gl.get_gl_string(gl: Gl, name: u32) -> str needs { std.Unsafe, GlSys } { read_cstr(GlSys.gl_get_string(gl.get_string_fp, name)) }
+pub fn Gl.get_integer(gl: Gl, pname: u32) -> i32 needs { std.Unsafe, GlSys } {
+    let out: i32 = 0
+    GlSys.gl_get_integerv(gl.get_integerv_fp, pname, mut out)
+    out
+}
+pub fn Gl.enable(gl: Gl, cap: u32) needs { std.Unsafe, GlSys } { GlSys.gl_enable(gl.enable_fp, cap) }
+pub fn Gl.disable(gl: Gl, cap: u32) needs { std.Unsafe, GlSys } { GlSys.gl_disable(gl.disable_fp, cap) }
+pub fn Gl.viewport(gl: Gl, x: i32, y: i32, w: i32, h: i32) needs { std.Unsafe, GlSys } { GlSys.gl_viewport(gl.viewport_fp, x, y, w, h) }
+pub fn Gl.scissor(gl: Gl, x: i32, y: i32, w: i32, h: i32) needs { std.Unsafe, GlSys } { GlSys.gl_scissor(gl.scissor_fp, x, y, w, h) }
+pub fn Gl.clear_color(gl: Gl, r: f32, g: f32, b: f32, a: f32) needs { std.Unsafe, GlSys } { GlSys.gl_clear_color(gl.clear_color_fp, r, g, b, a) }
+pub fn Gl.clear_depthf(gl: Gl, d: f32) needs { std.Unsafe, GlSys } { GlSys.gl_clear_depthf(gl.clear_depthf_fp, d) }
+pub fn Gl.clear(gl: Gl, mask: u32) needs { std.Unsafe, GlSys } { GlSys.gl_clear(gl.clear_fp, mask) }
+pub fn Gl.color_mask(gl: Gl, mask: ColorMask) needs { std.Unsafe, GlSys } {
+    GlSys.gl_color_mask(gl.color_mask_fp, if mask.r { GL_TRUE } else { GL_FALSE }, if mask.g { GL_TRUE } else { GL_FALSE }, if mask.b { GL_TRUE } else { GL_FALSE }, if mask.a { GL_TRUE } else { GL_FALSE })
+}
+pub fn Gl.depth_mask(gl: Gl, flag: bool) needs { std.Unsafe, GlSys } { GlSys.gl_depth_mask(gl.depth_mask_fp, if flag { GL_TRUE } else { GL_FALSE }) }
+pub fn Gl.depth_func(gl: Gl, func: u32) needs { std.Unsafe, GlSys } { GlSys.gl_depth_func(gl.depth_func_fp, func) }
+pub fn Gl.blend_func(gl: Gl, sfactor: u32, dfactor: u32) needs { std.Unsafe, GlSys } { GlSys.gl_blend_func(gl.blend_func_fp, sfactor, dfactor) }
+pub fn Gl.blend_func_separate(gl: Gl, src_rgb: u32, dst_rgb: u32, src_a: u32, dst_a: u32) needs { std.Unsafe, GlSys } { GlSys.gl_blend_func_separate(gl.blend_func_separate_fp, src_rgb, dst_rgb, src_a, dst_a) }
+pub fn Gl.blend_equation(gl: Gl, mode: u32) needs { std.Unsafe, GlSys } { GlSys.gl_blend_equation(gl.blend_equation_fp, mode) }
+pub fn Gl.cull_face(gl: Gl, mode: u32) needs { std.Unsafe, GlSys } { GlSys.gl_cull_face(gl.cull_face_fp, mode) }
+pub fn Gl.front_face(gl: Gl, mode: u32) needs { std.Unsafe, GlSys } { GlSys.gl_front_face(gl.front_face_fp, mode) }
+pub fn Gl.polygon_offset(gl: Gl, factor: f32, units: f32) needs { std.Unsafe, GlSys } { GlSys.gl_polygon_offset(gl.polygon_offset_fp, factor, units) }
+pub fn Gl.pixel_storei(gl: Gl, pname: u32, param: i32) needs { std.Unsafe, GlSys } { GlSys.gl_pixel_storei(gl.pixel_storei_fp, pname, param) }
+pub fn Gl.flush(gl: Gl) needs { std.Unsafe, GlSys } { GlSys.gl_flush(gl.flush_fp) }
+pub fn Gl.finish(gl: Gl) needs { std.Unsafe, GlSys } { GlSys.gl_finish(gl.finish_fp) }
+
+pub fn Gl.create_shader(gl: Gl, shader_type: u32) -> u32 needs { std.Unsafe, GlSys } { GlSys.gl_create_shader(gl.create_shader_fp, shader_type) }
+pub fn Gl.delete_shader(gl: Gl, shader: u32) needs { std.Unsafe, GlSys } { GlSys.gl_delete_shader(gl.delete_shader_fp, shader) }
+pub fn Gl.create_program(gl: Gl) -> u32 needs { std.Unsafe, GlSys } { GlSys.gl_create_program(gl.create_program_fp) }
+pub fn Gl.delete_program(gl: Gl, program: u32) needs { std.Unsafe, GlSys } { GlSys.gl_delete_program(gl.delete_program_fp, program) }
+pub fn Gl.attach_shader(gl: Gl, program: u32, shader: u32) needs { std.Unsafe, GlSys } { GlSys.gl_attach_shader(gl.attach_shader_fp, program, shader) }
+pub fn Gl.detach_shader(gl: Gl, program: u32, shader: u32) needs { std.Unsafe, GlSys } { GlSys.gl_detach_shader(gl.detach_shader_fp, program, shader) }
+pub fn Gl.use_program(gl: Gl, program: u32) needs { std.Unsafe, GlSys } { GlSys.gl_use_program(gl.use_program_fp, program) }
+
+pub fn Gl.get_uniform_location(gl: Gl, program: u32, name: str) -> i32 needs { std.Unsafe, GlSys } {
+    provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => return -1 }
+        GlSys.gl_get_uniform_location(gl.get_uniform_location_fp, program, c_name)
+    }
+}
+
+pub fn Gl.get_attrib_location(gl: Gl, program: u32, name: str) -> i32 needs { std.Unsafe, GlSys } {
+    provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch { std.Malformed { .. } => return -1 }
+        GlSys.gl_get_attrib_location(gl.get_attrib_location_fp, program, c_name)
+    }
+}
+
+pub fn Gl.uniform1i(gl: Gl, loc: i32, v0: i32) needs { std.Unsafe, GlSys } { GlSys.gl_uniform1i(gl.uniform1i_fp, loc, v0) }
+pub fn Gl.uniform1f(gl: Gl, loc: i32, v0: f32) needs { std.Unsafe, GlSys } { GlSys.gl_uniform1f(gl.uniform1f_fp, loc, v0) }
+pub fn Gl.uniform2f(gl: Gl, loc: i32, v0: f32, v1: f32) needs { std.Unsafe, GlSys } { GlSys.gl_uniform2f(gl.uniform2f_fp, loc, v0, v1) }
+pub fn Gl.uniform3f(gl: Gl, loc: i32, v0: f32, v1: f32, v2: f32) needs { std.Unsafe, GlSys } { GlSys.gl_uniform3f(gl.uniform3f_fp, loc, v0, v1, v2) }
+pub fn Gl.uniform4f(gl: Gl, loc: i32, v0: f32, v1: f32, v2: f32, v3: f32) needs { std.Unsafe, GlSys } { GlSys.gl_uniform4f(gl.uniform4f_fp, loc, v0, v1, v2, v3) }
+pub fn Gl.uniform1fv(gl: Gl, loc: i32, count: i32, value: [f32]) needs { std.Unsafe, GlSys } { GlSys.gl_uniform1fv(gl.uniform1fv_fp, loc, count, value) }
+pub fn Gl.uniform2fv(gl: Gl, loc: i32, count: i32, value: [f32]) needs { std.Unsafe, GlSys } { GlSys.gl_uniform2fv(gl.uniform2fv_fp, loc, count, value) }
+pub fn Gl.uniform3fv(gl: Gl, loc: i32, count: i32, value: [f32]) needs { std.Unsafe, GlSys } { GlSys.gl_uniform3fv(gl.uniform3fv_fp, loc, count, value) }
+pub fn Gl.uniform4fv(gl: Gl, loc: i32, count: i32, value: [f32]) needs { std.Unsafe, GlSys } { GlSys.gl_uniform4fv(gl.uniform4fv_fp, loc, count, value) }
+pub fn Gl.uniform_matrix3fv(gl: Gl, loc: i32, count: i32, transpose: bool, value: [f32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_uniform_matrix3fv(gl.uniform_matrix3fv_fp, loc, count, if transpose { GL_TRUE } else { GL_FALSE }, value)
+}
+pub fn Gl.uniform_matrix4fv(gl: Gl, loc: i32, count: i32, transpose: bool, value: [f32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_uniform_matrix4fv(gl.uniform_matrix4fv_fp, loc, count, if transpose { GL_TRUE } else { GL_FALSE }, value)
+}
+
+pub fn Gl.create_buffer(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_buffers(gl.gen_buffers_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_buffer(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_buffers(gl.delete_buffers_fp, 1, ids)
+}
+pub fn Gl.bind_buffer(gl: Gl, target: u32, buffer: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_buffer(gl.bind_buffer_fp, target, buffer) }
+pub fn Gl.buffer_data_empty(gl: Gl, target: u32, byte_len: i64, usage: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_data_u8(gl.buffer_data_fp, target, byte_len, .None, usage)
+}
+pub fn Gl.buffer_data_u8(gl: Gl, target: u32, data: [u8], usage: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_data_u8(gl.buffer_data_fp, target, data.len.to_i64(), .Some(data), usage)
+}
+pub fn Gl.buffer_data_f32(gl: Gl, target: u32, data: [f32], usage: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_data_f32(gl.buffer_data_fp, target, (data.len * 4u64).to_i64(), data, usage)
+}
+pub fn Gl.buffer_data_u32(gl: Gl, target: u32, data: [u32], usage: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_data_u32(gl.buffer_data_fp, target, (data.len * 4u64).to_i64(), data, usage)
+}
+pub fn Gl.buffer_sub_data_u8(gl: Gl, target: u32, offset: i64, data: [u8]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_sub_data_u8(gl.buffer_sub_data_fp, target, offset, data.len.to_i64(), data)
+}
+pub fn Gl.buffer_sub_data_f32(gl: Gl, target: u32, offset: i64, data: [f32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_sub_data_f32(gl.buffer_sub_data_fp, target, offset, (data.len * 4u64).to_i64(), data)
+}
+pub fn Gl.buffer_sub_data_u32(gl: Gl, target: u32, offset: i64, data: [u32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_buffer_sub_data_u32(gl.buffer_sub_data_fp, target, offset, (data.len * 4u64).to_i64(), data)
+}
+
+pub fn Gl.create_vertex_array(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_vertex_arrays(gl.gen_vertex_arrays_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_vertex_array(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_vertex_arrays(gl.delete_vertex_arrays_fp, 1, ids)
+}
+pub fn Gl.bind_vertex_array(gl: Gl, array: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_vertex_array(gl.bind_vertex_array_fp, array) }
+pub fn Gl.enable_vertex_attrib_array(gl: Gl, index: u32) needs { std.Unsafe, GlSys } { GlSys.gl_enable_vertex_attrib_array(gl.enable_vertex_attrib_array_fp, index) }
+pub fn Gl.disable_vertex_attrib_array(gl: Gl, index: u32) needs { std.Unsafe, GlSys } { GlSys.gl_disable_vertex_attrib_array(gl.disable_vertex_attrib_array_fp, index) }
+pub fn Gl.vertex_attrib_pointer(gl: Gl, index: u32, size: i32, gl_type: u32, normalized: bool, stride: i32, offset: u64) needs { std.Unsafe, GlSys } {
+    GlSys.gl_vertex_attrib_pointer(gl.vertex_attrib_pointer_fp, index, size, gl_type, if normalized { GL_TRUE } else { GL_FALSE }, stride, offset)
+}
+pub fn Gl.vertex_attrib_i_pointer(gl: Gl, index: u32, size: i32, gl_type: u32, stride: i32, offset: u64) needs { std.Unsafe, GlSys } {
+    GlSys.gl_vertex_attrib_i_pointer(gl.vertex_attrib_i_pointer_fp, index, size, gl_type, stride, offset)
+}
+pub fn Gl.vertex_attrib_divisor(gl: Gl, index: u32, divisor: u32) needs { std.Unsafe, GlSys } { GlSys.gl_vertex_attrib_divisor(gl.vertex_attrib_divisor_fp, index, divisor) }
+pub fn Gl.vertex_attrib2f(gl: Gl, index: u32, x: f32, y: f32) needs { std.Unsafe, GlSys } { GlSys.gl_vertex_attrib2f(gl.vertex_attrib2f_fp, index, x, y) }
+pub fn Gl.vertex_attrib3f(gl: Gl, index: u32, x: f32, y: f32, z: f32) needs { std.Unsafe, GlSys } { GlSys.gl_vertex_attrib3f(gl.vertex_attrib3f_fp, index, x, y, z) }
+pub fn Gl.vertex_attrib4f(gl: Gl, index: u32, x: f32, y: f32, z: f32, w: f32) needs { std.Unsafe, GlSys } { GlSys.gl_vertex_attrib4f(gl.vertex_attrib4f_fp, index, x, y, z, w) }
+
+pub fn Gl.create_texture(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_textures(gl.gen_textures_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_texture(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_textures(gl.delete_textures_fp, 1, ids)
+}
+pub fn Gl.active_texture(gl: Gl, texture: u32) needs { std.Unsafe, GlSys } { GlSys.gl_active_texture(gl.active_texture_fp, texture) }
+pub fn Gl.bind_texture(gl: Gl, target: u32, texture: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_texture(gl.bind_texture_fp, target, texture) }
+pub fn Gl.tex_parameteri(gl: Gl, target: u32, pname: u32, param: i32) needs { std.Unsafe, GlSys } { GlSys.gl_tex_parameteri(gl.tex_parameteri_fp, target, pname, param) }
+pub fn Gl.tex_parameterf(gl: Gl, target: u32, pname: u32, param: f32) needs { std.Unsafe, GlSys } { GlSys.gl_tex_parameterf(gl.tex_parameterf_fp, target, pname, param) }
+pub fn Gl.tex_image_2d(gl: Gl, target: u32, level: i32, internal_fmt: i32, w: i32, h: i32, border: i32, fmt: u32, gl_type: u32, pixels: Option<[u8]>) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_image_2d(gl.tex_image_2d_fp, target, level, internal_fmt, w, h, border, fmt, gl_type, pixels)
+}
+pub fn Gl.tex_image_2d_rgba32f(gl: Gl, target: u32, level: i32, w: i32, h: i32, pixels: Option<[f32]>) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_image_2d_f32(gl.tex_image_2d_fp, target, level, GL_RGBA32F.to_i32(), w, h, 0, GL_RGBA, GL_FLOAT, pixels)
+}
+pub fn Gl.tex_sub_image_2d(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, w: i32, h: i32, fmt: u32, gl_type: u32, pixels: [u8]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_sub_image_2d(gl.tex_sub_image_2d_fp, target, level, xoff, yoff, w, h, fmt, gl_type, pixels)
+}
+pub fn Gl.tex_sub_image_2d_rgba32f(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, w: i32, h: i32, pixels: [f32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_sub_image_2d_f32(gl.tex_sub_image_2d_fp, target, level, xoff, yoff, w, h, GL_RGBA, GL_FLOAT, pixels)
+}
+pub fn Gl.tex_storage_2d(gl: Gl, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_storage_2d(gl.tex_storage_2d_fp, target, levels, internal_fmt, w, h)
+}
+pub fn Gl.tex_storage_3d(gl: Gl, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32, d: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_storage_3d(gl.tex_storage_3d_fp, target, levels, internal_fmt, w, h, d)
+}
+pub fn Gl.tex_sub_image_3d(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, zoff: i32, w: i32, h: i32, d: i32, fmt: u32, gl_type: u32, pixels: [u8]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_sub_image_3d(gl.tex_sub_image_3d_fp, target, level, xoff, yoff, zoff, w, h, d, fmt, gl_type, pixels)
+}
+pub fn Gl.tex_sub_image_3d_rgba8(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, zoff: i32, w: i32, h: i32, d: i32, pixels: [u8]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_tex_sub_image_3d(gl.tex_sub_image_3d_fp, target, level, xoff, yoff, zoff, w, h, d, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+}
+pub fn Gl.copy_tex_sub_image_2d(gl: Gl, target: u32, level: i32, xoff: i32, yoff: i32, x: i32, y: i32, w: i32, h: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_copy_tex_sub_image_2d(gl.copy_tex_sub_image_2d_fp, target, level, xoff, yoff, x, y, w, h)
+}
+pub fn Gl.generate_mipmap(gl: Gl, target: u32) needs { std.Unsafe, GlSys } { GlSys.gl_generate_mipmap(gl.generate_mipmap_fp, target) }
+
+pub fn Gl.gen_sampler(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_samplers(gl.gen_samplers_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_sampler(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_samplers(gl.delete_samplers_fp, 1, ids)
+}
+pub fn Gl.bind_sampler(gl: Gl, unit: u32, sampler: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_sampler(gl.bind_sampler_fp, unit, sampler) }
+pub fn Gl.sampler_parameter_i(gl: Gl, sampler: u32, pname: u32, param: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_sampler_parameteri(gl.sampler_parameteri_fp, sampler, pname, param)
+}
+
+pub fn Gl.create_framebuffer(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_framebuffers(gl.gen_framebuffers_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_framebuffer(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_framebuffers(gl.delete_framebuffers_fp, 1, ids)
+}
+pub fn Gl.bind_framebuffer(gl: Gl, target: u32, fb: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_framebuffer(gl.bind_framebuffer_fp, target, fb) }
+pub fn Gl.framebuffer_texture_2d(gl: Gl, target: u32, attachment: u32, textarget: u32, texture: u32, level: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_framebuffer_texture_2d(gl.framebuffer_texture_2d_fp, target, attachment, textarget, texture, level)
+}
+pub fn Gl.framebuffer_renderbuffer(gl: Gl, target: u32, attachment: u32, rb_target: u32, rb: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_framebuffer_renderbuffer(gl.framebuffer_renderbuffer_fp, target, attachment, rb_target, rb)
+}
+pub fn Gl.check_framebuffer_status(gl: Gl, target: u32) -> u32 needs { std.Unsafe, GlSys } { GlSys.gl_check_framebuffer_status(gl.check_framebuffer_status_fp, target) }
+pub fn Gl.draw_buffers(gl: Gl, bufs: [u32]) needs { std.Unsafe, GlSys } { GlSys.gl_draw_buffers(gl.draw_buffers_fp, bufs.len.to_i32(), bufs) }
+pub fn Gl.read_buffer(gl: Gl, src: u32) needs { std.Unsafe, GlSys } { GlSys.gl_read_buffer(gl.read_buffer_fp, src) }
+pub fn Gl.blit_framebuffer(gl: Gl, sx0: i32, sy0: i32, sx1: i32, sy1: i32, dx0: i32, dy0: i32, dx1: i32, dy1: i32, mask: u32, filter: u32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_blit_framebuffer(gl.blit_framebuffer_fp, sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, filter)
+}
+pub fn Gl.invalidate_framebuffer(gl: Gl, target: u32, attachments: [u32]) needs { std.Unsafe, GlSys } {
+    GlSys.gl_invalidate_framebuffer(gl.invalidate_framebuffer_fp, target, attachments.len.to_i32(), attachments)
+}
+
+pub fn Gl.create_renderbuffer(gl: Gl) -> u32 needs { std.Unsafe, GlSys } {
+    let id: u32 = 0
+    GlSys.gl_gen_renderbuffers(gl.gen_renderbuffers_fp, 1, mut id)
+    id
+}
+pub fn Gl.delete_renderbuffer(gl: Gl, id: u32) needs { std.Unsafe, GlSys } {
+    let ids: [u32; 1] = [id]
+    GlSys.gl_delete_renderbuffers(gl.delete_renderbuffers_fp, 1, ids)
+}
+pub fn Gl.bind_renderbuffer(gl: Gl, target: u32, rb: u32) needs { std.Unsafe, GlSys } { GlSys.gl_bind_renderbuffer(gl.bind_renderbuffer_fp, target, rb) }
+pub fn Gl.renderbuffer_storage(gl: Gl, target: u32, internal_fmt: u32, w: i32, h: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_renderbuffer_storage(gl.renderbuffer_storage_fp, target, internal_fmt, w, h)
+}
+
+pub fn Gl.draw_arrays(gl: Gl, mode: u32, first: i32, count: i32) needs { std.Unsafe, GlSys } { GlSys.gl_draw_arrays(gl.draw_arrays_fp, mode, first, count) }
+pub fn Gl.draw_arrays_instanced(gl: Gl, mode: u32, first: i32, count: i32, instance_count: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_draw_arrays_instanced(gl.draw_arrays_instanced_fp, mode, first, count, instance_count)
+}
+pub fn Gl.draw_elements(gl: Gl, mode: u32, count: i32, gl_type: u32, offset: u64) needs { std.Unsafe, GlSys } {
+    GlSys.gl_draw_elements(gl.draw_elements_fp, mode, count, gl_type, offset)
+}
+pub fn Gl.draw_elements_instanced(gl: Gl, mode: u32, count: i32, gl_type: u32, offset: u64, instance_count: i32) needs { std.Unsafe, GlSys } {
+    GlSys.gl_draw_elements_instanced(gl.draw_elements_instanced_fp, mode, count, gl_type, offset, instance_count)
+}
+
+pub fn Gl.compile_shader(gl: Gl, shader_type: u32, source: str) -> u32 needs { std.Unsafe, GlSys } fails { GlError } {
+    let stage = if shader_type == GL_VERTEX_SHADER { "vertex" } else if shader_type == GL_FRAGMENT_SHADER { "fragment" } else { "shader" }
+    let shader = gl.create_shader(shader_type)
+    if shader == 0u32 {
+        fail GlError.ShaderCompileFailed { stage, log: "glCreateShader returned 0" }
+    }
+    provide { std.mem.Arena } {
+        let c_src = try { std.ffi.CStr.from_str(source)? } catch {
+            std.Malformed { .. } => {
+                gl.delete_shader(shader)
+                fail GlError.ShaderCompileFailed { stage, log: "shader source contains interior NUL byte" }
+            }
+        }
+        let ptrs: [u64; 1] = [c_src.as_ptr()]
+        let lens: [i32; 1] = [source.len().to_i32()]
+        GlSys.gl_shader_source(gl.shader_source_fp, shader, 1, ptrs, lens)
+    }
+    GlSys.gl_compile_shader(gl.compile_shader_fp, shader)
+
+    let ok: i32 = 0
+    GlSys.gl_get_shaderiv(gl.get_shaderiv_fp, shader, GL_COMPILE_STATUS, mut ok)
+    if ok == 0 {
+        let log_len: i32 = 0
+        GlSys.gl_get_shaderiv(gl.get_shaderiv_fp, shader, GL_INFO_LOG_LENGTH, mut log_len)
+        let cap = if log_len > 1 { log_len.to_u64() } else { 512u64 }
+        let buf = Vec.filled<u8>(cap, 0u8)
+        let written: i32 = 0
+        GlSys.gl_get_shader_info_log(gl.get_shader_info_log_fp, shader, cap.to_i32(), mut written, mut buf)
+        gl.delete_shader(shader)
+        let n = if written > 0 { written.to_u64() } else { 0u64 }
+        let msg = try { std.text.from_utf8_slice(buf.view_of()[0u64..n])? } catch { std.Malformed { .. } => "invalid shader log" }
+        fail GlError.ShaderCompileFailed { stage, log: move msg }
+    }
+    shader
+}
+
+pub fn Gl.link_program(gl: Gl, vs_src: str, fs_src: str) -> u32 needs { std.Unsafe, GlSys } fails { GlError } {
+    let vs = gl.compile_shader(GL_VERTEX_SHADER, vs_src)?
+    let fs = try { gl.compile_shader(GL_FRAGMENT_SHADER, fs_src)? } catch {
+        e => {
+            gl.delete_shader(vs)
+            fail e
+        }
+    }
+    let prog = gl.create_program()
+    if prog == 0u32 {
+        gl.delete_shader(vs)
+        gl.delete_shader(fs)
+        fail GlError.ProgramLinkFailed { log: "glCreateProgram returned 0" }
+    }
+    gl.attach_shader(prog, vs)
+    gl.attach_shader(prog, fs)
+    GlSys.gl_link_program(gl.link_program_fp, prog)
+    gl.detach_shader(prog, vs)
+    gl.detach_shader(prog, fs)
+    gl.delete_shader(vs)
+    gl.delete_shader(fs)
+
+    let ok: i32 = 0
+    GlSys.gl_get_programiv(gl.get_programiv_fp, prog, GL_LINK_STATUS, mut ok)
+    if ok == 0 {
+        let log_len: i32 = 0
+        GlSys.gl_get_programiv(gl.get_programiv_fp, prog, GL_INFO_LOG_LENGTH, mut log_len)
+        let cap = if log_len > 1 { log_len.to_u64() } else { 512u64 }
+        let buf = Vec.filled<u8>(cap, 0u8)
+        let written: i32 = 0
+        GlSys.gl_get_program_info_log(gl.get_program_info_log_fp, prog, cap.to_i32(), mut written, mut buf)
+        gl.delete_program(prog)
+        let n = if written > 0 { written.to_u64() } else { 0u64 }
+        let msg = try { std.text.from_utf8_slice(buf.view_of()[0u64..n])? } catch { std.Malformed { .. } => "invalid program log" }
+        fail GlError.ProgramLinkFailed { log: move msg }
+    }
+    prog
+}
+
+pub fn Gl.renderer_info(gl: Gl) -> GlInfo needs { std.Unsafe, GlSys } {
+    GlInfo {
+        vendor: gl.get_gl_string(GL_VENDOR)
+        renderer: gl.get_gl_string(GL_RENDERER)
+        version: gl.get_gl_string(GL_VERSION)
+        glsl_version: gl.get_gl_string(GL_SHADING_LANGUAGE_VERSION)
+    }
+}
+
+pub fn Gl.read_pixels_rgba(gl: Gl, x: i32, y: i32, width: u32, height: u32) -> Vec<u8> needs { std.Unsafe, GlSys } {
+    let total = width.to_u64() * height.to_u64() * 4u64
+    let pixels = Vec.filled<u8>(total, 0u8)
+    gl.pixel_storei(GL_PACK_ALIGNMENT, 1)
+    GlSys.gl_read_pixels(gl.read_pixels_fp, x, y, width.to_i32(), height.to_i32(), GL_RGBA, GL_UNSIGNED_BYTE, mut pixels)
+    pixels
+}
+
+pub fn Gl.check_error(gl: Gl, label: str) needs { std.Unsafe, GlSys } fails { GlError } {
+    let code = gl.get_error()
+    if code != GL_NO_ERROR {
+        fail GlError.GlRuntimeError { label: label.clone(), code }
+    }
+}

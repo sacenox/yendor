@@ -1,0 +1,403 @@
+namespace gota.native_host
+
+@derive(Copy, Eq, Show)
+pub enum DoubleSidedMode {
+    Off
+    Always
+    Gltf
+}
+
+@derive(Copy)
+pub struct FallbackTextures {
+    pub white_srgb: u32
+    pub white_linear: u32
+    pub flat_normal: u32
+    pub black_srgb: u32
+}
+
+pub struct GlbMaterialGpu {
+    pub base_color: [f32; 4]
+    pub emissive: [f32; 3]
+    pub metallic: f32
+    pub roughness: f32
+    pub transmission: f32
+    pub alpha_mode: gota.gltf.AlphaMode
+    pub alpha_cutoff: f32
+    pub double_sided: bool
+    pub normal_scale: f32
+    pub has_normal_map: bool
+    pub base_map: u32
+    pub mr_map: u32
+    pub normal_map: u32
+    pub emissive_map: u32
+}
+
+pub struct GlbPartGpu {
+    pub part_index: u32
+    pub vao: u32
+    pub inst_vao: u32
+    pub count: i32
+    pub indexed: bool
+    pub mode: u32
+    pub node_matrix: [f32; 16]
+    pub material: GlbMaterialGpu
+}
+
+pub struct GlbAssetGpu {
+    pub parts: Vec<GlbPartGpu>
+    pub has_blend: bool
+    pub owned_vaos: Vec<u32>
+    pub owned_bufs: Vec<u32>
+    pub owned_texs: Vec<u32>
+}
+
+priv fn make_solid_tex(gl: gota.gl.Gl, r: u8, g: u8, b: u8, a: u8, srgb: bool) -> u32 needs { std.Unsafe, gota.gl.GlSys } {
+    let tex = gl.create_texture()
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, tex)
+    gl.pixel_storei(gota.gl.GL_UNPACK_ALIGNMENT, 1)
+    let px: [u8; 4] = [r, g, b, a]
+    let fmt = if srgb { gota.gl.GL_SRGB8_ALPHA8.to_i32() } else { gota.gl.GL_RGBA8.to_i32() }
+    gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, fmt, 1, 1, 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .Some(px))
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MIN_FILTER, gota.gl.GL_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_S, gota.gl.GL_REPEAT)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_T, gota.gl.GL_REPEAT)
+    tex
+}
+
+pub fn create_fallback_textures(gl: gota.gl.Gl) -> FallbackTextures needs { std.Unsafe, gota.gl.GlSys } {
+    FallbackTextures {
+        white_srgb: make_solid_tex(gl, 255u8, 255u8, 255u8, 255u8, true)
+        white_linear: make_solid_tex(gl, 255u8, 255u8, 255u8, 255u8, false)
+        flat_normal: make_solid_tex(gl, 128u8, 128u8, 255u8, 255u8, false)
+        black_srgb: make_solid_tex(gl, 0u8, 0u8, 0u8, 255u8, true)
+    }
+}
+
+pub fn destroy_fallback_textures(gl: gota.gl.Gl, fb: FallbackTextures) needs { std.Unsafe, gota.gl.GlSys } {
+    gl.delete_texture(fb.white_srgb)
+    gl.delete_texture(fb.white_linear)
+    gl.delete_texture(fb.flat_normal)
+    gl.delete_texture(fb.black_srgb)
+}
+
+priv fn upload_glb_image(gl: gota.gl.Gl, img_bytes: [u8], srgb: bool) -> u32 needs { std.Unsafe, gota.gl.GlSys } fails { HostError } {
+    let img = decode_image(img_bytes)?
+    let rgba: Vec<u8> = if img.channels == 1u8 {
+        expand_r8_to_rgba(img.pixels.view_of())
+    } else {
+        move img.pixels
+    }
+    let tex = gl.create_texture()
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, tex)
+    gl.pixel_storei(gota.gl.GL_UNPACK_ALIGNMENT, 1)
+    let fmt = if srgb { gota.gl.GL_SRGB8_ALPHA8.to_i32() } else { gota.gl.GL_RGBA8.to_i32() }
+    gl.tex_image_2d(gota.gl.GL_TEXTURE_2D, 0, fmt, img.width.to_i32(), img.height.to_i32(), 0, gota.gl.GL_RGBA, gota.gl.GL_UNSIGNED_BYTE, .Some(rgba.view_of()))
+    gl.generate_mipmap(gota.gl.GL_TEXTURE_2D)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MIN_FILTER, gota.gl.GL_LINEAR_MIPMAP_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_S, gota.gl.GL_REPEAT)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_T, gota.gl.GL_REPEAT)
+    tex
+}
+
+priv fn bind_part_vao(
+    gl: gota.gl.Gl,
+    vao: u32,
+    ibo: u32,
+    pos_vbo: u32,
+    nrm_vbo: u32,
+    uv_vbo: u32,
+    col_vbo: u32,
+    jnt_vbo: u32,
+    wgt_vbo: u32,
+    instance_vbo: u32,
+) needs { std.Unsafe, gota.gl.GlSys } {
+    gl.bind_vertex_array(vao)
+    if ibo != 0u32 {
+        gl.bind_buffer(gota.gl.GL_ELEMENT_ARRAY_BUFFER, ibo)
+    }
+    gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, pos_vbo)
+    gl.enable_vertex_attrib_array(0u32)
+    gl.vertex_attrib_pointer(0u32, 3, gota.gl.GL_FLOAT, false, 0, 0u64)
+
+    gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, nrm_vbo)
+    gl.enable_vertex_attrib_array(1u32)
+    gl.vertex_attrib_pointer(1u32, 3, gota.gl.GL_FLOAT, false, 0, 0u64)
+
+    gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, uv_vbo)
+    gl.enable_vertex_attrib_array(2u32)
+    gl.vertex_attrib_pointer(2u32, 2, gota.gl.GL_FLOAT, false, 0, 0u64)
+
+    gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, col_vbo)
+    gl.enable_vertex_attrib_array(3u32)
+    gl.vertex_attrib_pointer(3u32, 4, gota.gl.GL_FLOAT, false, 0, 0u64)
+
+    if jnt_vbo != 0u32 && wgt_vbo != 0u32 {
+        gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, jnt_vbo)
+        gl.enable_vertex_attrib_array(4u32)
+        gl.vertex_attrib_pointer(4u32, 4, gota.gl.GL_FLOAT, false, 0, 0u64)
+
+        gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, wgt_vbo)
+        gl.enable_vertex_attrib_array(5u32)
+        gl.vertex_attrib_pointer(5u32, 4, gota.gl.GL_FLOAT, false, 0, 0u64)
+    }
+
+    if instance_vbo != 0u32 {
+        gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, instance_vbo)
+        gl.enable_vertex_attrib_array(6u32)
+        gl.vertex_attrib_pointer(6u32, 4, gota.gl.GL_FLOAT, false, 48, 0u64)
+        gl.vertex_attrib_divisor(6u32, 1u32)
+
+        gl.enable_vertex_attrib_array(7u32)
+        gl.vertex_attrib_pointer(7u32, 4, gota.gl.GL_FLOAT, false, 48, 16u64)
+        gl.vertex_attrib_divisor(7u32, 1u32)
+
+        gl.enable_vertex_attrib_array(8u32)
+        gl.vertex_attrib_pointer(8u32, 4, gota.gl.GL_FLOAT, false, 48, 32u64)
+        gl.vertex_attrib_divisor(8u32, 1u32)
+    }
+    gl.bind_vertex_array(0u32)
+}
+
+priv fn make_f32_vbo(gl: gota.gl.Gl, data: [f32], mut owned: Vec<u32>) -> u32 needs { std.Unsafe, gota.gl.GlSys } {
+    let vbo = gl.create_buffer()
+    gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, vbo)
+    gl.buffer_data_f32(gota.gl.GL_ARRAY_BUFFER, data, gota.gl.GL_STATIC_DRAW)
+    owned.push(vbo)
+    vbo
+}
+
+pub fn upload_glb_bytes(
+    gl: gota.gl.Gl,
+    glb_bytes: [u8],
+    fb: FallbackTextures,
+    instance_vbo: u32,
+    ds_mode: DoubleSidedMode,
+) -> GlbAssetGpu needs { std.Unsafe, gota.gl.GlSys } fails { gota.gltf.GltfError, HostError } {
+    let doc = gota.gltf.parse_glb(glb_bytes)?
+
+    let srgb_img = Vec.filled<bool>(doc.images.len(), false)
+    for mi in 0u64..doc.materials.len() {
+        let m = doc.materials[mi]
+        if m.base_color_image >= 0 && m.base_color_image.to_u64() < srgb_img.len() {
+            srgb_img[m.base_color_image.to_u64()] = true
+        }
+        if m.emissive_image >= 0 && m.emissive_image.to_u64() < srgb_img.len() {
+            srgb_img[m.emissive_image.to_u64()] = true
+        }
+    }
+
+    let tex_ids = Vec.filled<u32>(doc.images.len(), 0u32)
+    let owned_texs: Vec<u32> = []
+    for ii in 0u64..doc.images.len() {
+        if doc.images[ii].bytes.len() > 0u64 {
+            let tid = upload_glb_image(gl, doc.images[ii].bytes.view_of(), srgb_img[ii])?
+            tex_ids[ii] = tid
+            owned_texs.push(tid)
+        }
+    }
+
+    let mats: Vec<GlbMaterialGpu> = []
+    for mi in 0u64..doc.materials.len() {
+        let m = doc.materials[mi]
+        let base_map = if m.base_color_image >= 0 && m.base_color_image.to_u64() < tex_ids.len() && tex_ids[m.base_color_image.to_u64()] != 0u32 {
+            tex_ids[m.base_color_image.to_u64()]
+        } else {
+            fb.white_srgb
+        }
+        let mr_map = if m.metallic_roughness_image >= 0 && m.metallic_roughness_image.to_u64() < tex_ids.len() && tex_ids[m.metallic_roughness_image.to_u64()] != 0u32 {
+            tex_ids[m.metallic_roughness_image.to_u64()]
+        } else {
+            fb.white_linear
+        }
+        let has_norm = m.normal_image >= 0 && m.normal_image.to_u64() < tex_ids.len() && tex_ids[m.normal_image.to_u64()] != 0u32
+        let normal_map = if has_norm { tex_ids[m.normal_image.to_u64()] } else { fb.flat_normal }
+        let has_em_val = m.emissive_factor[0u64] > 0.0f32 || m.emissive_factor[1u64] > 0.0f32 || m.emissive_factor[2u64] > 0.0f32
+        let emissive_map = if m.emissive_image >= 0 && m.emissive_image.to_u64() < tex_ids.len() && tex_ids[m.emissive_image.to_u64()] != 0u32 {
+            tex_ids[m.emissive_image.to_u64()]
+        } else if has_em_val {
+            fb.white_srgb
+        } else {
+            fb.black_srgb
+        }
+        let ds = match ds_mode {
+            .Always => true
+            .Gltf => m.double_sided
+            .Off => m.double_sided && (m.transmission_factor > 0.001f32 || (m.alpha_mode is .Blend))
+        }
+        mats.push(GlbMaterialGpu {
+            base_color: m.base_color_factor
+            emissive: [
+                m.emissive_factor[0u64] * m.emissive_strength,
+                m.emissive_factor[1u64] * m.emissive_strength,
+                m.emissive_factor[2u64] * m.emissive_strength,
+            ]
+            metallic: m.metallic_factor
+            roughness: m.roughness_factor
+            transmission: m.transmission_factor
+            alpha_mode: m.alpha_mode
+            alpha_cutoff: m.alpha_cutoff
+            double_sided: ds
+            normal_scale: m.normal_scale
+            has_normal_map: has_norm
+            base_map
+            mr_map
+            normal_map
+            emissive_map
+        })
+    }
+
+    let default_mat = GlbMaterialGpu {
+        base_color: [0.8f32, 0.8f32, 0.8f32, 1.0f32]
+        emissive: [0.0f32, 0.0f32, 0.0f32]
+        metallic: 0.0f32
+        roughness: 0.7f32
+        transmission: 0.0f32
+        alpha_mode: .Opaque
+        alpha_cutoff: 0.5f32
+        double_sided: ds_mode is .Always
+        normal_scale: 1.0f32
+        has_normal_map: false
+        base_map: fb.white_srgb
+        mr_map: fb.white_linear
+        normal_map: fb.flat_normal
+        emissive_map: fb.black_srgb
+    }
+
+    let parts: Vec<GlbPartGpu> = []
+    let owned_vaos: Vec<u32> = []
+    let owned_bufs: Vec<u32> = []
+    let has_blend = false
+
+    for ni in 0u64..doc.nodes.len() {
+        let node = doc.nodes[ni]
+        if node.mesh < 0 || node.mesh.to_u64() >= doc.meshes.len() {
+            continue
+        }
+        let mesh = doc.meshes[node.mesh.to_u64()]
+        let part_mat = if node.skin >= 0 { gota.gltf.identity_mat4() } else { node.world_matrix }
+
+        for pi in 0u64..mesh.primitives.len() {
+            let prim = mesh.primitives[pi]
+            if prim.vertex_count == 0u32 { continue }
+            let pos_vbo = make_f32_vbo(gl, prim.positions.view_of(), mut owned_bufs)
+            let nrm_vbo = make_f32_vbo(gl, prim.normals.view_of(), mut owned_bufs)
+            let uv_vbo = make_f32_vbo(gl, prim.uvs.view_of(), mut owned_bufs)
+            let col_vbo = make_f32_vbo(gl, prim.colors.view_of(), mut owned_bufs)
+            let jnt_vbo: u32 = if prim.has_skin && prim.joints.len() > 0u64 {
+                make_f32_vbo(gl, prim.joints.view_of(), mut owned_bufs)
+            } else {
+                0u32
+            }
+            let wgt_vbo: u32 = if prim.has_skin && prim.weights.len() > 0u64 {
+                make_f32_vbo(gl, prim.weights.view_of(), mut owned_bufs)
+            } else {
+                0u32
+            }
+
+            let ibo: u32 = 0u32
+            let indexed = prim.indices.len() > 0u64
+            let count: i32 = if indexed {
+                let ib = gl.create_buffer()
+                gl.bind_buffer(gota.gl.GL_ELEMENT_ARRAY_BUFFER, ib)
+                gl.buffer_data_u32(gota.gl.GL_ELEMENT_ARRAY_BUFFER, prim.indices.view_of(), gota.gl.GL_STATIC_DRAW)
+                owned_bufs.push(ib)
+                ibo = ib
+                prim.indices.len().to_i32()
+            } else {
+                prim.vertex_count.to_i32()
+            }
+
+            let vao = gl.create_vertex_array()
+            bind_part_vao(gl, vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, 0u32)
+            owned_vaos.push(vao)
+
+            let inst_vao = gl.create_vertex_array()
+            bind_part_vao(gl, inst_vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, instance_vbo)
+            owned_vaos.push(inst_vao)
+
+            let mat = if prim.material_index >= 0 && prim.material_index.to_u64() < mats.len() {
+                mats[prim.material_index.to_u64()]
+            } else {
+                default_mat
+            }
+            if mat.alpha_mode is .Blend {
+                has_blend = true
+            }
+
+            let part_index = parts.len().to_u32()
+            parts.push(GlbPartGpu {
+                part_index
+                vao
+                inst_vao
+                count
+                indexed
+                mode: prim.mode
+                node_matrix: part_mat
+                material: mat
+            })
+        }
+    }
+
+    GlbAssetGpu {
+        parts: move parts
+        has_blend
+        owned_vaos: move owned_vaos
+        owned_bufs: move owned_bufs
+        owned_texs: move owned_texs
+    }
+}
+
+pub fn destroy_glb_asset(gl: gota.gl.Gl, mut asset: GlbAssetGpu) needs { std.Unsafe, gota.gl.GlSys } {
+    for i in 0u64..asset.owned_vaos.len() { gl.delete_vertex_array(asset.owned_vaos[i]) }
+    for i in 0u64..asset.owned_bufs.len() { gl.delete_buffer(asset.owned_bufs[i]) }
+    for i in 0u64..asset.owned_texs.len() { gl.delete_texture(asset.owned_texs[i]) }
+    asset.owned_vaos.clear()
+    asset.owned_bufs.clear()
+    asset.owned_texs.clear()
+    asset.parts.clear()
+}
+
+pub struct ManifestAssetSpec {
+    pub id: u32
+    pub path: str
+    pub double_sided: DoubleSidedMode
+}
+
+pub fn parse_asset_manifest(json_bytes: [u8]) -> Vec<ManifestAssetSpec> fails { HostError } {
+    let out: Vec<ManifestAssetSpec> = []
+    let parsed: Result<(), std.json.Bad> = try {
+        let cur = std.json.Cursor.new(json_bytes)
+        while true {
+            match cur.next_elem()? {
+                .Some(el) => {
+                    let id = el.u64_or("id", 0u64)?.to_u32()
+                    let path = el.str_or("path", "")?
+                    let ds = DoubleSidedMode.Off
+                    match el.opt_field("doubleSided")? {
+                        .Some(df) => {
+                            let k = df.kind()?
+                            if k == std.json.Kind.Bool {
+                                ds = if df.as_bool()? { .Always } else { .Off }
+                            } else if k == std.json.Kind.Str {
+                                if df.as_str()? == "gltf" { ds = .Gltf }
+                            }
+                        }
+                        .None => {}
+                    }
+                    if id > 0u32 && path.len() > 0u64 {
+                        out.push(ManifestAssetSpec { id, path: move path, double_sided: ds })
+                    }
+                }
+                .None => break
+            }
+        }
+    }
+    match parsed {
+        .Ok(_) => out
+        .Err(_) => fail HostError.MalformedPng { detail: "invalid asset manifest.json" }
+    }
+}

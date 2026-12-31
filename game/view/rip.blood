@@ -154,7 +154,7 @@ pub fn emit_rip_monolith_frame(
     sp += push_sprite_solid(mut w, mut data, pack_r.x + inner_pad, pack_r.y + div_off_y, pack_r.w - inner_pad * 2.0, 1.8 * sc, 0.74, 0.14, 0.16, 0.85)
     sp += push_stone_tablet_sprite(mut w, mut data, score_r, frame_bp, 1.02, 0.98, 1.00, 0.98)
     sp += push_sprite_solid(mut w, mut data, score_r.x + inner_pad, score_r.y + div_off_y, score_r.w - inner_pad * 2.0, 1.8 * sc, 0.74, 0.14, 0.16, 0.85)
-    sp += push_stone_button_sprite(mut w, mut data, btn, hov, true)
+    sp += push_stone_button_sprite(mut w, mut data, btn, if hov { .Hot } else { .Primary })
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
     let ui_off = w.data_len.to_u32()

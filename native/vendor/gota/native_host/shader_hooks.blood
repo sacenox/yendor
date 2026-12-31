@@ -1,0 +1,134 @@
+namespace gota.native_host
+
+pub struct ShaderHooks {
+    pub world_custom_fs: str = ""
+    pub glb_pre_sample_fs: str = ""
+    pub glb_custom_fs: str = ""
+    pub post_pbr_hook: str = ""
+    pub post_process_fs: str = ""
+    pub sprite2d_custom_fs: str = ""
+}
+
+pub fn default_shader_hooks() -> ShaderHooks {
+    ShaderHooks {}
+}
+
+priv const DEFAULT_WORLD_CUSTOM_HOOK: str = "
+bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+"
+
+priv const DEFAULT_GLB_PRE_SAMPLE_HOOK: str = "
+bool evalGlbPreSample(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec2 uv, vec4 color, vec3 emissive, float time, float isSkinned, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+"
+
+priv const DEFAULT_GLB_CUSTOM_HOOK: str = "
+bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, float isSkinned, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+"
+
+priv const DEFAULT_POST_PBR_HOOK: str = "
+vec3 evalPostPbr(int shadingId, vec3 lit, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float ao, float metallic, float roughness, float shadow, float time, float isSkinned) {
+  return lit;
+}
+"
+
+priv const DEFAULT_POST_PROCESS_HOOK: str = "
+vec3 evalPostProcess(vec3 color, vec2 uv, float time, vec2 resolution) {
+  return color;
+}
+"
+
+priv const DEFAULT_SPRITE2D_CUSTOM_HOOK: str = "
+vec4 evalCustomSprite2D(vec4 color, vec2 uv, vec3 worldPos, int flags, float flash) {
+  return color;
+}
+"
+
+priv fn has_non_space(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    for i in 0u64..b.len() {
+        let c = b[i]
+        if c != 32u8 && c != 9u8 && c != 10u8 && c != 13u8 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn resolve_post_hook(snippet: str) -> str {
+    if !has_non_space(snippet) {
+        return DEFAULT_POST_PROCESS_HOOK
+    }
+    if snippet.contains("evalPostProcess") {
+        return snippet.clone()
+    }
+    let out = "vec3 evalPostProcess(vec3 color, vec2 uv, float time, vec2 resolution) {\n"
+    out.push(snippet)
+    out.push("\nreturn color;\n}\n")
+    out
+}
+
+priv fn resolve_sprite2d_hook(snippet: str) -> str {
+    if !has_non_space(snippet) {
+        return DEFAULT_SPRITE2D_CUSTOM_HOOK
+    }
+    if snippet.contains("evalCustomSprite2D") {
+        return snippet.clone()
+    }
+    let out = "vec4 evalCustomSprite2D(vec4 color, vec2 uv, vec3 worldPos, int flags, float flash) {\n"
+    out.push(snippet)
+    out.push("\nreturn color;\n}\n")
+    out
+}
+
+pub fn build_world3d_fs(world_custom_fs: str) -> str {
+    let out = ""
+    out.push(WORLD3D_FS_HEAD)
+    out.push(if has_non_space(world_custom_fs) { world_custom_fs } else { DEFAULT_WORLD_CUSTOM_HOOK })
+    out.push(WORLD3D_FS_TAIL)
+    out
+}
+
+pub fn build_glb3d_fs(glb_pre_sample_fs: str, glb_custom_fs: str, post_pbr_hook: str) -> str {
+    let out = ""
+    out.push(GLB3D_FS_HEAD)
+    out.push(if has_non_space(glb_pre_sample_fs) { glb_pre_sample_fs } else { DEFAULT_GLB_PRE_SAMPLE_HOOK })
+    out.push("\n")
+    out.push(if has_non_space(glb_custom_fs) { glb_custom_fs } else { DEFAULT_GLB_CUSTOM_HOOK })
+    out.push("\n")
+    out.push(if has_non_space(post_pbr_hook) { post_pbr_hook } else { DEFAULT_POST_PBR_HOOK })
+    out.push(GLB3D_FS_TAIL)
+    out
+}
+
+pub fn build_post3d_fs(post_process_fs: str) -> str {
+    let out = ""
+    out.push(POST_3D_COMPOSITE_FS_HEAD)
+    out.push(resolve_post_hook(post_process_fs))
+    out.push(POST_3D_COMPOSITE_FS_TAIL)
+    out
+}
+
+pub fn build_post_comp_fs(post_process_fs: str) -> str {
+    let out = ""
+    out.push(POST_COMPOSITE_FS_HEAD)
+    out.push(resolve_post_hook(post_process_fs))
+    out.push(POST_COMPOSITE_FS_TAIL)
+    out
+}
+
+pub fn build_sprite2d_fs(sprite2d_custom_fs: str) -> str {
+    let out = ""
+    out.push(SPRITE2D_FS_HEAD)
+    out.push(resolve_sprite2d_hook(sprite2d_custom_fs))
+    out.push(SPRITE2D_FS_TAIL)
+    out
+}

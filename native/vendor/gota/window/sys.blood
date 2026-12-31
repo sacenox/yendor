@@ -1,0 +1,115 @@
+namespace gota.window
+
+@repr(C) @derive(Copy)
+pub struct PollFd {
+    pub fd: i32
+    pub events: i16
+    pub revents: i16
+}
+
+@repr(C) @derive(Copy)
+pub struct XColor {
+    pub pixel: u64
+    pub red: u16
+    pub green: u16
+    pub blue: u16
+    pub flags: i8
+    pub pad: i8
+}
+
+@repr(C) @derive(Copy)
+pub struct XIEventMask {
+    pub deviceid: i32
+    pub mask_len: i32
+    pub mask: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct WlMessage {
+    pub name: u64
+    pub signature: u64
+    pub types: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct WlInterface {
+    pub name: u64
+    pub version: i32
+    pub method_count: i32
+    pub methods: u64
+    pub event_count: i32
+    pub events: u64
+}
+
+pub shareable extern service WindowSys {
+    fn calloc(nmemb: u64, size: u64) -> u64 = "calloc"
+    fn free(ptr: u64) = "free"
+    fn mmap(addr: u64, len: u64, prot: i32, flags: i32, fd: i32, offset: i64) -> u64 = "mmap"
+    fn munmap(addr: u64, len: u64) -> i32 = "munmap"
+    fn close_fd(fd: i32) -> i32 = "close"
+    fn poll(mut fds: [PollFd], nfds: u64, timeout: i32) -> i32 = "poll"
+
+    @c_symbol("gota_window_wl_dispatch")
+    fn wl_dispatch_sym() -> std.ffi.CFn<fn(u64, u64, u32, u64, u64) -> i32>
+
+    @indirect fn x_open_display(fp: u64, name: u64) -> u64
+    @indirect fn x_close_display(fp: u64, dpy: u64) -> i32
+    @indirect fn x_default_screen(fp: u64, dpy: u64) -> i32
+    @indirect fn x_root_window(fp: u64, dpy: u64, screen: i32) -> u64
+    @indirect fn x_create_simple_window(fp: u64, dpy: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, border_w: u32, border: u64, bg: u64) -> u64
+    @indirect fn x_destroy_window(fp: u64, dpy: u64, win: u64) -> i32
+    @indirect fn x_store_name(fp: u64, dpy: u64, win: u64, name: std.ffi.CStr) -> i32
+    @indirect fn x_select_input(fp: u64, dpy: u64, win: u64, mask: i64) -> i32
+    @indirect fn x_map_window(fp: u64, dpy: u64, win: u64) -> i32
+    @indirect fn x_flush(fp: u64, dpy: u64) -> i32
+    @indirect fn x_sync(fp: u64, dpy: u64, discard: i32) -> i32
+    @indirect fn x_pending(fp: u64, dpy: u64) -> i32
+    @indirect fn x_next_event(fp: u64, dpy: u64, ev: u64) -> i32
+    @indirect fn x_intern_atom(fp: u64, dpy: u64, name: std.ffi.CStr, only_if_exists: i32) -> u64
+    @indirect fn x_set_wm_protocols(fp: u64, dpy: u64, win: u64, @ptr protos: [u64], count: i32) -> i32
+    @indirect fn x_lookup_keysym(fp: u64, ev: u64, index: i32) -> u64
+    @indirect fn x_get_event_data(fp: u64, dpy: u64, cookie: u64) -> i32
+    @indirect fn x_free_event_data(fp: u64, dpy: u64, cookie: u64)
+    @indirect fn x_query_extension(fp: u64, dpy: u64, name: std.ffi.CStr, mut major: i32, mut first_ev: i32, mut first_err: i32) -> i32
+    @indirect fn x_grab_pointer(fp: u64, dpy: u64, grab_win: u64, owner_events: i32, event_mask: u32, ptr_mode: i32, kbd_mode: i32, confine_to: u64, cursor: u64, time: u64) -> i32
+    @indirect fn x_ungrab_pointer(fp: u64, dpy: u64, time: u64) -> i32
+    @indirect fn x_warp_pointer(fp: u64, dpy: u64, src_w: u64, dst_w: u64, src_x: i32, src_y: i32, src_w_px: u32, src_h_px: u32, dst_x: i32, dst_y: i32) -> i32
+    @indirect fn x_create_bitmap_from_data(fp: u64, dpy: u64, drawable: u64, @ptr data: [u8], w: u32, h: u32) -> u64
+    @indirect fn x_create_pixmap_cursor(fp: u64, dpy: u64, source: u64, mask: u64, fg: XColor, bg: XColor, x: u32, y: u32) -> u64
+    @indirect fn x_create_font_cursor(fp: u64, dpy: u64, shape: u32) -> u64
+    @indirect fn x_define_cursor(fp: u64, dpy: u64, win: u64, cursor: u64) -> i32
+    @indirect fn x_undefine_cursor(fp: u64, dpy: u64, win: u64) -> i32
+    @indirect fn x_free_cursor(fp: u64, dpy: u64, cursor: u64) -> i32
+    @indirect fn x_free_pixmap(fp: u64, dpy: u64, pixmap: u64) -> i32
+
+    @indirect fn xi_query_version(fp: u64, dpy: u64, mut major: i32, mut minor: i32) -> i32
+    @indirect fn xi_select_events(fp: u64, dpy: u64, win: u64, mut masks: XIEventMask, num_masks: i32) -> i32
+
+    @indirect fn wl_display_connect(fp: u64, name: u64) -> u64
+    @indirect fn wl_display_disconnect(fp: u64, display: u64)
+    @indirect fn wl_display_roundtrip(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_dispatch_pending(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_flush(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_get_fd(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_prepare_read(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_read_events(fp: u64, display: u64) -> i32
+    @indirect fn wl_display_cancel_read(fp: u64, display: u64)
+    @indirect fn wl_proxy_marshal_array_flags(fp: u64, proxy: u64, opcode: u32, iface: u64, version: u32, flags: u32, @ptr args: [u64]) -> u64
+    @indirect fn wl_proxy_add_dispatcher(fp: u64, proxy: u64, dispatcher: u64, dispatcher_data: u64, user_data: u64) -> i32
+    @indirect fn wl_proxy_destroy(fp: u64, proxy: u64)
+    @indirect fn wl_proxy_get_version(fp: u64, proxy: u64) -> u32
+
+    @indirect fn wl_egl_window_create(fp: u64, surface: u64, width: i32, height: i32) -> u64
+    @indirect fn wl_egl_window_resize(fp: u64, egl_window: u64, width: i32, height: i32, dx: i32, dy: i32)
+    @indirect fn wl_egl_window_destroy(fp: u64, egl_window: u64)
+
+    @indirect fn xkb_context_new(fp: u64, flags: u32) -> u64
+    @indirect fn xkb_context_unref(fp: u64, ctx: u64)
+    @indirect fn xkb_keymap_new_from_string(fp: u64, ctx: u64, map_str: u64, fmt: u32, flags: u32) -> u64
+    @indirect fn xkb_keymap_unref(fp: u64, keymap: u64)
+    @indirect fn xkb_state_new(fp: u64, keymap: u64) -> u64
+    @indirect fn xkb_state_unref(fp: u64, state: u64)
+    @indirect fn xkb_state_update_mask(fp: u64, state: u64, dep: u32, lat: u32, locked: u32, dep_grp: u32, lat_grp: u32, locked_grp: u32) -> u32
+    @indirect fn xkb_state_key_get_one_sym(fp: u64, state: u64, keycode: u32) -> u32
+    @indirect fn xkb_state_mod_name_is_active(fp: u64, state: u64, name: std.ffi.CStr, mod_type: u32) -> i32
+}

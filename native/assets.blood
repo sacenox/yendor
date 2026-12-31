@@ -1,0 +1,135 @@
+namespace yendor_native
+
+pub const AUDIO_CUE_FILES: [str; 15] = [
+    "audio/step.wav",
+    "audio/swing.wav",
+    "audio/hit.wav",
+    "audio/hurt.wav",
+    "audio/kill.wav",
+    "audio/gold.wav",
+    "audio/pickup.wav",
+    "audio/quaff.wav",
+    "audio/scroll.wav",
+    "audio/zap.wav",
+    "audio/trap.wav",
+    "audio/stairs.wav",
+    "audio/amulet.wav",
+    "audio/death.wav",
+    "audio/ui.wav",
+]
+
+pub fn resolve_web_dir() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    match std.sys.Env.var("YENDOR_ASSETS_DIR") {
+        .Some(v) => {
+            let trimmed = v.trim()
+            if trimmed.len() > 0u64 && std.sys.Fs.exists(std.path.join(trimmed, "models/manifest.json"))? {
+                return trimmed.clone()
+            }
+        }
+        .None => {}
+    }
+    if std.sys.Fs.exists("web/models/manifest.json")? {
+        return "web"
+    }
+    if std.sys.Fs.exists("../web/models/manifest.json")? {
+        return "../web"
+    }
+    if std.sys.Fs.exists("../../web/models/manifest.json")? {
+        return "../../web"
+    }
+    "web"
+}
+
+pub fn parse_yendor_manifest(json_bytes: [u8]) -> Vec<gota.native_host.ManifestAssetSpec> fails { gota.native_host.HostError } {
+    let out: Vec<gota.native_host.ManifestAssetSpec> = []
+    let parsed: Result<(), std.json.Bad> = try {
+        let cur = std.json.Cursor.new(json_bytes)
+        while true {
+            match cur.next_elem()? {
+                .Some(el) => {
+                    let has_id = false
+                    let id: u32 = 0u32
+                    match el.opt_field("id")? {
+                        .Some(idf) => {
+                            id = idf.as_u64()?.to_u32()
+                            has_id = true
+                        }
+                        .None => {}
+                    }
+                    let path = el.str_or("path", "")?
+                    let ds = gota.native_host.DoubleSidedMode.Off
+                    match el.opt_field("doubleSided")? {
+                        .Some(df) => {
+                            let k = df.kind()?
+                            if k == std.json.Kind.Bool {
+                                ds = if df.as_bool()? { .Always } else { .Off }
+                            } else if k == std.json.Kind.Str {
+                                if df.as_str()? == "gltf" { ds = .Gltf }
+                            }
+                        }
+                        .None => {}
+                    }
+                    if has_id && path.len() > 0u64 {
+                        out.push(gota.native_host.ManifestAssetSpec { id, path: move path, double_sided: ds })
+                    }
+                }
+                .None => break
+            }
+        }
+    }
+    match parsed {
+        .Ok(_) => out
+        .Err(_) => fail gota.native_host.HostError.MalformedPng { detail: "invalid models/manifest.json" }
+    }
+}
+
+pub fn load_yendor_models(
+    mut r3d: gota.native_host.Renderer3D,
+    gl: gota.gl.Gl,
+    web_dir: str,
+) -> u32 needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError, gota.gltf.GltfError, gota.native_host.HostError } {
+    let manifest_path = std.path.join(web_dir, "models/manifest.json")
+    let raw = std.sys.Fs.read(manifest_path)?
+    let specs = parse_yendor_manifest(raw.view_of())?
+    let loaded: u32 = 0u32
+    for i in 0u64..specs.len() {
+        let sp = specs[i]
+        let full = std.path.join(web_dir, sp.path)
+        r3d.load_glb_asset_file(gl, sp.id, full, sp.double_sided)?
+        loaded += 1u32
+    }
+    loaded
+}
+
+pub fn load_yendor_textures(
+    mut r3d: gota.native_host.Renderer3D,
+    gl: gota.gl.Gl,
+    web_dir: str,
+) needs { std.Unsafe, std.sys.Fs, gota.gl.GlSys } fails { std.sys.IoError, gota.native_host.HostError } {
+    let font_png = std.sys.Fs.read(std.path.join(web_dir, "textures/font-sdf.png"))?
+    r3d.upload_texture_png(
+        gl,
+        gota.font.FONT_TEX_ID,
+        font_png.view_of(),
+        gota.native_host.TextureOptions { format: .SdfR8, premultiply_alpha: false },
+    )?
+
+    let atlas_png = std.sys.Fs.read(std.path.join(web_dir, "textures/ui-atlas.png"))?
+    r3d.upload_texture_png(
+        gl,
+        yendor.UI_ATLAS_TEX_ID,
+        atlas_png.view_of(),
+        gota.native_host.TextureOptions { format: .Rgba8, premultiply_alpha: true, srgb: false, nearest: false, clamp: true },
+    )?
+}
+
+pub fn load_yendor_audio_clips(web_dir: str) -> Vec<gota.audio_out.AudioClip> needs { std.sys.Fs } fails { std.sys.IoError, gota.audio_out.AudioError } {
+    let clips: Vec<gota.audio_out.AudioClip> = Vec.with_capacity(15u64)
+    for i in 0u64..15u64 {
+        let wav_path = std.path.join(web_dir, AUDIO_CUE_FILES[i])
+        let wav = std.sys.Fs.read(wav_path)?
+        let clip = gota.audio_out.decode_wav(wav.view_of(), gota.audio_out.DEFAULT_SAMPLE_RATE)?
+        clips.push(move clip)
+    }
+    clips
+}

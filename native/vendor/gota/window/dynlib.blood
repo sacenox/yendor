@@ -1,0 +1,112 @@
+namespace gota.window
+
+pub const RTLD_LAZY: i32 = 1
+pub const RTLD_NOW: i32 = 2
+pub const RTLD_LOCAL: i32 = 0
+
+pub shareable extern service Dl {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn dlclose(handle: u64) -> i32 = "dlclose"
+    fn dlerror() -> u64 = "dlerror"
+}
+
+pub struct DynLib {
+    priv handle: u64
+    pub name: str
+}
+
+pub fn read_cstr(addr: u64) -> str needs { std.Unsafe } {
+    if addr == 0u64 {
+        return ""
+    }
+    let ptr = std.ffi.Ptr.from_raw<u8>(addr)
+    let buf = std.bytes.Bytes.with_capacity(64)
+    let i: u64 = 0
+    while i < 65536u64 {
+        let b = ptr.read_at(i)
+        if b == 0u8 {
+            break
+        }
+        buf.push_byte(b)
+        i += 1
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "<invalid-utf8>" }
+}
+
+pub fn last_dl_error() -> str needs { std.Unsafe, Dl } {
+    let err_ptr = Dl.dlerror()
+    if err_ptr == 0u64 {
+        return "unknown dlopen error"
+    }
+    read_cstr(err_ptr)
+}
+
+pub fn DynLib.open(name: str) -> DynLib needs { std.Unsafe, Dl } fails { WindowError } {
+    let _ = Dl.dlerror()
+    let handle: u64 = provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+            std.Malformed { .. } => fail WindowError.LibraryLoadFailed {
+                name: name.clone()
+                detail: "library name contains interior NUL byte"
+            }
+        }
+        Dl.dlopen(c_name, RTLD_NOW | RTLD_LOCAL)
+    }
+    if handle == 0u64 {
+        let detail = last_dl_error()
+        fail WindowError.LibraryLoadFailed { name: name.clone(), detail: move detail }
+    }
+    DynLib { handle, name: name.clone() }
+}
+
+pub fn DynLib.sym(lib: DynLib, symbol: str) -> u64 needs { std.Unsafe, Dl } fails { WindowError } {
+    if lib.handle == 0u64 {
+        fail WindowError.InvalidState { detail: "cannot resolve symbol on closed dynamic library" }
+    }
+    let _ = Dl.dlerror()
+    let addr: u64 = provide { std.mem.Arena } {
+        let c_sym = try { std.ffi.CStr.from_str(symbol)? } catch {
+            std.Malformed { .. } => fail WindowError.SymbolMissing {
+                library: lib.name.clone()
+                symbol: symbol.clone()
+            }
+        }
+        Dl.dlsym(lib.handle, c_sym)
+    }
+    if addr == 0u64 {
+        fail WindowError.SymbolMissing {
+            library: lib.name.clone()
+            symbol: symbol.clone()
+        }
+    }
+    addr
+}
+
+pub fn DynLib.sym_opt(lib: DynLib, symbol: str) -> u64 needs { std.Unsafe, Dl } {
+    if lib.handle == 0u64 {
+        return 0u64
+    }
+    let _ = Dl.dlerror()
+    provide { std.mem.Arena } {
+        let c_sym = try { std.ffi.CStr.from_str(symbol)? } catch {
+            std.Malformed { .. } => return 0u64
+        }
+        Dl.dlsym(lib.handle, c_sym)
+    }
+}
+
+pub fn DynLib.is_open(lib: DynLib) -> bool {
+    lib.handle != 0u64
+}
+
+pub fn DynLib.raw_handle(lib: DynLib) -> u64 {
+    lib.handle
+}
+
+pub fn DynLib.close(mut lib: DynLib) needs { Dl } {
+    if lib.handle != 0u64 {
+        let _ = Dl.dlclose(lib.handle)
+        lib.handle = 0u64
+    }
+}

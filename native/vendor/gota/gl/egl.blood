@@ -1,0 +1,409 @@
+namespace gota.gl
+
+priv struct EglProcs {
+    pub get_platform_display: u64
+    pub get_display: u64
+    pub initialize: u64
+    pub terminate: u64
+    pub bind_api: u64
+    pub choose_config: u64
+    pub create_context: u64
+    pub destroy_context: u64
+    pub create_window_surface: u64
+    pub create_pbuffer_surface: u64
+    pub destroy_surface: u64
+    pub make_current: u64
+    pub swap_buffers: u64
+    pub swap_interval: u64
+    pub get_proc_address: u64
+    pub get_error: u64
+    pub query_string: u64
+}
+
+pub struct GlContext {
+    priv egl_lib: u64
+    priv gles_lib: u64
+    priv wl_egl_lib: u64
+    priv wl_egl_resize_fp: u64
+    priv egl: EglProcs
+    pub gl: Gl
+    pub display: u64
+    pub config: u64
+    pub context: u64
+    pub surface: u64
+    pub target: gota.window.NativeSurface
+    pub width: u32
+    pub height: u32
+    pub vsync: bool
+    pub major: i32
+    pub minor: i32
+}
+
+priv fn load_egl_procs(lib: u64) -> EglProcs needs { std.Unsafe, GlSys } fails { GlError } {
+    EglProcs {
+        get_platform_display: dl_sym_opt(lib, "eglGetPlatformDisplay")
+        get_display: dl_sym(lib, "libEGL.so.1", "eglGetDisplay")?
+        initialize: dl_sym(lib, "libEGL.so.1", "eglInitialize")?
+        terminate: dl_sym(lib, "libEGL.so.1", "eglTerminate")?
+        bind_api: dl_sym(lib, "libEGL.so.1", "eglBindAPI")?
+        choose_config: dl_sym(lib, "libEGL.so.1", "eglChooseConfig")?
+        create_context: dl_sym(lib, "libEGL.so.1", "eglCreateContext")?
+        destroy_context: dl_sym(lib, "libEGL.so.1", "eglDestroyContext")?
+        create_window_surface: dl_sym(lib, "libEGL.so.1", "eglCreateWindowSurface")?
+        create_pbuffer_surface: dl_sym(lib, "libEGL.so.1", "eglCreatePbufferSurface")?
+        destroy_surface: dl_sym(lib, "libEGL.so.1", "eglDestroySurface")?
+        make_current: dl_sym(lib, "libEGL.so.1", "eglMakeCurrent")?
+        swap_buffers: dl_sym(lib, "libEGL.so.1", "eglSwapBuffers")?
+        swap_interval: dl_sym(lib, "libEGL.so.1", "eglSwapInterval")?
+        get_proc_address: dl_sym(lib, "libEGL.so.1", "eglGetProcAddress")?
+        get_error: dl_sym(lib, "libEGL.so.1", "eglGetError")?
+        query_string: dl_sym(lib, "libEGL.so.1", "eglQueryString")?
+    }
+}
+
+priv fn egl_err(egl: EglProcs, step: str) -> GlError needs { std.Unsafe, GlSys } {
+    let code = GlSys.egl_get_error(egl.get_error)
+    GlError.EglFailed { step: step.clone(), code }
+}
+
+priv fn acquire_display(egl: EglProcs, target: gota.window.NativeSurface) -> u64 needs { std.Unsafe, GlSys } {
+    let dpy: u64 = 0u64
+    match target {
+        .Wayland { display, .. } => {
+            if egl.get_platform_display != 0u64 {
+                dpy = GlSys.egl_get_platform_display(egl.get_platform_display, EGL_PLATFORM_WAYLAND_KHR, display, .None)
+            }
+            if dpy == 0u64 {
+                dpy = GlSys.egl_get_display(egl.get_display, display)
+            }
+        }
+        .X11 { display, .. } => {
+            if egl.get_platform_display != 0u64 {
+                dpy = GlSys.egl_get_platform_display(egl.get_platform_display, EGL_PLATFORM_X11_KHR, display, .None)
+            }
+            if dpy == 0u64 {
+                dpy = GlSys.egl_get_display(egl.get_display, display)
+            }
+        }
+        .Headless => {
+            if egl.get_platform_display != 0u64 {
+                dpy = GlSys.egl_get_platform_display(egl.get_platform_display, EGL_PLATFORM_SURFACELESS_MESA, 0u64, .None)
+            }
+            if dpy == 0u64 {
+                dpy = GlSys.egl_get_display(egl.get_display, 0u64)
+            }
+        }
+    }
+    dpy
+}
+
+pub fn GlContext.create(
+    target: gota.window.NativeSurface,
+    width: u32,
+    height: u32,
+    vsync: bool,
+) -> GlContext needs { std.Unsafe, GlSys } fails { GlError } {
+    let egl_lib = dl_open("libEGL.so.1")?
+    let gles_lib = try { dl_open("libGLESv2.so.2")? } catch {
+        e => {
+            let _ = GlSys.dlclose(egl_lib)
+            fail e
+        }
+    }
+    let egl = try { load_egl_procs(egl_lib)? } catch {
+        e => {
+            let _ = GlSys.dlclose(gles_lib)
+            let _ = GlSys.dlclose(egl_lib)
+            fail e
+        }
+    }
+
+    let wl_egl_lib: u64 = 0u64
+    let wl_egl_resize_fp: u64 = 0u64
+    if target is .Wayland { .. } {
+        let maybe_wl = try { dl_open("libwayland-egl.so.1")? } catch {
+            GlError.LibraryLoadFailed { .. } | GlError.SymbolMissing { .. } | GlError.EglFailed { .. } | GlError.ShaderCompileFailed { .. } | GlError.ProgramLinkFailed { .. } | GlError.FramebufferIncomplete { .. } | GlError.GlRuntimeError { .. } | GlError.InvalidState { .. } => 0u64
+        }
+        if maybe_wl != 0u64 {
+            wl_egl_lib = maybe_wl
+            wl_egl_resize_fp = dl_sym_opt(maybe_wl, "wl_egl_window_resize")
+        }
+    }
+
+    let dpy = acquire_display(egl, target)
+    if dpy == 0u64 {
+        let err = egl_err(egl, "eglGetPlatformDisplay")
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    let major: i32 = 0
+    let minor: i32 = 0
+    if GlSys.egl_initialize(egl.initialize, dpy, mut major, mut minor) == EGL_FALSE {
+        let err = egl_err(egl, "eglInitialize")
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    if GlSys.egl_bind_api(egl.bind_api, EGL_OPENGL_ES_API) == EGL_FALSE {
+        let err = egl_err(egl, "eglBindAPI(EGL_OPENGL_ES_API)")
+        let _ = GlSys.egl_terminate(egl.terminate, dpy)
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    let surf_bit = match target {
+        .Headless => EGL_PBUFFER_BIT
+        _ => EGL_WINDOW_BIT
+    }
+    let w = if width == 0u32 { 1u32 } else { width }
+    let h = if height == 0u32 { 1u32 } else { height }
+
+    let configs: [u64; 32] = [0u64; 32]
+    let num_cfg: i32 = 0
+    let config: u64 = 0u64
+    let surface: u64 = 0u64
+
+    let cfg_attribs_rgba: [i32; 15] = [
+        EGL_SURFACE_TYPE, surf_bit,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 24,
+        EGL_NONE,
+    ]
+    let cfg_attribs_rgb: [i32; 15] = [
+        EGL_SURFACE_TYPE, surf_bit,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 0,
+        EGL_DEPTH_SIZE, 24,
+        EGL_NONE,
+    ]
+    let cfg_attribs_any: [i32; 13] = [
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 24,
+        EGL_NONE,
+    ]
+
+    for pass in 0u32..3u32 {
+        num_cfg = 0
+        let chose = if pass == 0u32 {
+            GlSys.egl_choose_config(egl.choose_config, dpy, cfg_attribs_rgba, mut configs, 32, mut num_cfg)
+        } else if pass == 1u32 {
+            GlSys.egl_choose_config(egl.choose_config, dpy, cfg_attribs_rgb, mut configs, 32, mut num_cfg)
+        } else {
+            GlSys.egl_choose_config(egl.choose_config, dpy, cfg_attribs_any, mut configs, 32, mut num_cfg)
+        }
+        if chose == EGL_FALSE || num_cfg <= 0 {
+            continue
+        }
+        let count = if num_cfg > 32 { 32u64 } else { num_cfg.to_u64() }
+        for i in 0u64..count {
+            let cand = configs[i]
+            if cand == 0u64 { continue }
+            let surf: u64 = match target {
+                .Wayland { egl_window, .. } => GlSys.egl_create_window_surface(egl.create_window_surface, dpy, cand, egl_window, .None)
+                .X11 { window, .. } => GlSys.egl_create_window_surface(egl.create_window_surface, dpy, cand, window, .None)
+                .Headless => {
+                    let pb_attribs: [i32; 5] = [EGL_WIDTH, w.to_i32(), EGL_HEIGHT, h.to_i32(), EGL_NONE]
+                    GlSys.egl_create_pbuffer_surface(egl.create_pbuffer_surface, dpy, cand, pb_attribs)
+                }
+            }
+            if surf != 0u64 || (target is .Headless) {
+                config = cand
+                surface = surf
+                break
+            }
+        }
+        if config != 0u64 {
+            break
+        }
+    }
+
+    if config == 0u64 {
+        let err = egl_err(egl, "eglChooseConfig/eglCreateWindowSurface")
+        let _ = GlSys.egl_terminate(egl.terminate, dpy)
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    let ctx_attribs: [i32; 5] = [
+        EGL_CONTEXT_MAJOR_VERSION, 3,
+        EGL_CONTEXT_MINOR_VERSION, 0,
+        EGL_NONE,
+    ]
+    let context = GlSys.egl_create_context(egl.create_context, dpy, config, 0u64, ctx_attribs)
+    if context == 0u64 {
+        let err = egl_err(egl, "eglCreateContext(GLES 3.0)")
+        if surface != 0u64 { let _ = GlSys.egl_destroy_surface(egl.destroy_surface, dpy, surface) }
+        let _ = GlSys.egl_terminate(egl.terminate, dpy)
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    if GlSys.egl_make_current(egl.make_current, dpy, surface, surface, context) == EGL_FALSE {
+        let err = egl_err(egl, "eglMakeCurrent")
+        if surface != 0u64 { let _ = GlSys.egl_destroy_surface(egl.destroy_surface, dpy, surface) }
+        let _ = GlSys.egl_destroy_context(egl.destroy_context, dpy, context)
+        let _ = GlSys.egl_terminate(egl.terminate, dpy)
+        if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+        let _ = GlSys.dlclose(gles_lib)
+        let _ = GlSys.dlclose(egl_lib)
+        fail err
+    }
+
+    if !(target is .Headless) {
+        let interval = if vsync { 1 } else { 0 }
+        let _ = GlSys.egl_swap_interval(egl.swap_interval, dpy, interval)
+    }
+
+    let gl = try { Gl.load(egl.get_proc_address, gles_lib)? } catch {
+        e => {
+            let _ = GlSys.egl_make_current(egl.make_current, dpy, 0u64, 0u64, 0u64)
+            if surface != 0u64 { let _ = GlSys.egl_destroy_surface(egl.destroy_surface, dpy, surface) }
+            let _ = GlSys.egl_destroy_context(egl.destroy_context, dpy, context)
+            let _ = GlSys.egl_terminate(egl.terminate, dpy)
+            if wl_egl_lib != 0u64 { let _ = GlSys.dlclose(wl_egl_lib) }
+            let _ = GlSys.dlclose(gles_lib)
+            let _ = GlSys.dlclose(egl_lib)
+            fail e
+        }
+    }
+
+    GlContext {
+        egl_lib
+        gles_lib
+        wl_egl_lib
+        wl_egl_resize_fp
+        egl: move egl
+        gl: move gl
+        display: dpy
+        config
+        context
+        surface
+        target
+        width: w
+        height: h
+        vsync
+        major
+        minor
+    }
+}
+
+pub fn GlContext.egl_vendor(ctx: GlContext) -> str needs { std.Unsafe, GlSys } {
+    if ctx.display == 0u64 { return "" }
+    read_cstr(GlSys.egl_query_string(ctx.egl.query_string, ctx.display, EGL_VENDOR))
+}
+
+pub fn GlContext.egl_version(ctx: GlContext) -> str needs { std.Unsafe, GlSys } {
+    if ctx.display == 0u64 { return "" }
+    read_cstr(GlSys.egl_query_string(ctx.egl.query_string, ctx.display, EGL_VERSION))
+}
+
+pub fn GlContext.has_surface(ctx: GlContext) -> bool {
+    ctx.surface != 0u64
+}
+
+pub fn GlContext.set_vsync(mut ctx: GlContext, vsync: bool) needs { std.Unsafe, GlSys } {
+    ctx.vsync = vsync
+    if ctx.display != 0u64 && !(ctx.target is .Headless) {
+        let interval = if vsync { 1 } else { 0 }
+        let _ = GlSys.egl_swap_interval(ctx.egl.swap_interval, ctx.display, interval)
+    }
+}
+
+pub fn GlContext.resize_surface(mut ctx: GlContext, width: u32, height: u32) needs { std.Unsafe, GlSys } fails { GlError } {
+    if ctx.display == 0u64 {
+        fail GlError.InvalidState { detail: "cannot resize destroyed GlContext" }
+    }
+    let w = if width == 0u32 { 1u32 } else { width }
+    let h = if height == 0u32 { 1u32 } else { height }
+    ctx.width = w
+    ctx.height = h
+    match ctx.target {
+        .Wayland { egl_window, .. } => {
+            if ctx.wl_egl_resize_fp != 0u64 && egl_window != 0u64 {
+                GlSys.wl_egl_window_resize(ctx.wl_egl_resize_fp, egl_window, w.to_i32(), h.to_i32(), 0, 0)
+            }
+        }
+        .Headless => {
+            if ctx.surface != 0u64 {
+                let pb_attribs: [i32; 5] = [EGL_WIDTH, w.to_i32(), EGL_HEIGHT, h.to_i32(), EGL_NONE]
+                let new_surf = GlSys.egl_create_pbuffer_surface(ctx.egl.create_pbuffer_surface, ctx.display, ctx.config, pb_attribs)
+                if new_surf == 0u64 {
+                    fail egl_err(ctx.egl, "eglCreatePbufferSurface(resize)")
+                }
+                if GlSys.egl_make_current(ctx.egl.make_current, ctx.display, new_surf, new_surf, ctx.context) == EGL_FALSE {
+                    let _ = GlSys.egl_destroy_surface(ctx.egl.destroy_surface, ctx.display, new_surf)
+                    fail egl_err(ctx.egl, "eglMakeCurrent(resize)")
+                }
+                let _ = GlSys.egl_destroy_surface(ctx.egl.destroy_surface, ctx.display, ctx.surface)
+                ctx.surface = new_surf
+            }
+        }
+        .X11 { .. } => {}
+    }
+}
+
+pub fn GlContext.swap_buffers(ctx: GlContext) needs { std.Unsafe, GlSys } fails { GlError } {
+    if ctx.display == 0u64 {
+        fail GlError.InvalidState { detail: "cannot swap buffers on destroyed GlContext" }
+    }
+    match ctx.target {
+        .Headless => {
+            ctx.gl.finish()
+        }
+        _ => {
+            if GlSys.egl_swap_buffers(ctx.egl.swap_buffers, ctx.display, ctx.surface) == EGL_FALSE {
+                fail egl_err(ctx.egl, "eglSwapBuffers")
+            }
+        }
+    }
+}
+
+pub fn GlContext.destroy(mut ctx: GlContext) needs { std.Unsafe, GlSys } {
+    if ctx.display != 0u64 {
+        let _ = GlSys.egl_make_current(ctx.egl.make_current, ctx.display, 0u64, 0u64, 0u64)
+        if ctx.surface != 0u64 {
+            let _ = GlSys.egl_destroy_surface(ctx.egl.destroy_surface, ctx.display, ctx.surface)
+            ctx.surface = 0u64
+        }
+        if ctx.context != 0u64 {
+            let _ = GlSys.egl_destroy_context(ctx.egl.destroy_context, ctx.display, ctx.context)
+            ctx.context = 0u64
+        }
+        let _ = GlSys.egl_terminate(ctx.egl.terminate, ctx.display)
+        ctx.display = 0u64
+    }
+    if ctx.wl_egl_lib != 0u64 {
+        let _ = GlSys.dlclose(ctx.wl_egl_lib)
+        ctx.wl_egl_lib = 0u64
+    }
+    if ctx.gles_lib != 0u64 {
+        let _ = GlSys.dlclose(ctx.gles_lib)
+        ctx.gles_lib = 0u64
+    }
+    if ctx.egl_lib != 0u64 {
+        let _ = GlSys.dlclose(ctx.egl_lib)
+        ctx.egl_lib = 0u64
+    }
+}

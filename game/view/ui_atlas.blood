@@ -123,17 +123,42 @@ pub fn push_stone_tablet_sprite(
     s
 }
 
+@derive(Copy, Eq)
+pub enum StoneButtonTone {
+    Default
+    Primary
+    Hot
+}
+
+@derive(Copy, Eq)
+pub enum StoneSlotTone {
+    Default
+    Active
+    Highlight
+}
+
 pub fn push_stone_button_sprite(
     mut w: gota.render.CmdWriter,
     mut data: [f32],
     r: UiRect,
-    hot: bool,
-    primary: bool,
+    tone: StoneButtonTone,
 ) -> u32 {
     let bp = gota.math.clampf(r.h * 0.42, 8.0, 24.0)
-    let tr: f32 = if hot { 1.38 } else if primary { 1.16 } else { 0.88 }
-    let tg: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.88 }
-    let tb: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.94 }
+    let tr: f32 = match tone {
+        .Hot => 1.38
+        .Primary => 1.16
+        .Default => 0.88
+    }
+    let tg: f32 = match tone {
+        .Hot => 0.86
+        .Primary => 0.82
+        .Default => 0.88
+    }
+    let tb: f32 = match tone {
+        .Hot => 0.86
+        .Primary => 0.82
+        .Default => 0.94
+    }
     w.push_ui_nine_slice(
         mut data,
         r.x,
@@ -158,12 +183,23 @@ pub fn push_stone_slot_sprite(
     mut w: gota.render.CmdWriter,
     mut data: [f32],
     r: UiRect,
-    highlight: bool,
-    active: bool,
+    tone: StoneSlotTone,
 ) -> u32 {
-    let tr: f32 = if highlight { 1.34 } else if active { 1.06 } else { 0.78 }
-    let tg: f32 = if highlight { 0.92 } else if active { 0.96 } else { 0.80 }
-    let tb: f32 = if highlight { 0.92 } else if active { 0.98 } else { 0.86 }
+    let tr: f32 = match tone {
+        .Highlight => 1.34
+        .Active => 1.06
+        .Default => 0.78
+    }
+    let tg: f32 = match tone {
+        .Highlight => 0.92
+        .Active => 0.96
+        .Default => 0.80
+    }
+    let tb: f32 = match tone {
+        .Highlight => 0.92
+        .Active => 0.98
+        .Default => 0.86
+    }
     if gota.math.absf(r.w - r.h) < 2.0 {
         if w.push_ui_sprite(
             mut data,

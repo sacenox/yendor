@@ -1,0 +1,22 @@
+Package {
+    name: "gota.window"
+    src: "."
+    caps: [.Env]
+    test_caps: [.Env]
+    ffi: Ffi {
+        symbols: [
+            "dlopen"
+            "dlsym"
+            "dlclose"
+            "dlerror"
+            "calloc"
+            "free"
+            "mmap"
+            "munmap"
+            "close"
+            "poll"
+            "gota_window_wl_dispatch"
+            "@indirect"
+        ]
+    }
+}

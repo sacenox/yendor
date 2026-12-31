@@ -1,5 +1,22 @@
 namespace yendor
 
+priv fn r_msg_contains(m: RMsg, needle: str) -> bool {
+    let nl = needle.len()
+    let ml = m.len.to_u64()
+    if nl == 0 || nl > ml { return false }
+    for start in 0u64..=(ml - nl) {
+        let matched = for k in 0u64..nl {
+            if m.buf[start + k] != needle.byte(k) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched { return true }
+    }
+    false
+}
+
 priv fn count_reachable_tiles(g: RogueSim) -> (u32, bool) {
     let seen = [0u8; 1760]
     let qx = [0i32; 1760]

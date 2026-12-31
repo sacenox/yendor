@@ -1,0 +1,234 @@
+namespace gota.window
+
+pub struct WlProtoTables {
+    pub allocs: Vec<u64>
+    pub xdg_wm_base: u64
+    pub xdg_surface: u64
+    pub xdg_toplevel: u64
+    pub rel_ptr_mgr: u64
+    pub rel_ptr: u64
+    pub ptr_constraints: u64
+    pub locked_ptr: u64
+    pub cursor_shape_mgr: u64
+    pub cursor_shape_dev: u64
+}
+
+priv fn alloc_zero(mut allocs: Vec<u64>, count: u64, elem_size: u64) -> u64 needs { WindowSys } fails { WindowError } {
+    let ptr = WindowSys.calloc(count, elem_size)
+    if ptr == 0u64 {
+        fail WindowError.DisplayConnectFailed {
+            backend: "wayland"
+            detail: "failed to allocate Wayland protocol interface table"
+        }
+    }
+    allocs.push(ptr)
+    ptr
+}
+
+priv fn write_u64_table(mut allocs: Vec<u64>, values: [u64]) -> u64 needs { std.Unsafe, WindowSys } fails { WindowError } {
+    let count = if values.len == 0 { 1u64 } else { values.len }
+    let ptr = alloc_zero(mut allocs, count, 8u64)?
+    let dst = std.ffi.MutPtr.from_raw<u64>(ptr)
+    for i in 0u64..values.len {
+        dst.write_at(i, values[i])
+    }
+    ptr
+}
+
+priv fn write_messages(mut allocs: Vec<u64>, msgs: [WlMessage]) -> u64 needs { std.Unsafe, WindowSys } fails { WindowError } {
+    if msgs.len == 0 {
+        return 0u64
+    }
+    let ptr = alloc_zero(mut allocs, msgs.len, 24u64)?
+    let dst = std.ffi.MutPtr.from_raw<WlMessage>(ptr)
+    for i in 0u64..msgs.len {
+        dst.write_at(i, msgs[i])
+    }
+    ptr
+}
+
+priv fn msg(name: std.ffi.CStr, sig: std.ffi.CStr, types: u64) -> WlMessage {
+    WlMessage {
+        name: name.as_ptr()
+        signature: sig.as_ptr()
+        types
+    }
+}
+
+priv fn write_iface(
+    addr: u64,
+    name: std.ffi.CStr,
+    version: i32,
+    method_count: i32,
+    methods: u64,
+    event_count: i32,
+    events: u64,
+) needs { std.Unsafe } {
+    let dst = std.ffi.MutPtr.from_raw<WlInterface>(addr)
+    dst.write(WlInterface {
+        name: name.as_ptr()
+        version
+        method_count
+        methods
+        event_count
+        events
+    })
+}
+
+pub fn WlProtoTables.build(
+    wl_surface_iface: u64,
+    wl_pointer_iface: u64,
+    wl_seat_iface: u64,
+    wl_output_iface: u64,
+    wl_region_iface: u64,
+) -> WlProtoTables needs { std.Unsafe, WindowSys } fails { WindowError } {
+    let allocs: Vec<u64> = []
+
+    let xdg_wm_base = alloc_zero(mut allocs, 1u64, 40u64)?
+    let xdg_surface = alloc_zero(mut allocs, 1u64, 40u64)?
+    let xdg_toplevel = alloc_zero(mut allocs, 1u64, 40u64)?
+    let rel_ptr_mgr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let rel_ptr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let ptr_constraints = alloc_zero(mut allocs, 1u64, 40u64)?
+    let locked_ptr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let cursor_shape_mgr = alloc_zero(mut allocs, 1u64, 40u64)?
+    let cursor_shape_dev = alloc_zero(mut allocs, 1u64, 40u64)?
+
+    let null_types = write_u64_table(mut allocs, [0u64, 0u64, 0u64, 0u64, 0u64, 0u64])?
+    let wm_get_surf_types = write_u64_table(mut allocs, [xdg_surface, wl_surface_iface])?
+    let surf_get_top_types = write_u64_table(mut allocs, [xdg_toplevel])?
+    let surf_get_pop_types = write_u64_table(mut allocs, [0u64, xdg_surface, 0u64])?
+    let top_parent_types = write_u64_table(mut allocs, [xdg_toplevel])?
+    let top_menu_types = write_u64_table(mut allocs, [wl_seat_iface, 0u64, 0u64, 0u64])?
+    let top_move_types = write_u64_table(mut allocs, [wl_seat_iface, 0u64])?
+    let top_resize_types = write_u64_table(mut allocs, [wl_seat_iface, 0u64, 0u64])?
+    let top_fullscreen_types = write_u64_table(mut allocs, [wl_output_iface])?
+    let rel_mgr_types = write_u64_table(mut allocs, [rel_ptr, wl_pointer_iface])?
+    let lock_ptr_types = write_u64_table(mut allocs, [locked_ptr, wl_surface_iface, wl_pointer_iface, wl_region_iface, 0u64])?
+    let confine_ptr_types = write_u64_table(mut allocs, [0u64, wl_surface_iface, wl_pointer_iface, wl_region_iface, 0u64])?
+    let set_region_types = write_u64_table(mut allocs, [wl_region_iface])?
+    let cs_get_ptr_types = write_u64_table(mut allocs, [cursor_shape_dev, wl_pointer_iface])?
+
+    let wm_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"create_positioner", c"n", null_types)
+        msg(c"get_xdg_surface", c"no", wm_get_surf_types)
+        msg(c"pong", c"u", null_types)
+    ])?
+    let wm_events = write_messages(mut allocs, [
+        msg(c"ping", c"u", null_types)
+    ])?
+    write_iface(xdg_wm_base, c"xdg_wm_base", 6, 4, wm_methods, 1, wm_events)
+
+    let surf_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_toplevel", c"n", surf_get_top_types)
+        msg(c"get_popup", c"n?oo", surf_get_pop_types)
+        msg(c"set_window_geometry", c"iiii", null_types)
+        msg(c"ack_configure", c"u", null_types)
+    ])?
+    let surf_events = write_messages(mut allocs, [
+        msg(c"configure", c"u", null_types)
+    ])?
+    write_iface(xdg_surface, c"xdg_surface", 6, 5, surf_methods, 1, surf_events)
+
+    let top_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"set_parent", c"?o", top_parent_types)
+        msg(c"set_title", c"s", null_types)
+        msg(c"set_app_id", c"s", null_types)
+        msg(c"show_window_menu", c"ouii", top_menu_types)
+        msg(c"move", c"ou", top_move_types)
+        msg(c"resize", c"ouu", top_resize_types)
+        msg(c"set_max_size", c"ii", null_types)
+        msg(c"set_min_size", c"ii", null_types)
+        msg(c"set_maximized", c"", null_types)
+        msg(c"unset_maximized", c"", null_types)
+        msg(c"set_fullscreen", c"?o", top_fullscreen_types)
+        msg(c"unset_fullscreen", c"", null_types)
+        msg(c"set_minimized", c"", null_types)
+    ])?
+    let top_events = write_messages(mut allocs, [
+        msg(c"configure", c"iia", null_types)
+        msg(c"close", c"", null_types)
+        msg(c"configure_bounds", c"4ii", null_types)
+        msg(c"wm_capabilities", c"5a", null_types)
+    ])?
+    write_iface(xdg_toplevel, c"xdg_toplevel", 6, 14, top_methods, 4, top_events)
+
+    let rel_mgr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_relative_pointer", c"no", rel_mgr_types)
+    ])?
+    write_iface(rel_ptr_mgr, c"zwp_relative_pointer_manager_v1", 1, 2, rel_mgr_methods, 0, 0u64)
+
+    let rel_ptr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+    ])?
+    let rel_ptr_events = write_messages(mut allocs, [
+        msg(c"relative_motion", c"uuffff", null_types)
+    ])?
+    write_iface(rel_ptr, c"zwp_relative_pointer_v1", 1, 1, rel_ptr_methods, 1, rel_ptr_events)
+
+    let constraints_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"lock_pointer", c"noo?ou", lock_ptr_types)
+        msg(c"confine_pointer", c"noo?ou", confine_ptr_types)
+    ])?
+    write_iface(ptr_constraints, c"zwp_pointer_constraints_v1", 1, 3, constraints_methods, 0, 0u64)
+
+    let locked_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"set_cursor_position_hint", c"ff", null_types)
+        msg(c"set_region", c"?o", set_region_types)
+    ])?
+    let locked_events = write_messages(mut allocs, [
+        msg(c"locked", c"", null_types)
+        msg(c"unlocked", c"", null_types)
+    ])?
+    write_iface(locked_ptr, c"zwp_locked_pointer_v1", 1, 3, locked_methods, 2, locked_events)
+
+    let cs_mgr_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"get_pointer", c"no", cs_get_ptr_types)
+        msg(c"get_tablet_tool_v2", c"no", null_types)
+    ])?
+    write_iface(cursor_shape_mgr, c"wp_cursor_shape_manager_v1", 1, 3, cs_mgr_methods, 0, 0u64)
+
+    let cs_dev_methods = write_messages(mut allocs, [
+        msg(c"destroy", c"", null_types)
+        msg(c"set_shape", c"uu", null_types)
+    ])?
+    write_iface(cursor_shape_dev, c"wp_cursor_shape_device_v1", 1, 2, cs_dev_methods, 0, 0u64)
+
+    WlProtoTables {
+        allocs: move allocs
+        xdg_wm_base
+        xdg_surface
+        xdg_toplevel
+        rel_ptr_mgr
+        rel_ptr
+        ptr_constraints
+        locked_ptr
+        cursor_shape_mgr
+        cursor_shape_dev
+    }
+}
+
+pub fn WlProtoTables.free_all(mut t: WlProtoTables) needs { WindowSys } {
+    for i in 0u64..t.allocs.len() {
+        if t.allocs[i] != 0u64 {
+            WindowSys.free(t.allocs[i])
+        }
+    }
+    t.allocs.clear()
+    t.xdg_wm_base = 0u64
+    t.xdg_surface = 0u64
+    t.xdg_toplevel = 0u64
+    t.rel_ptr_mgr = 0u64
+    t.rel_ptr = 0u64
+    t.ptr_constraints = 0u64
+    t.locked_ptr = 0u64
+    t.cursor_shape_mgr = 0u64
+    t.cursor_shape_dev = 0u64
+}

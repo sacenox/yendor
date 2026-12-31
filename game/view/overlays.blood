@@ -174,7 +174,7 @@ priv fn emit_pack_overlay(
     sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
     let hdr_ic = 24.0 * sc
     sp += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.56, 1.50, 1.44, 0.99)
-    sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
+    sp += push_stone_button_sprite(mut w, mut data, close_r, if close_hov { .Hot } else { .Default })
 
     let vdiv_x = left.x + left.w + (right.x - (left.x + left.w)) * 0.5 - 0.75 * sc
     sp += push_sprite_solid(mut w, mut data, vdiv_x, left.y, 1.5 * sc, left.h, 0.36, 0.10, 0.12, 0.62)
@@ -187,10 +187,10 @@ priv fn emit_pack_overlay(
         let sl = eq_slots[eq.to_u64()]
         let has = sl >= 0 && sim.pack[sl.to_u64()].active != 0
         let hov = inp.hover_equip_slot == eq
-        sp += push_stone_slot_sprite(mut w, mut data, er, hov, has)
+        sp += push_stone_slot_sprite(mut w, mut data, er, if hov { .Highlight } else if has { .Active } else { .Default })
         let icon_box_sz = gota.math.minf(40.0 * sc, er.h - 20.0 * sc)
         let ibox = UiRect { x: er.x + eq_inset, y: er.y + (er.h - icon_box_sz) * 0.5, w: icon_box_sz, h: icon_box_sz }
-        sp += push_stone_slot_sprite(mut w, mut data, ibox, hov && has, has)
+        sp += push_stone_slot_sprite(mut w, mut data, ibox, if hov && has { .Highlight } else if has { .Active } else { .Default })
         let ic_pad = 5.0 * sc
         if has {
             let it = sim.pack[sl.to_u64()]
@@ -212,7 +212,7 @@ priv fn emit_pack_overlay(
     let st_pad = 14.0 * sc
     let st_line3_cy = stats_r.y + stats_r.h * 0.74
     let gold_ic = 18.0 * sc
-    sp += push_stone_slot_sprite(mut w, mut data, stats_r, false, sim.has_amulet != 0)
+    sp += push_stone_slot_sprite(mut w, mut data, stats_r, if sim.has_amulet != 0 { .Active } else { .Default })
     sp += push_ui_icon(mut w, mut data, UV_ICON_GOLD, stats_r.x + st_pad, st_line3_cy - gold_ic * 0.5, gold_ic, 1.10, 1.04, 0.92, 0.98)
     let amu_sz = gota.math.minf(42.0 * sc, stats_r.h - 38.0 * sc)
     let amu_lbl_sz = 9.0 * sc
@@ -224,7 +224,7 @@ priv fn emit_pack_overlay(
         w: amu_sz,
         h: amu_sz,
     }
-    sp += push_stone_slot_sprite(mut w, mut data, amu_r, sim.has_amulet != 0, sim.has_amulet != 0)
+    sp += push_stone_slot_sprite(mut w, mut data, amu_r, if sim.has_amulet != 0 { .Highlight } else { .Default })
     let amu_in = 5.0 * sc
     if sim.has_amulet != 0 {
         sp += push_ui_icon(mut w, mut data, UV_ICON_AMULET, amu_r.x + amu_in, amu_r.y + amu_in, amu_sz - amu_in * 2.0, 1.12, 0.98, 0.92, 1.0)
@@ -236,7 +236,7 @@ priv fn emit_pack_overlay(
         let tr = pack_filter_tab_rect(panel, t)
         let active_t = inp.pack_tab == t.to_u8()
         let hov_t = inp.hover_pack_tab == t
-        sp += push_stone_button_sprite(mut w, mut data, tr, active_t || hov_t, active_t)
+        sp += push_stone_button_sprite(mut w, mut data, tr, if active_t || hov_t { .Hot } else { .Default })
         if active_t {
             let ul_inset = 8.0 * sc
             sp += push_sprite_solid(mut w, mut data, tr.x + ul_inset, tr.y + tr.h - 3.5 * sc, tr.w - ul_inset * 2.0, 2.5 * sc, 0.94, 0.16, 0.18, 0.98)
@@ -305,7 +305,7 @@ priv fn emit_pack_overlay(
         for bi in 0i32..ac {
             let br = pack_two_col_action_btn_rect(panel, bi, ac)
             let hov = inp.hover_action_btn == bi
-            sp += push_stone_button_sprite(mut w, mut data, br, hov, bi == 0)
+            sp += push_stone_button_sprite(mut w, mut data, br, if hov { .Hot } else if bi == 0 { .Primary } else { .Default })
         }
     }
 
@@ -539,7 +539,7 @@ priv fn emit_picker_overlay(
     sp += push_sprite_solid(mut w, mut data, 0.0, 0.0, fw, fh, 0.010, 0.012, 0.018, 0.74)
     sp += push_stone_tablet_sprite(mut w, mut data, panel, 26.0 * sc, 1.04, 1.00, 1.02, 0.99)
     sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
-    sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
+    sp += push_stone_button_sprite(mut w, mut data, close_r, if close_hov { .Hot } else { .Default })
 
     let gutter_w = 28.0 * sc
     let row_ic_sz = 22.0 * sc
@@ -651,7 +651,7 @@ priv fn emit_codex_overlay(
     sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.76, 0.13, 0.15, 0.88)
     let hdr_ic = 24.0 * sc
     sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.06, 1.00, 0.94, 0.98)
-    sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
+    sp += push_stone_button_sprite(mut w, mut data, close_r, if close_hov { .Hot } else { .Default })
 
     let cat_cy = div_y + 20.0 * sc
     let cat_w = rail_w * 0.25
@@ -909,7 +909,7 @@ priv fn emit_help_overlay(
     sp += push_sprite_solid(mut w, mut data, rail_l, div_y, rail_w, 2.0 * sc, 0.72, 0.14, 0.16, 0.86)
     let hdr_ic = 24.0 * sc
     sp += push_ui_icon(mut w, mut data, UV_ICON_WAND, rail_l, hdr_cy - hdr_ic * 0.5, hdr_ic, 1.06, 1.00, 0.94, 0.98)
-    sp += push_stone_button_sprite(mut w, mut data, close_r, close_hov, false)
+    sp += push_stone_button_sprite(mut w, mut data, close_r, if close_hov { .Hot } else { .Default })
 
     let vdiv_x = rail_l + col_w + col_gap * 0.5 - 0.75 * sc
     sp += push_sprite_solid(mut w, mut data, vdiv_x, div_y + 12.0 * sc, 1.5 * sc, ftr_div_y - (div_y + 22.0 * sc), 0.34, 0.10, 0.12, 0.55)
@@ -992,7 +992,7 @@ priv fn emit_call_input_overlay(
     sp += push_stone_tablet_sprite(mut w, mut data, box_r, 22.0 * sc, 1.04, 1.00, 1.02, 0.99)
     let ic = 22.0 * sc
     sp += push_ui_icon(mut w, mut data, UV_ICON_SCROLL, box_r.x + pad, hdr_cy - ic * 0.5, ic, 1.0, 0.94, 0.88, 0.98)
-    sp += push_stone_slot_sprite(mut w, mut data, field_r, true, true)
+    sp += push_stone_slot_sprite(mut w, mut data, field_r, .Highlight)
     w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
 
     let ui_off = w.data_len.to_u32()

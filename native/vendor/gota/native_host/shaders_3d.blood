@@ -1,0 +1,952 @@
+namespace gota.native_host
+
+pub const SHADOW_STATIC_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+void main() {
+  gl_Position = uLightViewProj * (uModel * uPartModel * vec4(aPos, 1.0));
+}
+"
+
+pub const SHADOW_INST_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 6) in vec4 iPosYaw;
+layout(location = 7) in vec4 iScaleMat;
+uniform mat4 uLightViewProj;
+uniform mat4 uPartModel;
+void main() {
+  vec4 lp = uPartModel * vec4(aPos, 1.0);
+  vec3 p = lp.xyz * iScaleMat.xyz;
+  float cy = cos(iPosYaw.w);
+  float sy = sin(iPosYaw.w);
+  vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + iPosYaw.xyz;
+  gl_Position = uLightViewProj * vec4(wp, 1.0);
+}
+"
+
+pub const SHADOW_SKIN_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 4) in vec4 aJoints;
+layout(location = 5) in vec4 aWeights;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+uniform mat4 uBones[16];
+void main() {
+  ivec4 j = clamp(ivec4(aJoints + 0.5), ivec4(0), ivec4(15));
+  float wsum = aWeights.x + aWeights.y + aWeights.z + aWeights.w;
+  mat4 skinMat = mat4(1.0);
+  if (wsum >= 0.001) {
+    vec4 w = aWeights / wsum;
+    skinMat = w.x * uBones[j.x] + w.y * uBones[j.y] + w.z * uBones[j.z] + w.w * uBones[j.w];
+  }
+  gl_Position = uLightViewProj * (uModel * uPartModel * skinMat * vec4(aPos, 1.0));
+}
+"
+
+pub const SHADOW_FS: str = "#version 300 es
+precision highp float;
+void main() {}
+"
+
+pub const SHADOW_MASK_STATIC_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = uLightViewProj * (uModel * uPartModel * vec4(aPos, 1.0));
+}
+"
+
+pub const SHADOW_MASK_INST_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUv;
+layout(location = 6) in vec4 iPosYaw;
+layout(location = 7) in vec4 iScaleMat;
+uniform mat4 uLightViewProj;
+uniform mat4 uPartModel;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  vec4 lp = uPartModel * vec4(aPos, 1.0);
+  vec3 p = lp.xyz * iScaleMat.xyz;
+  float cy = cos(iPosYaw.w);
+  float sy = sin(iPosYaw.w);
+  vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + iPosYaw.xyz;
+  gl_Position = uLightViewProj * vec4(wp, 1.0);
+}
+"
+
+pub const SHADOW_MASK_SKIN_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUv;
+layout(location = 4) in vec4 aJoints;
+layout(location = 5) in vec4 aWeights;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+uniform mat4 uBones[16];
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  ivec4 j = clamp(ivec4(aJoints + 0.5), ivec4(0), ivec4(15));
+  float wsum = aWeights.x + aWeights.y + aWeights.z + aWeights.w;
+  mat4 skinMat = mat4(1.0);
+  if (wsum >= 0.001) {
+    vec4 w = aWeights / wsum;
+    skinMat = w.x * uBones[j.x] + w.y * uBones[j.y] + w.z * uBones[j.z] + w.w * uBones[j.w];
+  }
+  gl_Position = uLightViewProj * (uModel * uPartModel * skinMat * vec4(aPos, 1.0));
+}
+"
+
+pub const SHADOW_MASK_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uBaseMap;
+uniform vec2 uAlphaParams;
+void main() {
+  float a = texture(uBaseMap, vUv).a * uAlphaParams.x;
+  if (a < uAlphaParams.y) discard;
+}
+"
+
+pub const SKYBOX_VS: str = "#version 300 es
+precision highp float;
+out vec2 vNdc;
+const vec2 POS[3] = vec2[3](
+  vec2(-1.0, -1.0),
+  vec2(3.0, -1.0),
+  vec2(-1.0, 3.0)
+);
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vNdc = p;
+  gl_Position = vec4(p, 1.0, 1.0);
+}
+"
+
+pub const SKYBOX_FS: str = "#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform mat4 uInvViewProj;
+uniform vec4 uCamPosTime;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSkyNadir;
+uniform vec3 uSkySunDir;
+uniform vec4 uSkySunRgbMist;
+out vec4 fragColor;
+
+float skyNoise(vec2 p) {
+  return sin(p.x * 1.7 + sin(p.y * 1.3)) * 0.5 + 0.5;
+}
+
+void main() {
+  vec4 nearP = uInvViewProj * vec4(vNdc, -1.0, 1.0);
+  vec4 farP = uInvViewProj * vec4(vNdc, 1.0, 1.0);
+  vec3 p0 = nearP.xyz / (abs(nearP.w) > 1e-5 ? nearP.w : 1.0);
+  vec3 p1 = farP.xyz / (abs(farP.w) > 1e-5 ? farP.w : 1.0);
+  vec3 dir = normalize(p1 - p0);
+
+  vec3 zenithLin = pow(max(uSkyZenith, vec3(0.0)), vec3(2.2));
+  vec3 horizonLin = pow(max(uSkyHorizon, vec3(0.0)), vec3(2.2));
+  vec3 nadirLin = pow(max(uSkyNadir, vec3(0.0)), vec3(2.2));
+  vec3 sunLin = pow(max(uSkySunRgbMist.rgb, vec3(0.0)), vec3(2.2));
+
+  float y = clamp(dir.y, -1.0, 1.0);
+  vec3 col = y >= 0.0
+    ? mix(horizonLin, zenithLin, pow(y, 0.52))
+    : mix(horizonLin, nadirLin, pow(-y, 0.65));
+
+  float mist = clamp(uSkySunRgbMist.w, 0.0, 1.0);
+  if (mist > 0.001) {
+    float az = atan(dir.z, dir.x);
+    float drift = uCamPosTime.w * 0.035;
+    float w1 = skyNoise(vec2(az * 2.4 + drift, y * 6.5));
+    float w2 = skyNoise(vec2(az * 5.2 - drift * 0.7, y * 11.0 + 1.4));
+    float cloud = smoothstep(0.32, 0.86, w1 * 0.65 + w2 * 0.35);
+    float band = exp(-pow((y - 0.06) * 5.2, 2.0));
+    col = mix(col, mix(horizonLin, sunLin, 0.25) * 1.12, cloud * band * mist * 0.65);
+  }
+
+  vec3 sunDir = length(uSkySunDir) > 0.001 ? normalize(uSkySunDir) : normalize(vec3(-0.4, 0.75, -0.35));
+  float sd = max(dot(dir, sunDir), 0.0);
+  float halo = pow(sd, 10.0) * 0.26 + pow(sd, 96.0) * 0.72;
+  float disc = smoothstep(0.9982, 0.9994, sd) * 2.4;
+  col += sunLin * (halo + disc);
+
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+"
+
+pub const WORLD3D_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+layout(location = 3) in float aMat;
+layout(location = 4) in vec2 aUv;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform mat4 uLightViewProj;
+uniform vec4 uTint;
+uniform vec4 uEmissiveMat;
+uniform float uUseVertAlpha;
+out vec3 vWorldPos;
+out vec3 vLocalPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vEmissive;
+out float vMat;
+out vec4 vShadowPos;
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  gl_Position = uViewProj * wp;
+  vWorldPos = wp.xyz;
+  vLocalPos = aPos;
+  mat3 m3 = mat3(uModel);
+  float det = determinant(m3);
+  vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
+  vNormal = length(n) > 1e-6 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vUv = aUv;
+  float vAlpha = uUseVertAlpha > 0.5 ? clamp(aMat, 0.0, 1.0) * uTint.a : uTint.a;
+  vColor = vec4(aColor * uTint.rgb, vAlpha);
+  vEmissive = uEmissiveMat.rgb;
+  vMat = uEmissiveMat.w >= 0.0 ? uEmissiveMat.w : (uUseVertAlpha > 0.5 ? 1.0 : aMat);
+  vShadowPos = uLightViewProj * wp;
+}
+"
+
+pub const WORLD3D_FS_HEAD: str = "#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vLocalPos;
+in vec3 vNormal;
+in vec2 vUv;
+in vec4 vColor;
+in vec3 vEmissive;
+in float vMat;
+in vec4 vShadowPos;
+uniform vec4 uCamPosTime;
+uniform vec4 uKeyDirAmbient;
+uniform vec3 uKeyColor;
+uniform vec3 uSkyAmbientColor;
+uniform vec3 uGroundAmbientColor;
+uniform vec4 uFogColorDensity;
+uniform vec4 uShadowParams;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[16];
+uniform vec4 uLightColInt[16];
+uniform int uDynLightCount;
+uniform vec4 uDynLightPosRad[16];
+uniform vec4 uDynLightColInt[16];
+uniform sampler2D uWorldTex;
+uniform float uHasWorldTex;
+uniform float uWorldTexPremul;
+uniform sampler2D uShadowMap;
+out vec4 fragColor;
+
+const float INV_PI = 0.31830988618;
+
+float pow5(float x) {
+  float x2 = x * x;
+  return x2 * x2 * x;
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+  return f0 + (1.0 - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, float a2, float k, float gvDenom) {
+  float ndl = max(dot(n, l), 0.0);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(v + l);
+  float ndh = max(dot(n, h), 0.0);
+  float vdh = max(dot(v, h), 0.0);
+  vec3 f = fresnelSchlick(vdh, f0);
+  float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  float omk = 1.0 - k;
+  float dVis = (a2 * 0.25) / (max(3.14159265 * dd * dd, 1e-6) * max(gvDenom * (ndl * omk + k), 1e-5));
+  return ((1.0 - f) * diffBase + dVis * f) * (radiance * ndl);
+}
+
+float sampleShadowPcf(vec4 shadowPos, vec3 N, vec3 L) {
+  if (uShadowParams.y <= 0.001) return 1.0;
+  float ndl = max(dot(N, L), 0.0);
+  if (ndl <= 0.01) return 1.0 - uShadowParams.y;
+  vec3 proj = shadowPos.xyz / max(shadowPos.w, 1e-5);
+  proj = proj * 0.5 + 0.5;
+  float edgeX = smoothstep(0.0, 0.05, proj.x) * (1.0 - smoothstep(0.95, 1.0, proj.x));
+  float edgeY = smoothstep(0.0, 0.05, proj.y) * (1.0 - smoothstep(0.95, 1.0, proj.y));
+  float edgeFade = edgeX * edgeY;
+  if (edgeFade <= 0.001 || proj.z > 0.999) return 1.0;
+  float bias = max(uShadowParams.x * (1.0 - ndl) * 1.35, uShadowParams.x * 0.36);
+  vec2 texel = vec2(1.0 / 2048.0);
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      float depth = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel * 1.2).r;
+      lit += (proj.z - bias <= depth) ? 1.0 : 0.0;
+    }
+  }
+  lit /= 9.0;
+  return mix(1.0, lit, uShadowParams.y * edgeFade);
+}
+
+vec3 evalDynamicLights(vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float roughness, float metallic) {
+  if (uDynLightCount <= 0) return vec3(0.0);
+  float r = clamp(roughness, 0.08, 1.0);
+  float a = r * r;
+  float a2 = a * a;
+  float r1 = r + 1.0;
+  float k = r1 * r1 * 0.125;
+  float ndv = max(dot(normal, viewDir), 0.0);
+  float gvDenom = ndv * (1.0 - k) + k;
+  float m = clamp(metallic, 0.0, 1.0);
+  vec3 f0 = mix(vec3(0.04), albedo, m);
+  vec3 diffBase = (1.0 - m) * albedo * INV_PI;
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    if (i >= uDynLightCount) break;
+    vec4 posRad = uDynLightPosRad[i];
+    vec4 colInt = uDynLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - worldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      acc += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), normal, viewDir, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+  return acc;
+}
+
+vec3 applyFog(vec3 color, vec3 worldPos) {
+  if (uFogColorDensity.w <= 0.00001) return color;
+  float dist = length(uCamPosTime.xyz - worldPos);
+  float fogFactor = clamp(1.0 - exp(-uFogColorDensity.w * dist), 0.0, 1.0);
+  return mix(color, uFogColorDensity.rgb, fogFactor);
+}
+"
+
+pub const WORLD3D_FS_TAIL: str = "
+void main() {
+  int shadingId = int(floor(vMat + 0.5));
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+
+  if (shadingId >= 16) {
+    vec4 customOut;
+    if (evalCustomWorldShading(shadingId, vWorldPos, vLocalPos, N, V, vColor, vEmissive, uCamPosTime.w, customOut)) {
+      fragColor = customOut;
+      return;
+    }
+  }
+
+  vec3 albedo = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2));
+  float alpha = vColor.a;
+  if (uHasWorldTex > 0.5) {
+    vec4 tex = texture(uWorldTex, vUv);
+    vec3 texRgb = (uWorldTexPremul > 0.5 && tex.a > 0.001) ? (tex.rgb / tex.a) : tex.rgb;
+    albedo *= texRgb;
+    alpha *= tex.a;
+    if (alpha < 0.01) discard;
+  }
+  if (shadingId == 1) {
+    fragColor = vec4(applyFog(max(albedo + vEmissive, vec3(0.0)), vWorldPos), alpha);
+    return;
+  }
+
+  vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
+    ? normalize(uKeyDirAmbient.xyz)
+    : normalize(vec3(-0.48, 0.78, -0.38));
+  float amb = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.08;
+  float roughness = 0.34;
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+  float ndv = max(dot(N, V), 0.0);
+  float gvDenom = ndv * (1.0 - k) + k;
+  vec3 f0 = vec3(0.045);
+  vec3 diffBase = albedo * INV_PI;
+  float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
+
+  vec3 keyCol = uKeyColor * 1.115;
+  vec3 total = shadeGgx(keyDir, keyCol * shadow, N, V, diffBase, f0, a2, k, gvDenom);
+  vec3 bounceDir = normalize(vec3(0.55, 0.38, 0.62));
+  vec3 bounceCol = uSkyAmbientColor * 2.9;
+  total += shadeGgx(bounceDir, bounceCol * mix(0.45, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
+
+  for (int i = 0; i < 16; i++) {
+    if (i >= uLightCount) break;
+    vec4 posRad = uLightPosRad[i];
+    vec4 colInt = uLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - vWorldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), N, V, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+  total += evalDynamicLights(vWorldPos, N, V, albedo, roughness, 0.0);
+
+  vec3 hemi = mix(uGroundAmbientColor, uSkyAmbientColor, N.y * 0.5 + 0.5);
+  float rim = pow(1.0 - ndv, 3.2) * smoothstep(-0.2, 0.85, N.y) * 0.22;
+  vec3 rimTint = uSkyAmbientColor * 8.0;
+  vec3 lit = albedo * hemi * (amb * 6.0) + total + rimTint * rim * mix(0.35, 1.0, shadow) + vEmissive;
+  lit = applyFog(max(lit, vec3(0.0)), vWorldPos);
+  fragColor = vec4(lit, alpha);
+}
+"
+
+pub const GLB3D_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aColor;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+uniform mat4 uLightViewProj;
+uniform vec4 uTint;
+uniform vec4 uEmissiveMat;
+out vec3 vWorldPos;
+out vec3 vLocalPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vEmissive;
+out float vMat;
+out vec4 vShadowPos;
+out float vIsSkinned;
+void main() {
+  mat4 worldMat = uModel * uPartModel;
+  vec4 wp = worldMat * vec4(aPos, 1.0);
+  gl_Position = uViewProj * wp;
+  vWorldPos = wp.xyz;
+  vLocalPos = (uPartModel * vec4(aPos, 1.0)).xyz;
+  mat3 m3 = mat3(worldMat);
+  float det = determinant(m3);
+  vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
+  vNormal = length(n) > 1e-6 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vUv = aUv;
+  vec3 tintLin = pow(max(uTint.rgb, vec3(0.0)), vec3(2.2));
+  vColor = vec4(aColor.rgb * tintLin, aColor.a * uTint.a);
+  vEmissive = uEmissiveMat.rgb;
+  vMat = uEmissiveMat.w;
+  vShadowPos = uLightViewProj * wp;
+  vIsSkinned = 0.0;
+}
+"
+
+pub const GLB_INST3D_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aColor;
+layout(location = 6) in vec4 iPosYaw;
+layout(location = 7) in vec4 iScaleMat;
+layout(location = 8) in vec4 iColorEmissive;
+uniform mat4 uViewProj;
+uniform mat4 uPartModel;
+uniform mat4 uLightViewProj;
+out vec3 vWorldPos;
+out vec3 vLocalPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vEmissive;
+out float vMat;
+out vec4 vShadowPos;
+out float vIsSkinned;
+void main() {
+  vec4 lp = uPartModel * vec4(aPos, 1.0);
+  mat3 pm3 = mat3(uPartModel);
+  float pdet = determinant(pm3);
+  vec3 ln = abs(pdet) > 1e-6 ? (transpose(inverse(pm3)) * aNormal) : (pm3 * aNormal);
+  vec3 sc = iScaleMat.xyz;
+  vec3 p = lp.xyz * sc;
+  float cy = cos(iPosYaw.w);
+  float sy = sin(iPosYaw.w);
+  vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + iPosYaw.xyz;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+  vWorldPos = wp;
+  vLocalPos = lp.xyz;
+  vec3 safeSc = vec3(
+    abs(sc.x) > 1e-4 ? sc.x : 1.0,
+    abs(sc.y) > 1e-4 ? sc.y : 1.0,
+    abs(sc.z) > 1e-4 ? sc.z : 1.0
+  );
+  vec3 sn = ln / safeSc;
+  vec3 rotN = vec3(sn.x * cy + sn.z * sy, sn.y, -sn.x * sy + sn.z * cy);
+  vNormal = length(rotN) > 1e-6 ? normalize(rotN) : vec3(0.0, 1.0, 0.0);
+  vUv = aUv;
+  vec3 tintLin = pow(max(iColorEmissive.rgb, vec3(0.0)), vec3(2.2));
+  vec3 col = aColor.rgb * tintLin;
+  vColor = vec4(col, aColor.a);
+  vEmissive = col * iColorEmissive.a;
+  vMat = iScaleMat.w;
+  vShadowPos = uLightViewProj * vec4(wp, 1.0);
+  vIsSkinned = 0.0;
+}
+"
+
+pub const GLB_SKIN3D_VS: str = "#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aColor;
+layout(location = 4) in vec4 aJoints;
+layout(location = 5) in vec4 aWeights;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform mat4 uPartModel;
+uniform mat4 uLightViewProj;
+uniform vec4 uTint;
+uniform vec4 uEmissiveMat;
+uniform mat4 uBones[16];
+out vec3 vWorldPos;
+out vec3 vLocalPos;
+out vec3 vNormal;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vEmissive;
+out float vMat;
+out vec4 vShadowPos;
+out float vIsSkinned;
+void main() {
+  ivec4 j = clamp(ivec4(aJoints + 0.5), ivec4(0), ivec4(15));
+  float weightSum = aWeights.x + aWeights.y + aWeights.z + aWeights.w;
+  mat4 skinMat = mat4(1.0);
+  if (weightSum >= 0.001) {
+    vec4 w = aWeights / weightSum;
+    skinMat = w.x * uBones[j.x] + w.y * uBones[j.y] + w.z * uBones[j.z] + w.w * uBones[j.w];
+  }
+  mat4 fullMat = uModel * uPartModel * skinMat;
+  vec4 wp = fullMat * vec4(aPos, 1.0);
+  gl_Position = uViewProj * wp;
+  vWorldPos = wp.xyz;
+  vLocalPos = (uPartModel * skinMat * vec4(aPos, 1.0)).xyz;
+  mat3 m3 = mat3(fullMat);
+  float det = determinant(m3);
+  vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
+  vNormal = length(n) > 1e-6 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vUv = aUv;
+  vec3 tintLin = pow(max(uTint.rgb, vec3(0.0)), vec3(2.2));
+  vColor = vec4(aColor.rgb * tintLin, aColor.a * uTint.a);
+  vEmissive = uEmissiveMat.rgb;
+  vMat = uEmissiveMat.w;
+  vShadowPos = uLightViewProj * wp;
+  vIsSkinned = 1.0;
+}
+"
+
+pub const GLB3D_FS_HEAD: str = "#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vLocalPos;
+in vec3 vNormal;
+in vec2 vUv;
+in vec4 vColor;
+in vec3 vEmissive;
+in float vMat;
+in vec4 vShadowPos;
+in float vIsSkinned;
+uniform vec4 uCamPosTime;
+uniform vec4 uKeyDirAmbient;
+uniform vec3 uKeyColor;
+uniform vec3 uSkyAmbientColor;
+uniform vec3 uGroundAmbientColor;
+uniform vec4 uFogColorDensity;
+uniform vec3 uEnvZenith;
+uniform vec3 uEnvHorizon;
+uniform vec3 uEnvNadir;
+uniform float uEnvSpecStrength;
+uniform vec4 uShadowParams;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[16];
+uniform vec4 uLightColInt[16];
+uniform int uDynLightCount;
+uniform vec4 uDynLightPosRad[16];
+uniform vec4 uDynLightColInt[16];
+uniform vec4 uBaseColor;
+uniform vec3 uEmissiveFactor;
+uniform vec4 uMatPbr;
+uniform vec2 uNormalInfo;
+uniform sampler2D uBaseMap;
+uniform sampler2D uMrMap;
+uniform sampler2D uEmissiveMap;
+uniform sampler2D uNormalMap;
+uniform sampler2D uShadowMap;
+out vec4 fragColor;
+
+const float INV_PI = 0.31830988618;
+
+float pow5(float x) {
+  float x2 = x * x;
+  return x2 * x2 * x;
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+  return f0 + (1.0 - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 fresnelRough(float cosTheta, vec3 f0, float rough) {
+  return f0 + (max(vec3(1.0 - rough), f0) - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, float a2, float k, float gvDenom) {
+  float ndl = max(dot(n, l), 0.0);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(v + l);
+  float ndh = max(dot(n, h), 0.0);
+  float vdh = max(dot(v, h), 0.0);
+  vec3 f = fresnelSchlick(vdh, f0);
+  float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  float omk = 1.0 - k;
+  float dVis = (a2 * 0.25) / (max(3.14159265 * dd * dd, 1e-6) * max(gvDenom * (ndl * omk + k), 1e-5));
+  return ((1.0 - f) * diffBase + dVis * f) * (radiance * ndl);
+}
+
+vec3 perturbNormal(vec3 N, vec3 wp, vec2 uv, float scale) {
+  vec3 mapN = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+  mapN.xy *= scale;
+  vec3 dp1 = dFdx(wp);
+  vec3 dp2 = dFdy(wp);
+  vec2 duv1 = dFdx(uv);
+  vec2 duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+  mat3 TBN = mat3(T * invmax, B * invmax, N);
+  return normalize(TBN * mapN);
+}
+
+float sampleShadowPcf(vec4 shadowPos, vec3 N, vec3 L) {
+  if (uShadowParams.y <= 0.001) return 1.0;
+  float ndl = max(dot(N, L), 0.0);
+  if (ndl <= 0.01) return 1.0 - uShadowParams.y;
+  vec3 proj = shadowPos.xyz / max(shadowPos.w, 1e-5);
+  proj = proj * 0.5 + 0.5;
+  float edgeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
+  float edgeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
+  float edgeFade = edgeX * edgeY;
+  if (edgeFade <= 0.001 || proj.z > 0.999) return 1.0;
+  float bias = max(uShadowParams.x * (1.0 - ndl) * 1.35, uShadowParams.x * 0.36);
+  vec2 texel = vec2(1.0 / 2048.0);
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      float depth = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel * 1.20).r;
+      lit += (proj.z - bias <= depth) ? 1.0 : 0.0;
+    }
+  }
+  lit /= 9.0;
+  return mix(1.0, lit, uShadowParams.y * edgeFade);
+}
+
+vec3 envRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
+  vec3 col = mix(uEnvNadir, uEnvHorizon, smoothstep(-0.35, 0.15, d.y));
+  col = mix(col, uEnvZenith, smoothstep(0.20, 0.85, d.y));
+  float r2 = rough * rough;
+  float dk = max(dot(d, keyDir), 0.0);
+  col += keyTint * 0.45 * pow(dk, mix(36.0, 3.0, r2));
+  return col;
+}
+
+vec3 applyFog(vec3 color, vec3 worldPos) {
+  if (uFogColorDensity.w <= 0.00001) return color;
+  float dist = length(uCamPosTime.xyz - worldPos);
+  float fogFactor = clamp(1.0 - exp(-uFogColorDensity.w * dist), 0.0, 1.0);
+  return mix(color, uFogColorDensity.rgb, fogFactor);
+}
+
+vec3 evalDynamicLights(vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float roughness, float metallic) {
+  if (uDynLightCount <= 0) return vec3(0.0);
+  float r = clamp(roughness, 0.08, 1.0);
+  float a = r * r;
+  float a2 = a * a;
+  float r1 = r + 1.0;
+  float k = r1 * r1 * 0.125;
+  float ndv = max(dot(normal, viewDir), 0.0);
+  float gvDenom = ndv * (1.0 - k) + k;
+  float m = clamp(metallic, 0.0, 1.0);
+  vec3 f0 = mix(vec3(0.04), albedo, m);
+  vec3 diffBase = (1.0 - m) * albedo * INV_PI;
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    if (i >= uDynLightCount) break;
+    vec4 posRad = uDynLightPosRad[i];
+    vec4 colInt = uDynLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - worldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      acc += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), normal, viewDir, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+  return acc;
+}
+"
+
+pub const GLB3D_FS_TAIL: str = "
+void main() {
+  int shadingId = int(floor(vMat + 0.5));
+  float time = uCamPosTime.w;
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec4 preOut;
+  if (evalGlbPreSample(shadingId, vWorldPos, vLocalPos, N, vUv, vColor, vEmissive, time, vIsSkinned, preOut)) {
+    fragColor = preOut;
+    return;
+  }
+
+  vec4 baseTex = texture(uBaseMap, vUv);
+  float alpha = baseTex.a * uBaseColor.a * vColor.a;
+  if (uMatPbr.w > 0.0 && alpha < uMatPbr.w) discard;
+
+  vec3 albedo = baseTex.rgb * uBaseColor.rgb * vColor.rgb;
+  vec3 orm = texture(uMrMap, vUv).rgb;
+  float ao = clamp(orm.r, 0.0, 1.0);
+  float metallic = clamp(uMatPbr.x * orm.b, 0.0, 1.0);
+  float roughness = clamp(uMatPbr.y * orm.g, 0.08, 1.0);
+  vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
+  vec3 totalEmissive = matEmissive + vEmissive;
+
+  if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
+    N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
+  }
+  vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+  float ndv = max(dot(N, V), 0.0);
+
+  if (shadingId >= 16) {
+    vec4 customOut;
+    if (evalCustomGlbShading(shadingId, vWorldPos, vLocalPos, N, V, albedo, alpha, totalEmissive, ao, metallic, roughness, time, vIsSkinned, customOut)) {
+      fragColor = customOut;
+      return;
+    }
+  }
+
+  if (shadingId == 1) {
+    fragColor = vec4(applyFog(max(albedo + totalEmissive, vec3(0.0)), vWorldPos), alpha);
+    return;
+  }
+
+  vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
+    ? normalize(uKeyDirAmbient.xyz)
+    : normalize(vec3(-0.48, 0.78, -0.38));
+
+  if (uMatPbr.z > 0.001) {
+    float trans = clamp(uMatPbr.z, 0.0, 1.0);
+    vec3 H1 = normalize(keyDir + V);
+    float specSharp = pow(max(dot(N, H1), 0.0), 120.0);
+    float specBroad = pow(max(dot(N, H1), 0.0), 28.0) * 0.25;
+    float fres = pow(1.0 - ndv, 2.6);
+    vec3 glassCol = albedo * (0.20 + 0.35 * fres)
+      + uKeyColor * 0.78 * (specSharp * 2.0 + specBroad)
+      + totalEmissive;
+    float glassAlpha = clamp(mix(alpha, 0.16 + fres * 0.54 + specSharp * 0.75, trans), 0.0, 0.92);
+    fragColor = vec4(applyFog(max(glassCol, vec3(0.0)), vWorldPos), glassAlpha);
+    return;
+  }
+
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float rough1 = roughness + 1.0;
+  float k = rough1 * rough1 * 0.125;
+  float gvDenom = ndv * (1.0 - k) + k;
+  vec3 f0 = mix(vec3(0.04), albedo, metallic);
+  vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
+  float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.08;
+  float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
+
+  vec3 keyCol = uKeyColor;
+  vec3 total = shadeGgx(keyDir, keyCol * shadow, N, V, diffBase, f0, a2, k, gvDenom);
+  vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
+  vec3 bounceCol = uSkyAmbientColor * 2.5;
+  total += shadeGgx(bounceDir, bounceCol * mix(0.42, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
+
+  for (int i = 0; i < 16; i++) {
+    if (i >= uLightCount) break;
+    vec4 posRad = uLightPosRad[i];
+    vec4 colInt = uLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - vWorldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), N, V, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+  total += evalDynamicLights(vWorldPos, N, V, albedo, roughness, metallic);
+
+  vec3 hemiAmb = mix(uGroundAmbientColor, uSkyAmbientColor, N.y * 0.5 + 0.5);
+  vec3 refl = reflect(-V, N);
+  vec3 fEnv = fresnelRough(ndv, f0, roughness);
+  vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
+  vec3 specEnv = envRadiance(refl, roughness, keyDir, keyCol * 0.45) * fEnv * (1.0 - roughness * 0.55) * mix(0.32, 1.0, shadow) * uEnvSpecStrength;
+  vec3 ambient = kdEnv * albedo * hemiAmb * (ambStrength * 6.4);
+  vec3 lit = (ambient + total) * ao + specEnv + totalEmissive;
+  lit = evalPostPbr(shadingId, lit, vWorldPos, vLocalPos, N, V, albedo, ao, metallic, roughness, shadow, time, vIsSkinned);
+  lit = applyFog(max(lit, vec3(0.0)), vWorldPos);
+  fragColor = vec4(lit, alpha);
+}
+"
+
+pub const POST_3D_COMPOSITE_FS_HEAD: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSceneTex;
+uniform sampler2D uBloomTex;
+uniform sampler2D uDepthTex;
+uniform vec2 uInvRes;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uExposure;
+uniform float uVignette;
+uniform vec4 uPostParams;
+uniform vec4 uOutlineParams;
+uniform vec3 uOutlineColor;
+uniform vec4 uPostGrade;
+uniform vec4 uPostAnalog;
+out vec4 fragColor;
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+float fastPerceptualLuma(vec3 c, float exposure) {
+  float y = max(dot(c, vec3(0.299, 0.587, 0.114)) * exposure, 0.0);
+  return sqrt(y / (1.0 + y));
+}
+
+float postHash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+"
+
+pub const POST_3D_COMPOSITE_FS_TAIL: str = "
+void main() {
+  float bloomStr = uPostParams.y;
+  float vigStr = uPostParams.z;
+  float exposure = uPostParams.w > 0.001 ? uPostParams.w : 1.0;
+
+  vec3 bloom = texture(uBloomTex, vUv).rgb * bloomStr;
+  vec3 rgbM = max(texture(uSceneTex, vUv).rgb, vec3(0.0));
+  float lM = fastPerceptualLuma(rgbM, exposure);
+  float lNW = fastPerceptualLuma(texture(uSceneTex, vUv + vec2(-1.0, -1.0) * uInvRes).rgb, exposure);
+  float lNE = fastPerceptualLuma(texture(uSceneTex, vUv + vec2(1.0, -1.0) * uInvRes).rgb, exposure);
+  float lSW = fastPerceptualLuma(texture(uSceneTex, vUv + vec2(-1.0, 1.0) * uInvRes).rgb, exposure);
+  float lSE = fastPerceptualLuma(texture(uSceneTex, vUv + vec2(1.0, 1.0) * uInvRes).rgb, exposure);
+
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+
+  vec3 aaHdr = rgbM;
+  if (lMax - lMin > max(0.04, lMax * 0.12)) {
+    vec2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y = ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * uInvRes;
+    vec3 rgbA = 0.5 * (
+      max(texture(uSceneTex, vUv + dir * (1.0 / 3.0 - 0.5)).rgb, vec3(0.0)) +
+      max(texture(uSceneTex, vUv + dir * (2.0 / 3.0 - 0.5)).rgb, vec3(0.0))
+    );
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+      max(texture(uSceneTex, vUv + dir * -0.5).rgb, vec3(0.0)) +
+      max(texture(uSceneTex, vUv + dir * 0.5).rgb, vec3(0.0))
+    );
+    float lB = fastPerceptualLuma(rgbB, exposure);
+    aaHdr = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+  }
+
+  if (uPostAnalog.y > 0.001) {
+    vec2 cDir = (vUv - 0.5) * uPostAnalog.y * uInvRes;
+    vec3 hdrR = max(texture(uSceneTex, clamp(vUv + cDir, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 hdrB = max(texture(uSceneTex, clamp(vUv - cDir, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    aaHdr = vec3(hdrR.r, aaHdr.g, hdrB.b);
+  }
+
+  vec3 mapped = aces(max(aaHdr + bloom, vec3(0.0)) * exposure);
+  vec3 finalCol = pow(mapped, vec3(1.0 / 2.2));
+  if (uOutlineParams.x > 0.001) {
+    float dC = texture(uDepthTex, vUv).r;
+    float dL = texture(uDepthTex, vUv + vec2(-1.0, 0.0) * uInvRes).r;
+    float dR = texture(uDepthTex, vUv + vec2(1.0, 0.0) * uInvRes).r;
+    float dU = texture(uDepthTex, vUv + vec2(0.0, -1.0) * uInvRes).r;
+    float dD = texture(uDepthTex, vUv + vec2(0.0, 1.0) * uInvRes).r;
+    float zC = 1.0 / max(1.0 - dC, 1e-4);
+    float zL = 1.0 / max(1.0 - dL, 1e-4);
+    float zR = 1.0 / max(1.0 - dR, 1e-4);
+    float zU = 1.0 / max(1.0 - dU, 1e-4);
+    float zD = 1.0 / max(1.0 - dD, 1e-4);
+    float minZ = min(zC, min(min(zL, zR), min(zU, zD)));
+    float edge = (abs(zL - zC) + abs(zR - zC) + abs(zU - zC) + abs(zD - zC)) / max(minZ, 1.0);
+    float thresh = max(uOutlineParams.y, 0.001);
+    float ink = smoothstep(thresh * 0.5, thresh * 1.5, edge) * clamp(uOutlineParams.x, 0.0, 1.0);
+    finalCol = mix(finalCol, uOutlineColor, ink);
+  }
+
+  vec2 d = vUv * 2.0 - 1.0;
+  float vig = 1.0 - dot(d * vec2(0.85, 0.92), d * vec2(0.85, 0.92)) * vigStr;
+  finalCol *= clamp(vig, 0.35, 1.0);
+
+  if (abs(uPostAnalog.z - 1.0) > 0.0001) {
+    float luma = dot(finalCol, vec3(0.2126, 0.7152, 0.0722));
+    finalCol = mix(vec3(luma), finalCol, uPostAnalog.z);
+  }
+  if (abs(uPostGrade.w - 1.0) > 0.0001) {
+    finalCol = (finalCol - 0.5) * uPostGrade.w + 0.5;
+  }
+  finalCol *= uPostGrade.rgb;
+  if (uPostAnalog.x > 0.0001) {
+    float gn = postHash12(gl_FragCoord.xy + vec2(fract(uPostAnalog.w) * 197.3, fract(uPostAnalog.w * 1.37) * 311.7)) - 0.5;
+    finalCol += vec3(gn * uPostAnalog.x);
+  }
+
+  finalCol = evalPostProcess(finalCol, vUv, uTime, uResolution);
+  fragColor = vec4(clamp(finalCol, vec3(0.0), vec3(1.0)), 1.0);
+}
+"

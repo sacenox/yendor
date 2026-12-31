@@ -1,0 +1,419 @@
+namespace gota.audio_out
+
+priv const HALF_PI: f64 = 1.5707963267948966
+
+@derive(Copy)
+priv struct OneShotVoice {
+    pub active: bool
+    pub cue_id: u32
+    pub pos: f64
+    pub gain: f32
+    pub pitch: f32
+    pub pan: f32
+}
+
+priv const EMPTY_VOICE: OneShotVoice = OneShotVoice {
+    active: false
+    cue_id: 0u32
+    pos: 0.0
+    gain: 0.0f32
+    pitch: 1.0f32
+    pan: 0.0f32
+}
+
+@derive(Copy)
+priv struct LoopVoice {
+    pub active: bool
+    pub cue_id: u32
+    pub pos: f64
+    pub cur_gain: f32
+    pub target_gain: f32
+    pub pitch: f32
+    pub pan: f32
+    pub stopping: bool
+}
+
+priv const EMPTY_LOOP: LoopVoice = LoopVoice {
+    active: false
+    cue_id: 0u32
+    pos: 0.0
+    cur_gain: 0.0f32
+    target_gain: 0.0f32
+    pitch: 1.0f32
+    pan: 0.0f32
+    stopping: false
+}
+
+pub struct Mixer {
+    pub sample_rate: u32
+    pub master_gain: f32
+    pub cur_master_gain: f32
+    pub muted: bool
+    priv clips: Vec<Option<AudioClip>>
+    priv voices: [OneShotVoice; 32]
+    priv loops: [LoopVoice; 8]
+    priv next_steal: u64
+    pub frames_rendered: u64
+}
+
+pub fn Mixer.new(sample_rate: u32, master_gain: f32) -> Mixer {
+    let rate = if sample_rate == 0u32 { DEFAULT_SAMPLE_RATE } else { sample_rate }
+    let mg = std.f32.clamp(master_gain, 0.0f32, 2.0f32)
+    let clips: Vec<Option<AudioClip>> = Vec.with_capacity(MAX_CUES)
+    for _ in 0u64..MAX_CUES {
+        clips.push(.None)
+    }
+    Mixer {
+        sample_rate: rate
+        master_gain: mg
+        cur_master_gain: mg
+        muted: false
+        clips: move clips
+        voices: [EMPTY_VOICE; 32]
+        loops: [EMPTY_LOOP; 8]
+        next_steal: 0u64
+        frames_rendered: 0u64
+    }
+}
+
+pub fn Mixer.load_clip(mut m: Mixer, cue_id: u32, move clip: AudioClip) {
+    let idx = cue_id.to_u64()
+    if idx == 0u64 || idx >= MAX_CUES {
+        return
+    }
+    m.clips[idx] = .Some(move clip)
+}
+
+pub fn Mixer.set_master_gain(mut m: Mixer, gain: f32) {
+    m.master_gain = std.f32.clamp(gain, 0.0f32, 2.0f32)
+}
+
+pub fn Mixer.set_muted(mut m: Mixer, muted: bool) {
+    m.muted = muted
+    if muted {
+        for i in 0u64..MAX_LOOPS {
+            if m.loops[i].active {
+                m.loops[i].target_gain = 0.0f32
+                m.loops[i].stopping = true
+            }
+        }
+    }
+}
+
+pub fn Mixer.play(mut m: Mixer, cue_id: u32, gain: f32, pitch: f32, pan: f32) {
+    if m.muted {
+        return
+    }
+    let idx = cue_id.to_u64()
+    if idx == 0u64 || idx >= MAX_CUES {
+        return
+    }
+    if !(m.clips[idx] is .Some(_)) {
+        return
+    }
+    let g = std.f32.clamp(gain, 0.0f32, 1.5f32)
+    if g <= 0.0005f32 {
+        return
+    }
+    let slot = MAX_VOICES
+    for i in 0u64..MAX_VOICES {
+        if !m.voices[i].active {
+            slot = i
+            break
+        }
+    }
+    if slot >= MAX_VOICES {
+        slot = m.next_steal % MAX_VOICES
+        m.next_steal += 1u64
+    }
+    m.voices[slot] = OneShotVoice {
+        active: true
+        cue_id
+        pos: 0.0
+        gain: g
+        pitch: std.f32.clamp(pitch, 0.25f32, 4.0f32)
+        pan: std.f32.clamp(pan, -1.0f32, 1.0f32)
+    }
+}
+
+pub fn Mixer.set_loops(mut m: Mixer, targets: [LoopTarget]) {
+    if m.muted {
+        for i in 0u64..MAX_LOOPS {
+            if m.loops[i].active {
+                m.loops[i].target_gain = 0.0f32
+                m.loops[i].stopping = true
+            }
+        }
+        return
+    }
+
+    let seen: [bool; 8] = [false; 8]
+    for t in 0u64..targets.len {
+        let lt = targets[t]
+        let idx = lt.cue_id.to_u64()
+        if idx == 0u64 || idx >= MAX_CUES || !(m.clips[idx] is .Some(_)) {
+            continue
+        }
+        let gain = std.f32.clamp(lt.gain, 0.0f32, 1.5f32)
+        if gain <= 0.001f32 {
+            continue
+        }
+        let found = MAX_LOOPS
+        for i in 0u64..MAX_LOOPS {
+            if m.loops[i].active && m.loops[i].cue_id == lt.cue_id {
+                found = i
+                break
+            }
+        }
+        if found < MAX_LOOPS {
+            m.loops[found].target_gain = gain
+            m.loops[found].pitch = std.f32.clamp(lt.pitch, 0.25f32, 4.0f32)
+            m.loops[found].pan = std.f32.clamp(lt.pan, -1.0f32, 1.0f32)
+            m.loops[found].stopping = false
+            seen[found] = true
+        } else {
+            for i in 0u64..MAX_LOOPS {
+                if !m.loops[i].active {
+                    m.loops[i] = LoopVoice {
+                        active: true
+                        cue_id: lt.cue_id
+                        pos: 0.0
+                        cur_gain: 0.0f32
+                        target_gain: gain
+                        pitch: std.f32.clamp(lt.pitch, 0.25f32, 4.0f32)
+                        pan: std.f32.clamp(lt.pan, -1.0f32, 1.0f32)
+                        stopping: false
+                    }
+                    seen[i] = true
+                    break
+                }
+            }
+        }
+    }
+
+    for i in 0u64..MAX_LOOPS {
+        if m.loops[i].active && !seen[i] {
+            m.loops[i].target_gain = 0.0f32
+            m.loops[i].stopping = true
+        }
+    }
+}
+
+pub fn Mixer.apply_cmd(mut m: Mixer, move cmd: AudioCmd) -> bool {
+    match move cmd {
+        .LoadClip { cue_id, clip } => {
+            m.load_clip(cue_id, move clip)
+            true
+        }
+        .Play { cue_id, gain, pitch, pan } => {
+            m.play(cue_id, gain, pitch, pan)
+            true
+        }
+        .SetLoops { loops } => {
+            m.set_loops(loops.view_of())
+            true
+        }
+        .SetMuted { muted } => {
+            m.set_muted(muted)
+            true
+        }
+        .SetMasterGain { gain } => {
+            m.set_master_gain(gain)
+            true
+        }
+        .Stop => false
+    }
+}
+
+pub fn Mixer.active_voice_count(m: Mixer) -> u32 {
+    let n: u32 = 0u32
+    for i in 0u64..MAX_VOICES {
+        if m.voices[i].active { n += 1u32 }
+    }
+    n
+}
+
+pub fn Mixer.active_loop_count(m: Mixer) -> u32 {
+    let n: u32 = 0u32
+    for i in 0u64..MAX_LOOPS {
+        if m.loops[i].active { n += 1u32 }
+    }
+    n
+}
+
+pub fn pan_gains(pan: f32) -> (f32, f32) {
+    let p = std.f32.clamp(pan, -1.0f32, 1.0f32)
+    let angle = ((p + 1.0f32) * 0.5f32).to_f64() * HALF_PI
+    let l = std.f64.cos(angle).to_f32()
+    let r = std.f64.sin(angle).to_f32()
+    (l, r)
+}
+
+pub fn soft_clip(x: f32) -> f32 {
+    let ax = std.f32.abs(x)
+    if ax <= 0.75f32 {
+        return x
+    }
+    let sign = if x < 0.0f32 { -1.0f32 } else { 1.0f32 }
+    let excess = ax - 0.75f32
+    let compressed = 0.75f32 + 0.25f32 * (excess / (excess + 0.25f32))
+    sign * std.f32.clamp(compressed, 0.0f32, 0.9999f32)
+}
+
+priv fn sample_clip_linear(samples: [f32], pos: f64, wrap: bool) -> (f32, f32) {
+    let frames = samples.len / 2u64
+    if frames == 0u64 {
+        return (0.0f32, 0.0f32)
+    }
+    let idx0 = pos.to_u64() % frames
+    let idx1 = if wrap {
+        (idx0 + 1u64) % frames
+    } else if idx0 + 1u64 < frames {
+        idx0 + 1u64
+    } else {
+        idx0
+    }
+    let frac = (pos - pos.to_u64().to_f64()).to_f32()
+    let l0 = samples[idx0 * 2u64]
+    let r0 = samples[idx0 * 2u64 + 1u64]
+    let l1 = samples[idx1 * 2u64]
+    let r1 = samples[idx1 * 2u64 + 1u64]
+    (l0 + (l1 - l0) * frac, r0 + (r1 - r0) * frac)
+}
+
+pub fn Mixer.render_f32(mut m: Mixer, mut out_stereo: [f32]) {
+    let frames = out_stereo.len / 2u64
+    if frames == 0u64 {
+        return
+    }
+    for i in 0u64..(frames * 2u64) {
+        out_stereo[i] = 0.0f32
+    }
+
+    for vi in 0u64..MAX_VOICES {
+        if !m.voices[vi].active {
+            continue
+        }
+        let v = m.voices[vi]
+        let cue_idx = v.cue_id.to_u64()
+        match m.clips.get_view(cue_idx) {
+            .Some(opt_clip) => {
+                match opt_clip {
+                    .Some(clip) => {
+                        let clip_frames = clip.samples.len() / 2u64
+                        if clip_frames == 0u64 {
+                            m.voices[vi].active = false
+                            continue
+                        }
+                        let (gl, gr) = pan_gains(v.pan)
+                        let gain_l = v.gain * gl * 1.4142135f32
+                        let gain_r = v.gain * gr * 1.4142135f32
+                        let step = v.pitch.to_f64()
+                        let pos = v.pos
+                        let clip_limit = clip_frames.to_f64()
+                        for f in 0u64..frames {
+                            if pos >= clip_limit {
+                                m.voices[vi].active = false
+                                break
+                            }
+                            let (sl, sr) = sample_clip_linear(clip.samples.view_of(), pos, false)
+                            out_stereo[f * 2u64] += sl * gain_l
+                            out_stereo[f * 2u64 + 1u64] += sr * gain_r
+                            pos += step
+                        }
+                        m.voices[vi].pos = pos
+                    }
+                    .None => {
+                        m.voices[vi].active = false
+                    }
+                }
+            }
+            .None => {
+                m.voices[vi].active = false
+            }
+        }
+    }
+
+    let loop_ramp = 1.0f32 / (m.sample_rate.to_f32() * 0.03f32)
+    for li in 0u64..MAX_LOOPS {
+        if !m.loops[li].active {
+            continue
+        }
+        let lv = m.loops[li]
+        let cue_idx = lv.cue_id.to_u64()
+        match m.clips.get_view(cue_idx) {
+            .Some(opt_clip) => {
+                match opt_clip {
+                    .Some(clip) => {
+                        let clip_frames = clip.samples.len() / 2u64
+                        if clip_frames == 0u64 {
+                            m.loops[li].active = false
+                            continue
+                        }
+                        let (gl, gr) = pan_gains(lv.pan)
+                        let pan_l = gl * 1.4142135f32
+                        let pan_r = gr * 1.4142135f32
+                        let step = lv.pitch.to_f64()
+                        let pos = lv.pos
+                        let cur_g = lv.cur_gain
+                        let tgt_g = lv.target_gain
+                        let clip_limit = clip_frames.to_f64()
+                        for f in 0u64..frames {
+                            if cur_g < tgt_g {
+                                cur_g = std.f32.min(tgt_g, cur_g + loop_ramp)
+                            } else if cur_g > tgt_g {
+                                cur_g = std.f32.max(tgt_g, cur_g - loop_ramp)
+                            }
+                            let (sl, sr) = sample_clip_linear(clip.samples.view_of(), pos, true)
+                            out_stereo[f * 2u64] += sl * cur_g * pan_l
+                            out_stereo[f * 2u64 + 1u64] += sr * cur_g * pan_r
+                            pos += step
+                            if pos >= clip_limit {
+                                pos -= clip_limit
+                            }
+                        }
+                        m.loops[li].pos = pos
+                        m.loops[li].cur_gain = cur_g
+                        if lv.stopping && cur_g <= 0.0005f32 {
+                            m.loops[li].active = false
+                        }
+                    }
+                    .None => {
+                        m.loops[li].active = false
+                    }
+                }
+            }
+            .None => {
+                m.loops[li].active = false
+            }
+        }
+    }
+
+    let target_master = if m.muted { 0.0f32 } else { m.master_gain }
+    let master_ramp = 1.0f32 / (m.sample_rate.to_f32() * 0.015f32)
+    let cur_master = m.cur_master_gain
+    for f in 0u64..frames {
+        if cur_master < target_master {
+            cur_master = std.f32.min(target_master, cur_master + master_ramp)
+        } else if cur_master > target_master {
+            cur_master = std.f32.max(target_master, cur_master - master_ramp)
+        }
+        let l = soft_clip(out_stereo[f * 2u64] * cur_master)
+        let r = soft_clip(out_stereo[f * 2u64 + 1u64] * cur_master)
+        out_stereo[f * 2u64] = l
+        out_stereo[f * 2u64 + 1u64] = r
+    }
+    m.cur_master_gain = cur_master
+    m.frames_rendered += frames
+}
+
+pub fn Mixer.render_i16(mut m: Mixer, mut scratch_f32: [f32], mut out_i16: [i16]) {
+    let samples = std.num.min(scratch_f32.len, out_i16.len)
+    let pairs = samples / 2u64
+    let count = pairs * 2u64
+    m.render_f32(mut scratch_f32[0u64..count])
+    for i in 0u64..count {
+        let q = std.f64.round((scratch_f32[i] * 32767.0f32).to_f64()).to_i32()
+        out_i16[i] = std.num.clamp(q, -32767, 32767).to_i16()
+    }
+}

@@ -1,0 +1,18 @@
+Package {
+    name: "gota.gl"
+    src: "."
+    caps: [.Env]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "gota.window", caps: [.Env], allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "dlopen"
+            "dlsym"
+            "dlclose"
+            "dlerror"
+            "@indirect"
+        ]
+    }
+}

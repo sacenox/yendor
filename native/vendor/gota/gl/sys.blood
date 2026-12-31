@@ -1,0 +1,206 @@
+namespace gota.gl
+
+pub shareable extern service GlSys {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn dlclose(handle: u64) -> i32 = "dlclose"
+    fn dlerror() -> u64 = "dlerror"
+
+    @indirect fn wl_egl_window_resize(fp: u64, egl_window: u64, width: i32, height: i32, dx: i32, dy: i32)
+
+    @indirect fn egl_get_platform_display(fp: u64, platform: u32, native_display: u64, @ptr attribs: Option<[u64]>) -> u64
+    @indirect fn egl_get_display(fp: u64, native_display: u64) -> u64
+    @indirect fn egl_initialize(fp: u64, dpy: u64, mut major: i32, mut minor: i32) -> u32
+    @indirect fn egl_terminate(fp: u64, dpy: u64) -> u32
+    @indirect fn egl_bind_api(fp: u64, api: u32) -> u32
+    @indirect fn egl_choose_config(fp: u64, dpy: u64, @ptr attribs: [i32], @ptr mut configs: [u64], config_size: i32, mut num_config: i32) -> u32
+    @indirect fn egl_create_context(fp: u64, dpy: u64, config: u64, share_ctx: u64, @ptr attribs: [i32]) -> u64
+    @indirect fn egl_destroy_context(fp: u64, dpy: u64, ctx: u64) -> u32
+    @indirect fn egl_create_window_surface(fp: u64, dpy: u64, config: u64, win: u64, @ptr attribs: Option<[i32]>) -> u64
+    @indirect fn egl_create_pbuffer_surface(fp: u64, dpy: u64, config: u64, @ptr attribs: [i32]) -> u64
+    @indirect fn egl_destroy_surface(fp: u64, dpy: u64, surface: u64) -> u32
+    @indirect fn egl_make_current(fp: u64, dpy: u64, draw: u64, read: u64, ctx: u64) -> u32
+    @indirect fn egl_swap_buffers(fp: u64, dpy: u64, surface: u64) -> u32
+    @indirect fn egl_swap_interval(fp: u64, dpy: u64, interval: i32) -> u32
+    @indirect fn egl_get_proc_address(fp: u64, name: std.ffi.CStr) -> u64
+    @indirect fn egl_get_error(fp: u64) -> i32
+    @indirect fn egl_query_string(fp: u64, dpy: u64, name: i32) -> u64
+
+    @indirect fn gl_get_error(fp: u64) -> u32
+    @indirect fn gl_get_string(fp: u64, name: u32) -> u64
+    @indirect fn gl_get_integerv(fp: u64, pname: u32, mut data: i32)
+    @indirect fn gl_enable(fp: u64, cap: u32)
+    @indirect fn gl_disable(fp: u64, cap: u32)
+    @indirect fn gl_viewport(fp: u64, x: i32, y: i32, w: i32, h: i32)
+    @indirect fn gl_scissor(fp: u64, x: i32, y: i32, w: i32, h: i32)
+    @indirect fn gl_clear_color(fp: u64, r: f32, g: f32, b: f32, a: f32)
+    @indirect fn gl_clear_depthf(fp: u64, d: f32)
+    @indirect fn gl_clear(fp: u64, mask: u32)
+    @indirect fn gl_color_mask(fp: u64, r: u8, g: u8, b: u8, a: u8)
+    @indirect fn gl_depth_mask(fp: u64, flag: u8)
+    @indirect fn gl_depth_func(fp: u64, func: u32)
+    @indirect fn gl_blend_func(fp: u64, sfactor: u32, dfactor: u32)
+    @indirect fn gl_blend_func_separate(fp: u64, src_rgb: u32, dst_rgb: u32, src_a: u32, dst_a: u32)
+    @indirect fn gl_blend_equation(fp: u64, mode: u32)
+    @indirect fn gl_cull_face(fp: u64, mode: u32)
+    @indirect fn gl_front_face(fp: u64, mode: u32)
+    @indirect fn gl_polygon_offset(fp: u64, factor: f32, units: f32)
+    @indirect fn gl_pixel_storei(fp: u64, pname: u32, param: i32)
+    @indirect fn gl_flush(fp: u64)
+    @indirect fn gl_finish(fp: u64)
+
+    @indirect fn gl_create_shader(fp: u64, shader_type: u32) -> u32
+    @indirect fn gl_delete_shader(fp: u64, shader: u32)
+    @indirect fn gl_shader_source(fp: u64, shader: u32, count: i32, @ptr strings: [u64], @ptr lengths: [i32])
+    @indirect fn gl_compile_shader(fp: u64, shader: u32)
+    @indirect fn gl_get_shaderiv(fp: u64, shader: u32, pname: u32, mut params: i32)
+    @indirect fn gl_get_shader_info_log(fp: u64, shader: u32, max_len: i32, mut len: i32, @ptr mut log: [u8])
+    @indirect fn gl_create_program(fp: u64) -> u32
+    @indirect fn gl_delete_program(fp: u64, program: u32)
+    @indirect fn gl_attach_shader(fp: u64, program: u32, shader: u32)
+    @indirect fn gl_detach_shader(fp: u64, program: u32, shader: u32)
+    @indirect fn gl_link_program(fp: u64, program: u32)
+    @indirect fn gl_get_programiv(fp: u64, program: u32, pname: u32, mut params: i32)
+    @indirect fn gl_get_program_info_log(fp: u64, program: u32, max_len: i32, mut len: i32, @ptr mut log: [u8])
+    @indirect fn gl_use_program(fp: u64, program: u32)
+    @indirect fn gl_get_uniform_location(fp: u64, program: u32, name: std.ffi.CStr) -> i32
+    @indirect fn gl_get_attrib_location(fp: u64, program: u32, name: std.ffi.CStr) -> i32
+
+    @indirect fn gl_uniform1i(fp: u64, loc: i32, v0: i32)
+    @indirect fn gl_uniform1f(fp: u64, loc: i32, v0: f32)
+    @indirect fn gl_uniform2f(fp: u64, loc: i32, v0: f32, v1: f32)
+    @indirect fn gl_uniform3f(fp: u64, loc: i32, v0: f32, v1: f32, v2: f32)
+    @indirect fn gl_uniform4f(fp: u64, loc: i32, v0: f32, v1: f32, v2: f32, v3: f32)
+    @indirect fn gl_uniform1fv(fp: u64, loc: i32, count: i32, @ptr value: [f32])
+    @indirect fn gl_uniform2fv(fp: u64, loc: i32, count: i32, @ptr value: [f32])
+    @indirect fn gl_uniform3fv(fp: u64, loc: i32, count: i32, @ptr value: [f32])
+    @indirect fn gl_uniform4fv(fp: u64, loc: i32, count: i32, @ptr value: [f32])
+    @indirect fn gl_uniform_matrix3fv(fp: u64, loc: i32, count: i32, transpose: u8, @ptr value: [f32])
+    @indirect fn gl_uniform_matrix4fv(fp: u64, loc: i32, count: i32, transpose: u8, @ptr value: [f32])
+
+    @indirect fn gl_gen_buffers(fp: u64, n: i32, mut buffers: u32)
+    @indirect fn gl_delete_buffers(fp: u64, n: i32, @ptr buffers: [u32])
+    @indirect fn gl_bind_buffer(fp: u64, target: u32, buffer: u32)
+    @indirect fn gl_buffer_data_u8(fp: u64, target: u32, size: i64, @ptr data: Option<[u8]>, usage: u32)
+    @indirect fn gl_buffer_data_f32(fp: u64, target: u32, size: i64, @ptr data: [f32], usage: u32)
+    @indirect fn gl_buffer_data_u32(fp: u64, target: u32, size: i64, @ptr data: [u32], usage: u32)
+    @indirect fn gl_buffer_sub_data_u8(fp: u64, target: u32, offset: i64, size: i64, @ptr data: [u8])
+    @indirect fn gl_buffer_sub_data_f32(fp: u64, target: u32, offset: i64, size: i64, @ptr data: [f32])
+    @indirect fn gl_buffer_sub_data_u32(fp: u64, target: u32, offset: i64, size: i64, @ptr data: [u32])
+
+    @indirect fn gl_gen_vertex_arrays(fp: u64, n: i32, mut arrays: u32)
+    @indirect fn gl_delete_vertex_arrays(fp: u64, n: i32, @ptr arrays: [u32])
+    @indirect fn gl_bind_vertex_array(fp: u64, array: u32)
+    @indirect fn gl_enable_vertex_attrib_array(fp: u64, index: u32)
+    @indirect fn gl_disable_vertex_attrib_array(fp: u64, index: u32)
+    @indirect fn gl_vertex_attrib_pointer(fp: u64, index: u32, size: i32, gl_type: u32, normalized: u8, stride: i32, offset: u64)
+    @indirect fn gl_vertex_attrib_i_pointer(fp: u64, index: u32, size: i32, gl_type: u32, stride: i32, offset: u64)
+    @indirect fn gl_vertex_attrib_divisor(fp: u64, index: u32, divisor: u32)
+    @indirect fn gl_vertex_attrib2f(fp: u64, index: u32, x: f32, y: f32)
+    @indirect fn gl_vertex_attrib3f(fp: u64, index: u32, x: f32, y: f32, z: f32)
+    @indirect fn gl_vertex_attrib4f(fp: u64, index: u32, x: f32, y: f32, z: f32, w: f32)
+
+    @indirect fn gl_gen_textures(fp: u64, n: i32, mut textures: u32)
+    @indirect fn gl_delete_textures(fp: u64, n: i32, @ptr textures: [u32])
+    @indirect fn gl_active_texture(fp: u64, texture: u32)
+    @indirect fn gl_bind_texture(fp: u64, target: u32, texture: u32)
+    @indirect fn gl_tex_parameteri(fp: u64, target: u32, pname: u32, param: i32)
+    @indirect fn gl_tex_parameterf(fp: u64, target: u32, pname: u32, param: f32)
+    @indirect fn gl_tex_image_2d(fp: u64, target: u32, level: i32, internal_fmt: i32, w: i32, h: i32, border: i32, fmt: u32, gl_type: u32, @ptr pixels: Option<[u8]>)
+    @indirect fn gl_tex_image_2d_f32(fp: u64, target: u32, level: i32, internal_fmt: i32, w: i32, h: i32, border: i32, fmt: u32, gl_type: u32, @ptr pixels: Option<[f32]>)
+    @indirect fn gl_tex_sub_image_2d(fp: u64, target: u32, level: i32, xoff: i32, yoff: i32, w: i32, h: i32, fmt: u32, gl_type: u32, @ptr pixels: [u8])
+    @indirect fn gl_tex_sub_image_2d_f32(fp: u64, target: u32, level: i32, xoff: i32, yoff: i32, w: i32, h: i32, fmt: u32, gl_type: u32, @ptr pixels: [f32])
+    @indirect fn gl_tex_storage_2d(fp: u64, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32)
+    @indirect fn gl_tex_storage_3d(fp: u64, target: u32, levels: i32, internal_fmt: u32, w: i32, h: i32, d: i32)
+    @indirect fn gl_tex_sub_image_3d(fp: u64, target: u32, level: i32, xoff: i32, yoff: i32, zoff: i32, w: i32, h: i32, d: i32, fmt: u32, gl_type: u32, @ptr pixels: [u8])
+    @indirect fn gl_copy_tex_sub_image_2d(fp: u64, target: u32, level: i32, xoff: i32, yoff: i32, x: i32, y: i32, w: i32, h: i32)
+    @indirect fn gl_generate_mipmap(fp: u64, target: u32)
+
+    @indirect fn gl_gen_samplers(fp: u64, n: i32, mut samplers: u32)
+    @indirect fn gl_delete_samplers(fp: u64, n: i32, @ptr samplers: [u32])
+    @indirect fn gl_bind_sampler(fp: u64, unit: u32, sampler: u32)
+    @indirect fn gl_sampler_parameteri(fp: u64, sampler: u32, pname: u32, param: i32)
+
+    @indirect fn gl_gen_framebuffers(fp: u64, n: i32, mut fbs: u32)
+    @indirect fn gl_delete_framebuffers(fp: u64, n: i32, @ptr fbs: [u32])
+    @indirect fn gl_bind_framebuffer(fp: u64, target: u32, fb: u32)
+    @indirect fn gl_framebuffer_texture_2d(fp: u64, target: u32, attachment: u32, textarget: u32, texture: u32, level: i32)
+    @indirect fn gl_framebuffer_renderbuffer(fp: u64, target: u32, attachment: u32, rb_target: u32, rb: u32)
+    @indirect fn gl_check_framebuffer_status(fp: u64, target: u32) -> u32
+    @indirect fn gl_draw_buffers(fp: u64, n: i32, @ptr bufs: [u32])
+    @indirect fn gl_read_buffer(fp: u64, src: u32)
+    @indirect fn gl_blit_framebuffer(fp: u64, sx0: i32, sy0: i32, sx1: i32, sy1: i32, dx0: i32, dy0: i32, dx1: i32, dy1: i32, mask: u32, filter: u32)
+    @indirect fn gl_invalidate_framebuffer(fp: u64, target: u32, num_attachments: i32, @ptr attachments: [u32])
+
+    @indirect fn gl_gen_renderbuffers(fp: u64, n: i32, mut rbs: u32)
+    @indirect fn gl_delete_renderbuffers(fp: u64, n: i32, @ptr rbs: [u32])
+    @indirect fn gl_bind_renderbuffer(fp: u64, target: u32, rb: u32)
+    @indirect fn gl_renderbuffer_storage(fp: u64, target: u32, internal_fmt: u32, w: i32, h: i32)
+
+    @indirect fn gl_draw_arrays(fp: u64, mode: u32, first: i32, count: i32)
+    @indirect fn gl_draw_arrays_instanced(fp: u64, mode: u32, first: i32, count: i32, instance_count: i32)
+    @indirect fn gl_draw_elements(fp: u64, mode: u32, count: i32, gl_type: u32, offset: u64)
+    @indirect fn gl_draw_elements_instanced(fp: u64, mode: u32, count: i32, gl_type: u32, offset: u64, instance_count: i32)
+    @indirect fn gl_read_pixels(fp: u64, x: i32, y: i32, w: i32, h: i32, fmt: u32, gl_type: u32, @ptr mut pixels: [u8])
+}
+
+priv fn read_cstr(addr: u64) -> str needs { std.Unsafe } {
+    if addr == 0u64 {
+        return ""
+    }
+    let ptr = std.ffi.Ptr.from_raw<u8>(addr)
+    let buf = std.bytes.Bytes.with_capacity(64)
+    let i: u64 = 0
+    while i < 65536u64 {
+        let b = ptr.read_at(i)
+        if b == 0u8 {
+            break
+        }
+        buf.push_byte(b)
+        i += 1
+    }
+    try { buf.to_str()? } catch { std.Malformed { .. } => "<invalid-utf8>" }
+}
+
+priv fn dl_open(name: str) -> u64 needs { std.Unsafe, GlSys } fails { GlError } {
+    let _ = GlSys.dlerror()
+    let handle: u64 = provide { std.mem.Arena } {
+        let c_name = try { std.ffi.CStr.from_str(name)? } catch {
+            std.Malformed { .. } => fail GlError.LibraryLoadFailed {
+                name: name.clone()
+                detail: "library name contains interior NUL byte"
+            }
+        }
+        GlSys.dlopen(c_name, 2)
+    }
+    if handle == 0u64 {
+        let detail = read_cstr(GlSys.dlerror())
+        fail GlError.LibraryLoadFailed { name: name.clone(), detail: move detail }
+    }
+    handle
+}
+
+priv fn dl_sym(handle: u64, lib_name: str, sym: str) -> u64 needs { std.Unsafe, GlSys } fails { GlError } {
+    let addr: u64 = provide { std.mem.Arena } {
+        let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
+            std.Malformed { .. } => fail GlError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+        }
+        GlSys.dlsym(handle, c_sym)
+    }
+    if addr == 0u64 {
+        fail GlError.SymbolMissing { library: lib_name.clone(), symbol: sym.clone() }
+    }
+    addr
+}
+
+priv fn dl_sym_opt(handle: u64, sym: str) -> u64 needs { std.Unsafe, GlSys } {
+    if handle == 0u64 {
+        return 0u64
+    }
+    provide { std.mem.Arena } {
+        let c_sym = try { std.ffi.CStr.from_str(sym)? } catch {
+            std.Malformed { .. } => return 0u64
+        }
+        GlSys.dlsym(handle, c_sym)
+    }
+}

@@ -1,0 +1,15 @@
+Package {
+    name: "gota.audio_out"
+    src: "."
+    caps: [.Scheduler]
+    test_caps: [.Scheduler]
+    ffi: Ffi {
+        symbols: [
+            "dlopen"
+            "dlsym"
+            "dlclose"
+            "dlerror"
+            "@indirect"
+        ]
+    }
+}

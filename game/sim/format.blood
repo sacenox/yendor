@@ -447,8 +447,7 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
 
     if preset == 1 {
         let best_seed = s
-        let found_good = false
-        for k in 0u32..40u32 {
+        let found_good = for k in 0u32..40u32 {
             let try_seed = s + k * 97
             g.init(try_seed)
             let hrid = g.room_of[r_idx(g.px, g.py)].to_i32()
@@ -456,10 +455,11 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
                 let rm = g.rooms[hrid.to_u64()]
                 if rm.w >= 7 && rm.w <= 13 && rm.h >= 5 && rm.h <= 7 && (rm.flags & RF_DARK) == 0 {
                     best_seed = try_seed
-                    found_good = true
-                    break
+                    break true
                 }
             }
+        } else {
+            false
         }
         if !found_good { g.init(best_seed) }
         g.scores = saved_scores

@@ -1,0 +1,1201 @@
+namespace gota.window
+
+priv const WL_DISPLAY_GET_REGISTRY: u32 = 1
+priv const WL_REGISTRY_BIND: u32 = 0
+priv const WL_COMPOSITOR_CREATE_SURFACE: u32 = 0
+priv const WL_SURFACE_DESTROY: u32 = 0
+priv const WL_SURFACE_COMMIT: u32 = 6
+priv const WL_SEAT_GET_POINTER: u32 = 0
+priv const WL_SEAT_GET_KEYBOARD: u32 = 1
+priv const WL_POINTER_SET_CURSOR: u32 = 0
+priv const WL_POINTER_RELEASE: u32 = 1
+priv const WL_KEYBOARD_RELEASE: u32 = 0
+
+priv const XDG_WM_BASE_DESTROY: u32 = 0
+priv const XDG_WM_BASE_GET_XDG_SURFACE: u32 = 2
+priv const XDG_WM_BASE_PONG: u32 = 3
+priv const XDG_SURFACE_DESTROY: u32 = 0
+priv const XDG_SURFACE_GET_TOPLEVEL: u32 = 1
+priv const XDG_SURFACE_ACK_CONFIGURE: u32 = 4
+priv const XDG_TOPLEVEL_DESTROY: u32 = 0
+priv const XDG_TOPLEVEL_SET_TITLE: u32 = 2
+priv const XDG_TOPLEVEL_SET_APP_ID: u32 = 3
+priv const XDG_TOPLEVEL_SET_MAX_SIZE: u32 = 7
+priv const XDG_TOPLEVEL_SET_MIN_SIZE: u32 = 8
+
+priv const REL_PTR_MGR_GET_RELATIVE_POINTER: u32 = 1
+priv const REL_PTR_DESTROY: u32 = 0
+priv const PTR_CONSTRAINTS_LOCK_POINTER: u32 = 1
+priv const LOCKED_PTR_DESTROY: u32 = 0
+priv const PTR_CONSTRAINTS_LIFETIME_PERSISTENT: u32 = 2
+priv const CURSOR_SHAPE_MGR_DESTROY: u32 = 0
+priv const CURSOR_SHAPE_MGR_GET_POINTER: u32 = 1
+priv const CURSOR_SHAPE_DEV_DESTROY: u32 = 0
+priv const CURSOR_SHAPE_DEV_SET_SHAPE: u32 = 1
+priv const WP_CURSOR_SHAPE_DEFAULT: u32 = 1
+priv const WP_CURSOR_SHAPE_POINTER: u32 = 4
+priv const WP_CURSOR_SHAPE_GRABBING: u32 = 17
+
+priv const WL_MARSHAL_FLAG_DESTROY: u32 = 1
+priv const WL_SEAT_CAP_POINTER: u32 = 1
+priv const WL_SEAT_CAP_KEYBOARD: u32 = 2
+priv const PROT_READ: i32 = 1
+priv const MAP_PRIVATE: i32 = 2
+priv const POLLIN: i16 = 1
+
+@derive(Copy)
+priv struct WlRawKey {
+    pub scancode: u32
+    pub pressed: bool
+}
+
+priv struct WaylandInbox {
+    pub registry: u64
+    pub seat: u64
+    pub pointer: u64
+    pub keyboard: u64
+    pub xdg_wm_base: u64
+    pub xdg_surface: u64
+    pub xdg_toplevel: u64
+    pub rel_pointer: u64
+    pub locked_pointer: u64
+
+    pub compositor_name: u32
+    pub compositor_ver: u32
+    pub wm_base_name: u32
+    pub wm_base_ver: u32
+    pub seat_name: u32
+    pub seat_ver: u32
+    pub rel_mgr_name: u32
+    pub rel_mgr_ver: u32
+    pub constraints_name: u32
+    pub constraints_ver: u32
+    pub cursor_shape_name: u32
+    pub cursor_shape_ver: u32
+
+    pub captured: bool
+    pub ping_serials: Vec<u32>
+    pub configure_serial: u32
+    pub has_configure: bool
+    pub pending_w: i32
+    pub pending_h: i32
+    pub has_size: bool
+    pub close_requested: bool
+    pub seat_caps: u32
+    pub seat_caps_dirty: bool
+    pub pointer_enter_serial: u32
+    pub pointer_entered: bool
+    pub keymap_fd: i32
+    pub keymap_size: u32
+    pub keymap_format: u32
+    pub has_keymap: bool
+    pub mods_depressed: u32
+    pub mods_latched: u32
+    pub mods_locked: u32
+    pub mods_group: u32
+    pub mods_dirty: bool
+    pub raw_keys: Vec<WlRawKey>
+    pub events: Vec<Event>
+}
+
+priv struct WlProcs {
+    pub display_connect: u64
+    pub display_disconnect: u64
+    pub display_roundtrip: u64
+    pub display_dispatch_pending: u64
+    pub display_flush: u64
+    pub display_get_fd: u64
+    pub display_prepare_read: u64
+    pub display_read_events: u64
+    pub display_cancel_read: u64
+    pub proxy_marshal_array_flags: u64
+    pub proxy_add_dispatcher: u64
+    pub proxy_destroy: u64
+    pub proxy_get_version: u64
+
+    pub iface_registry: u64
+    pub iface_compositor: u64
+    pub iface_surface: u64
+    pub iface_seat: u64
+    pub iface_pointer: u64
+    pub iface_keyboard: u64
+    pub iface_output: u64
+    pub iface_region: u64
+
+    pub egl_window_create: u64
+    pub egl_window_resize: u64
+    pub egl_window_destroy: u64
+
+    pub xkb_context_new: u64
+    pub xkb_context_unref: u64
+    pub xkb_keymap_new_from_string: u64
+    pub xkb_keymap_unref: u64
+    pub xkb_state_new: u64
+    pub xkb_state_unref: u64
+    pub xkb_state_update_mask: u64
+    pub xkb_state_key_get_one_sym: u64
+    pub xkb_state_mod_name_is_active: u64
+}
+
+pub struct WaylandState {
+    priv wl_lib: DynLib
+    priv egl_lib: DynLib
+    priv xkb_lib: Option<DynLib>
+    priv procs: WlProcs
+    priv tables: WlProtoTables
+    priv box_id: u64
+
+    pub display: u64
+    priv registry: u64
+    priv compositor: u64
+    pub surface: u64
+    pub egl_window: u64
+    priv xdg_wm_base: u64
+    priv xdg_surface: u64
+    priv xdg_toplevel: u64
+    priv seat: u64
+    priv pointer: u64
+    priv keyboard: u64
+    priv rel_ptr_mgr: u64
+    priv rel_pointer: u64
+    priv ptr_constraints: u64
+    priv locked_pointer: u64
+    priv cursor_shape_mgr: u64
+    priv cursor_shape_dev: u64
+
+    priv xkb_ctx: u64
+    priv xkb_keymap: u64
+    priv xkb_state: u64
+    priv pointer_enter_serial: u32
+
+    pub width: u32
+    pub height: u32
+    pub vsync: bool
+    pub mouse_mode: MouseMode
+    pub cursor_shape: CursorShape
+    pub closed: bool
+}
+
+priv fn wl_arg_u64(args: u64, idx: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(args + idx * 8u64).read()
+}
+
+priv fn wl_arg_u32(args: u64, idx: u64) -> u32 needs { std.Unsafe } {
+    (wl_arg_u64(args, idx) & 0xFFFFFFFFu64).to_u32()
+}
+
+priv fn wl_arg_i32(args: u64, idx: u64) -> i32 needs { std.Unsafe } {
+    wl_arg_u32(args, idx).to_i32()
+}
+
+priv fn wl_arg_fixed(args: u64, idx: u64) -> f32 needs { std.Unsafe } {
+    wl_arg_i32(args, idx).to_f32() / 256.0f32
+}
+
+priv fn map_evdev_button(btn: u32) -> u32 {
+    if btn == 0x110u32 {
+        MOUSE_LEFT
+    } else if btn == 0x111u32 {
+        MOUSE_RIGHT
+    } else if btn == 0x112u32 {
+        MOUSE_MIDDLE
+    } else {
+        btn
+    }
+}
+
+@c_fn("gota_window_wl_dispatch")
+pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u64) -> i32 {
+    if box_id == 0u64 || target == 0u64 {
+        return 0
+    }
+    let inbox = match std.hot.try_box_take<WaylandInbox>(box_id) {
+        .Some(v) => v
+        .None => return 0
+    }
+    provide { std.Unsafe } {
+        if target == inbox.registry {
+            if opcode == 0u32 {
+                let name = wl_arg_u32(args, 0u64)
+                let iface_ptr = wl_arg_u64(args, 1u64)
+                let ver = wl_arg_u32(args, 2u64)
+                let iface = read_cstr(iface_ptr)
+                if iface == "wl_compositor" {
+                    inbox.compositor_name = name
+                    inbox.compositor_ver = ver
+                } else if iface == "xdg_wm_base" {
+                    inbox.wm_base_name = name
+                    inbox.wm_base_ver = ver
+                } else if iface == "wl_seat" {
+                    inbox.seat_name = name
+                    inbox.seat_ver = ver
+                } else if iface == "zwp_relative_pointer_manager_v1" {
+                    inbox.rel_mgr_name = name
+                    inbox.rel_mgr_ver = ver
+                } else if iface == "zwp_pointer_constraints_v1" {
+                    inbox.constraints_name = name
+                    inbox.constraints_ver = ver
+                } else if iface == "wp_cursor_shape_manager_v1" {
+                    inbox.cursor_shape_name = name
+                    inbox.cursor_shape_ver = ver
+                }
+            }
+        } else if target == inbox.xdg_wm_base {
+            if opcode == 0u32 {
+                inbox.ping_serials.push(wl_arg_u32(args, 0u64))
+            }
+        } else if target == inbox.xdg_surface {
+            if opcode == 0u32 {
+                inbox.configure_serial = wl_arg_u32(args, 0u64)
+                inbox.has_configure = true
+            }
+        } else if target == inbox.xdg_toplevel {
+            if opcode == 0u32 {
+                inbox.pending_w = wl_arg_i32(args, 0u64)
+                inbox.pending_h = wl_arg_i32(args, 1u64)
+                inbox.has_size = true
+            } else if opcode == 1u32 {
+                inbox.close_requested = true
+                inbox.events.push(Event.CloseRequested)
+            }
+        } else if target == inbox.seat {
+            if opcode == 0u32 {
+                inbox.seat_caps = wl_arg_u32(args, 0u64)
+                inbox.seat_caps_dirty = true
+            }
+        } else if target == inbox.pointer {
+            if opcode == 0u32 {
+                inbox.pointer_enter_serial = wl_arg_u32(args, 0u64)
+                inbox.pointer_entered = true
+                if !inbox.captured {
+                    inbox.events.push(Event.MouseMove {
+                        x: wl_arg_fixed(args, 2u64)
+                        y: wl_arg_fixed(args, 3u64)
+                    })
+                }
+            } else if opcode == 2u32 {
+                if !inbox.captured {
+                    inbox.events.push(Event.MouseMove {
+                        x: wl_arg_fixed(args, 1u64)
+                        y: wl_arg_fixed(args, 2u64)
+                    })
+                }
+            } else if opcode == 3u32 {
+                let button = map_evdev_button(wl_arg_u32(args, 2u64))
+                let down = wl_arg_u32(args, 3u64) == 1u32
+                inbox.events.push(Event.MouseButton { button, down })
+            } else if opcode == 4u32 {
+                let axis = wl_arg_u32(args, 1u64)
+                let val = wl_arg_fixed(args, 2u64) / 10.0f32
+                if axis == 0u32 {
+                    inbox.events.push(Event.MouseWheel { dx: 0.0f32, dy: -val })
+                } else {
+                    inbox.events.push(Event.MouseWheel { dx: val, dy: 0.0f32 })
+                }
+            }
+        } else if target == inbox.keyboard {
+            if opcode == 0u32 {
+                inbox.keymap_format = wl_arg_u32(args, 0u64)
+                inbox.keymap_fd = wl_arg_i32(args, 1u64)
+                inbox.keymap_size = wl_arg_u32(args, 2u64)
+                inbox.has_keymap = true
+            } else if opcode == 1u32 {
+                inbox.events.push(Event.Focus { focused: true })
+            } else if opcode == 2u32 {
+                inbox.events.push(Event.Focus { focused: false })
+            } else if opcode == 3u32 {
+                let scancode = wl_arg_u32(args, 2u64)
+                let pressed = wl_arg_u32(args, 3u64) == 1u32
+                inbox.raw_keys.push(WlRawKey { scancode, pressed })
+            } else if opcode == 4u32 {
+                inbox.mods_depressed = wl_arg_u32(args, 1u64)
+                inbox.mods_latched = wl_arg_u32(args, 2u64)
+                inbox.mods_locked = wl_arg_u32(args, 3u64)
+                inbox.mods_group = wl_arg_u32(args, 4u64)
+                inbox.mods_dirty = true
+            }
+        } else if target == inbox.rel_pointer {
+            if opcode == 0u32 && inbox.captured {
+                let dx = wl_arg_fixed(args, 4u64)
+                let dy = wl_arg_fixed(args, 5u64)
+                if dx != 0.0f32 || dy != 0.0f32 {
+                    inbox.events.push(Event.MouseDelta { dx, dy })
+                }
+            }
+        }
+    }
+    let _ = std.hot.try_box_put<WaylandInbox>(box_id, move inbox)
+    0
+}
+
+priv fn load_wl_procs(wl_lib: DynLib, egl_lib: DynLib, xkb_lib: Option<DynLib>) -> WlProcs needs { std.Unsafe, Dl } fails { WindowError } {
+    let xkb_ctx_new: u64 = 0
+    let xkb_ctx_unref: u64 = 0
+    let xkb_km_str: u64 = 0
+    let xkb_km_unref: u64 = 0
+    let xkb_st_new: u64 = 0
+    let xkb_st_unref: u64 = 0
+    let xkb_st_mask: u64 = 0
+    let xkb_st_sym: u64 = 0
+    let xkb_st_mod: u64 = 0
+    match xkb_lib {
+        .Some(xl) => {
+            xkb_ctx_new = xl.sym_opt("xkb_context_new")
+            xkb_ctx_unref = xl.sym_opt("xkb_context_unref")
+            xkb_km_str = xl.sym_opt("xkb_keymap_new_from_string")
+            xkb_km_unref = xl.sym_opt("xkb_keymap_unref")
+            xkb_st_new = xl.sym_opt("xkb_state_new")
+            xkb_st_unref = xl.sym_opt("xkb_state_unref")
+            xkb_st_mask = xl.sym_opt("xkb_state_update_mask")
+            xkb_st_sym = xl.sym_opt("xkb_state_key_get_one_sym")
+            xkb_st_mod = xl.sym_opt("xkb_state_mod_name_is_active")
+        }
+        .None => {}
+    }
+
+    WlProcs {
+        display_connect: wl_lib.sym("wl_display_connect")?
+        display_disconnect: wl_lib.sym("wl_display_disconnect")?
+        display_roundtrip: wl_lib.sym("wl_display_roundtrip")?
+        display_dispatch_pending: wl_lib.sym("wl_display_dispatch_pending")?
+        display_flush: wl_lib.sym("wl_display_flush")?
+        display_get_fd: wl_lib.sym("wl_display_get_fd")?
+        display_prepare_read: wl_lib.sym("wl_display_prepare_read")?
+        display_read_events: wl_lib.sym("wl_display_read_events")?
+        display_cancel_read: wl_lib.sym("wl_display_cancel_read")?
+        proxy_marshal_array_flags: wl_lib.sym("wl_proxy_marshal_array_flags")?
+        proxy_add_dispatcher: wl_lib.sym("wl_proxy_add_dispatcher")?
+        proxy_destroy: wl_lib.sym("wl_proxy_destroy")?
+        proxy_get_version: wl_lib.sym("wl_proxy_get_version")?
+
+        iface_registry: wl_lib.sym("wl_registry_interface")?
+        iface_compositor: wl_lib.sym("wl_compositor_interface")?
+        iface_surface: wl_lib.sym("wl_surface_interface")?
+        iface_seat: wl_lib.sym("wl_seat_interface")?
+        iface_pointer: wl_lib.sym("wl_pointer_interface")?
+        iface_keyboard: wl_lib.sym("wl_keyboard_interface")?
+        iface_output: wl_lib.sym("wl_output_interface")?
+        iface_region: wl_lib.sym("wl_region_interface")?
+
+        egl_window_create: egl_lib.sym("wl_egl_window_create")?
+        egl_window_resize: egl_lib.sym("wl_egl_window_resize")?
+        egl_window_destroy: egl_lib.sym("wl_egl_window_destroy")?
+
+        xkb_context_new: xkb_ctx_new
+        xkb_context_unref: xkb_ctx_unref
+        xkb_keymap_new_from_string: xkb_km_str
+        xkb_keymap_unref: xkb_km_unref
+        xkb_state_new: xkb_st_new
+        xkb_state_unref: xkb_st_unref
+        xkb_state_update_mask: xkb_st_mask
+        xkb_state_key_get_one_sym: xkb_st_sym
+        xkb_state_mod_name_is_active: xkb_st_mod
+    }
+}
+
+priv fn wl_attach_dispatcher(procs: WlProcs, proxy: u64, box_id: u64) needs { std.Unsafe, WindowSys } {
+    let cb = WindowSys.wl_dispatch_sym().raw()
+    let _ = WindowSys.wl_proxy_add_dispatcher(procs.proxy_add_dispatcher, proxy, cb, box_id, 0u64)
+}
+
+priv fn wl_bind_global(
+    procs: WlProcs,
+    registry: u64,
+    name: u32,
+    iface_ptr: u64,
+    iface_name: std.ffi.CStr,
+    version: u32,
+) -> u64 needs { std.Unsafe, WindowSys } {
+    let args: [u64; 4] = [name.to_u64(), iface_name.as_ptr(), version.to_u64(), 0u64]
+    WindowSys.wl_proxy_marshal_array_flags(procs.proxy_marshal_array_flags, registry, WL_REGISTRY_BIND, iface_ptr, version, 0u32, args)
+}
+
+priv fn wl_set_title_raw(procs: WlProcs, toplevel: u64, title: str) needs { std.Unsafe, WindowSys } {
+    if toplevel == 0u64 {
+        return
+    }
+    let ver = WindowSys.wl_proxy_get_version(procs.proxy_get_version, toplevel)
+    provide { std.mem.Arena } {
+        let c_title = try { std.ffi.CStr.from_str(title)? } catch {
+            std.Malformed { .. } => c"Window"
+        }
+        let args: [u64; 1] = [c_title.as_ptr()]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(procs.proxy_marshal_array_flags, toplevel, XDG_TOPLEVEL_SET_TITLE, 0u64, ver, 0u32, args)
+    }
+}
+
+priv fn wl_set_app_id_raw(procs: WlProcs, toplevel: u64, app_id: std.ffi.CStr) needs { std.Unsafe, WindowSys } {
+    if toplevel == 0u64 {
+        return
+    }
+    let ver = WindowSys.wl_proxy_get_version(procs.proxy_get_version, toplevel)
+    let args: [u64; 1] = [app_id.as_ptr()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(procs.proxy_marshal_array_flags, toplevel, XDG_TOPLEVEL_SET_APP_ID, 0u64, ver, 0u32, args)
+}
+
+priv fn wl_commit_surface(procs: WlProcs, surface: u64) needs { std.Unsafe, WindowSys } {
+    let ver = WindowSys.wl_proxy_get_version(procs.proxy_get_version, surface)
+    let args: [u64; 1] = [0u64]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(procs.proxy_marshal_array_flags, surface, WL_SURFACE_COMMIT, 0u64, ver, 0u32, args)
+}
+
+priv fn wl_xkb_mods(procs: WlProcs, xkb_state: u64) -> u32 needs { std.Unsafe, WindowSys } {
+    if xkb_state == 0u64 || procs.xkb_state_mod_name_is_active == 0u64 {
+        return 0u32
+    }
+    let m: u32 = 0
+    if WindowSys.xkb_state_mod_name_is_active(procs.xkb_state_mod_name_is_active, xkb_state, c"Shift", 8u32) > 0 { m |= MOD_SHIFT }
+    if WindowSys.xkb_state_mod_name_is_active(procs.xkb_state_mod_name_is_active, xkb_state, c"Control", 8u32) > 0 { m |= MOD_CTRL }
+    if WindowSys.xkb_state_mod_name_is_active(procs.xkb_state_mod_name_is_active, xkb_state, c"Mod1", 8u32) > 0 { m |= MOD_ALT }
+    if WindowSys.xkb_state_mod_name_is_active(procs.xkb_state_mod_name_is_active, xkb_state, c"Mod4", 8u32) > 0 { m |= MOD_SUPER }
+    m
+}
+
+priv fn wl_apply_cursor_shape(s: WaylandState) needs { std.Unsafe, WindowSys } {
+    if s.cursor_shape_dev == 0u64 || s.pointer_enter_serial == 0u32 || !(s.mouse_mode is .Visible) {
+        return
+    }
+    let shape_id = match s.cursor_shape {
+        .Default => WP_CURSOR_SHAPE_DEFAULT
+        .Pointer => WP_CURSOR_SHAPE_POINTER
+        .Grabbing => WP_CURSOR_SHAPE_GRABBING
+    }
+    let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_dev)
+    let args: [u64; 2] = [s.pointer_enter_serial.to_u64(), shape_id.to_u64()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_dev, CURSOR_SHAPE_DEV_SET_SHAPE, 0u64, ver, 0u32, args)
+}
+
+priv fn wl_apply_cursor_visibility(s: WaylandState) needs { std.Unsafe, WindowSys } {
+    if s.pointer == 0u64 {
+        return
+    }
+    if (s.mouse_mode is .Hidden) || (s.mouse_mode is .Captured) {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.pointer)
+        let args: [u64; 4] = [s.pointer_enter_serial.to_u64(), 0u64, 0u64, 0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.pointer, WL_POINTER_SET_CURSOR, 0u64, ver, 0u32, args)
+    } else {
+        wl_apply_cursor_shape(s)
+    }
+}
+
+priv fn wl_drain_inbox(mut s: WaylandState, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
+    if s.box_id == 0u64 {
+        return
+    }
+    let inbox = match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+        .Some(v) => v
+        .None => return
+    }
+
+    let pings = move inbox.ping_serials
+    inbox.ping_serials = []
+    let has_configure = inbox.has_configure
+    let configure_serial = inbox.configure_serial
+    inbox.has_configure = false
+    let has_size = inbox.has_size
+    let pending_w = inbox.pending_w
+    let pending_h = inbox.pending_h
+    inbox.has_size = false
+    let close_req = inbox.close_requested
+    let seat_caps_dirty = inbox.seat_caps_dirty
+    let seat_caps = inbox.seat_caps
+    inbox.seat_caps_dirty = false
+    let pointer_entered = inbox.pointer_entered
+    if pointer_entered {
+        s.pointer_enter_serial = inbox.pointer_enter_serial
+        inbox.pointer_entered = false
+    }
+    let has_keymap = inbox.has_keymap
+    let keymap_fd = inbox.keymap_fd
+    let keymap_size = inbox.keymap_size
+    let keymap_format = inbox.keymap_format
+    inbox.has_keymap = false
+    inbox.keymap_fd = -1
+    let mods_dirty = inbox.mods_dirty
+    let mods_dep = inbox.mods_depressed
+    let mods_lat = inbox.mods_latched
+    let mods_lock = inbox.mods_locked
+    let mods_grp = inbox.mods_group
+    inbox.mods_dirty = false
+    let raw_keys = move inbox.raw_keys
+    inbox.raw_keys = []
+    let queued_events = move inbox.events
+    inbox.events = []
+
+    let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move inbox)
+
+    for i in 0u64..pings.len() {
+        if s.xdg_wm_base != 0u64 {
+            let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_wm_base)
+            let args: [u64; 1] = [pings[i].to_u64()]
+            let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_wm_base, XDG_WM_BASE_PONG, 0u64, ver, 0u32, args)
+        }
+    }
+
+    if has_configure && s.xdg_surface != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_surface)
+        let args: [u64; 1] = [configure_serial.to_u64()]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_surface, XDG_SURFACE_ACK_CONFIGURE, 0u64, ver, 0u32, args)
+        if has_size && pending_w > 0 && pending_h > 0 {
+            let nw = pending_w.to_u32()
+            let nh = pending_h.to_u32()
+            if nw != s.width || nh != s.height {
+                s.width = nw
+                s.height = nh
+                if s.egl_window != 0u64 {
+                    WindowSys.wl_egl_window_resize(s.procs.egl_window_resize, s.egl_window, pending_w, pending_h, 0, 0)
+                }
+                out.push(Event.Resize { width: nw, height: nh, fb_width: nw, fb_height: nh, scale: 1.0f32 })
+            }
+        }
+        wl_commit_surface(s.procs, s.surface)
+    }
+
+    if close_req {
+        s.closed = true
+    }
+
+    if seat_caps_dirty && s.seat != 0u64 {
+        let seat_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.seat)
+        if (seat_caps & WL_SEAT_CAP_POINTER) != 0u32 && s.pointer == 0u64 {
+            let args: [u64; 1] = [0u64]
+            let p = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.seat, WL_SEAT_GET_POINTER, s.procs.iface_pointer, seat_ver, 0u32, args)
+            if p != 0u64 {
+                s.pointer = p
+                match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+                    .Some(ib) => {
+                        let m = ib
+                        m.pointer = p
+                        let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move m)
+                    }
+                    .None => {}
+                }
+                wl_attach_dispatcher(s.procs, p, s.box_id)
+                if s.cursor_shape_mgr != 0u64 && s.cursor_shape_dev == 0u64 {
+                    let cs_ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_mgr)
+                    let cs_args: [u64; 2] = [0u64, p]
+                    s.cursor_shape_dev = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_mgr, CURSOR_SHAPE_MGR_GET_POINTER, s.tables.cursor_shape_dev, cs_ver, 0u32, cs_args)
+                }
+            }
+        }
+        if (seat_caps & WL_SEAT_CAP_KEYBOARD) != 0u32 && s.keyboard == 0u64 {
+            let args: [u64; 1] = [0u64]
+            let k = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.seat, WL_SEAT_GET_KEYBOARD, s.procs.iface_keyboard, seat_ver, 0u32, args)
+            if k != 0u64 {
+                s.keyboard = k
+                match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+                    .Some(ib) => {
+                        let m = ib
+                        m.keyboard = k
+                        let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move m)
+                    }
+                    .None => {}
+                }
+                wl_attach_dispatcher(s.procs, k, s.box_id)
+            }
+        }
+    }
+
+    if pointer_entered {
+        wl_apply_cursor_visibility(s)
+    }
+
+    if has_keymap && keymap_fd >= 0 {
+        if keymap_format == 1u32 && keymap_size > 0u32 && s.xkb_ctx != 0u64 && s.procs.xkb_keymap_new_from_string != 0u64 {
+            let mapped = WindowSys.mmap(0u64, keymap_size.to_u64(), PROT_READ, MAP_PRIVATE, keymap_fd, 0i64)
+            if mapped != 0u64 && mapped != std.u64.MAX {
+                let km = WindowSys.xkb_keymap_new_from_string(s.procs.xkb_keymap_new_from_string, s.xkb_ctx, mapped, 1u32, 0u32)
+                let _ = WindowSys.munmap(mapped, keymap_size.to_u64())
+                if km != 0u64 {
+                    if s.xkb_state != 0u64 {
+                        WindowSys.xkb_state_unref(s.procs.xkb_state_unref, s.xkb_state)
+                    }
+                    if s.xkb_keymap != 0u64 {
+                        WindowSys.xkb_keymap_unref(s.procs.xkb_keymap_unref, s.xkb_keymap)
+                    }
+                    s.xkb_keymap = km
+                    s.xkb_state = WindowSys.xkb_state_new(s.procs.xkb_state_new, km)
+                }
+            }
+        }
+        let _ = WindowSys.close_fd(keymap_fd)
+    }
+
+    if mods_dirty && s.xkb_state != 0u64 && s.procs.xkb_state_update_mask != 0u64 {
+        let _ = WindowSys.xkb_state_update_mask(s.procs.xkb_state_update_mask, s.xkb_state, mods_dep, mods_lat, mods_lock, 0u32, 0u32, mods_grp)
+    }
+
+    for i in 0u64..queued_events.len() {
+        out.push(queued_events[i])
+    }
+
+    if raw_keys.len() > 0 {
+        let mods = wl_xkb_mods(s.procs, s.xkb_state)
+        for i in 0u64..raw_keys.len() {
+            let rk = raw_keys[i]
+            let sym: u32 = if s.xkb_state != 0u64 && s.procs.xkb_state_key_get_one_sym != 0u64 {
+                WindowSys.xkb_state_key_get_one_sym(s.procs.xkb_state_key_get_one_sym, s.xkb_state, rk.scancode + 8u32)
+            } else {
+                rk.scancode
+            }
+            if rk.pressed {
+                out.push(Event.KeyDown { scancode: rk.scancode, keycode: sym, mods })
+            } else {
+                out.push(Event.KeyUp { scancode: rk.scancode, keycode: sym, mods })
+            }
+        }
+    }
+}
+
+pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, Dl, WindowSys } fails { WindowError } {
+    let wl_lib = DynLib.open("libwayland-client.so.0")?
+    let egl_lib = try { DynLib.open("libwayland-egl.so.1")? } catch {
+        e => {
+            wl_lib.close()
+            fail e
+        }
+    }
+    let xkb_lib: Option<DynLib> = try { Option<DynLib>.Some(DynLib.open("libxkbcommon.so.0")?) } catch {
+        WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => .None
+    }
+
+    let procs = try { load_wl_procs(wl_lib, egl_lib, xkb_lib)? } catch {
+        e => {
+            wl_lib.close()
+            egl_lib.close()
+            match xkb_lib {
+                .Some(xl) => {
+                    let m = xl
+                    m.close()
+                }
+                .None => {}
+            }
+            fail e
+        }
+    }
+
+    let tables = try {
+        WlProtoTables.build(
+            procs.iface_surface,
+            procs.iface_pointer,
+            procs.iface_seat,
+            procs.iface_output,
+            procs.iface_region,
+        )?
+    } catch {
+        e => {
+            wl_lib.close()
+            egl_lib.close()
+            match xkb_lib {
+                .Some(xl) => {
+                    let m = xl
+                    m.close()
+                }
+                .None => {}
+            }
+            fail e
+        }
+    }
+
+    let display = WindowSys.wl_display_connect(procs.display_connect, 0u64)
+    if display == 0u64 {
+        tables.free_all()
+        wl_lib.close()
+        egl_lib.close()
+        match xkb_lib {
+            .Some(xl) => {
+                let m = xl
+                m.close()
+            }
+            .None => {}
+        }
+        fail WindowError.DisplayConnectFailed {
+            backend: "wayland"
+            detail: "wl_display_connect returned null"
+        }
+    }
+
+    let inbox = WaylandInbox {
+        registry: 0u64
+        seat: 0u64
+        pointer: 0u64
+        keyboard: 0u64
+        xdg_wm_base: 0u64
+        xdg_surface: 0u64
+        xdg_toplevel: 0u64
+        rel_pointer: 0u64
+        locked_pointer: 0u64
+        compositor_name: 0u32
+        compositor_ver: 0u32
+        wm_base_name: 0u32
+        wm_base_ver: 0u32
+        seat_name: 0u32
+        seat_ver: 0u32
+        rel_mgr_name: 0u32
+        rel_mgr_ver: 0u32
+        constraints_name: 0u32
+        constraints_ver: 0u32
+        cursor_shape_name: 0u32
+        cursor_shape_ver: 0u32
+        captured: false
+        ping_serials: []
+        configure_serial: 0u32
+        has_configure: false
+        pending_w: 0
+        pending_h: 0
+        has_size: false
+        close_requested: false
+        seat_caps: 0u32
+        seat_caps_dirty: false
+        pointer_enter_serial: 0u32
+        pointer_entered: false
+        keymap_fd: -1
+        keymap_size: 0u32
+        keymap_format: 0u32
+        has_keymap: false
+        mods_depressed: 0u32
+        mods_latched: 0u32
+        mods_locked: 0u32
+        mods_group: 0u32
+        mods_dirty: false
+        raw_keys: []
+        events: []
+    }
+    let box_id = match std.hot.try_box_new<WaylandInbox>(move inbox) {
+        .Ok(id) => id
+        .Err(_) => {
+            WindowSys.wl_display_disconnect(procs.display_disconnect, display)
+            tables.free_all()
+            wl_lib.close()
+            egl_lib.close()
+            match xkb_lib {
+                .Some(xl) => {
+                    let m = xl
+                    m.close()
+                }
+                .None => {}
+            }
+            fail WindowError.DisplayConnectFailed {
+                backend: "wayland"
+                detail: "failed to allocate Wayland callback state slot"
+            }
+        }
+    }
+
+    let reg_args: [u64; 1] = [0u64]
+    let dpy_ver = WindowSys.wl_proxy_get_version(procs.proxy_get_version, display)
+    let registry = WindowSys.wl_proxy_marshal_array_flags(procs.proxy_marshal_array_flags, display, WL_DISPLAY_GET_REGISTRY, procs.iface_registry, dpy_ver, 0u32, reg_args)
+    match std.hot.try_box_take<WaylandInbox>(box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.registry = registry
+            let _ = std.hot.try_box_put<WaylandInbox>(box_id, move m)
+        }
+        .None => {}
+    }
+    wl_attach_dispatcher(procs, registry, box_id)
+    let _ = WindowSys.wl_display_roundtrip(procs.display_roundtrip, display)
+
+    let comp_name: u32 = 0
+    let comp_ver: u32 = 0
+    let wm_name: u32 = 0
+    let wm_ver: u32 = 0
+    let seat_name: u32 = 0
+    let seat_ver: u32 = 0
+    let rel_name: u32 = 0
+    let cons_name: u32 = 0
+    let cs_name: u32 = 0
+    match std.hot.try_box_take<WaylandInbox>(box_id) {
+        .Some(ib) => {
+            comp_name = ib.compositor_name
+            comp_ver = ib.compositor_ver
+            wm_name = ib.wm_base_name
+            wm_ver = ib.wm_base_ver
+            seat_name = ib.seat_name
+            seat_ver = ib.seat_ver
+            rel_name = ib.rel_mgr_name
+            cons_name = ib.constraints_name
+            cs_name = ib.cursor_shape_name
+            let _ = std.hot.try_box_put<WaylandInbox>(box_id, move ib)
+        }
+        .None => {}
+    }
+
+    let w = if desc.width == 0 { 1u32 } else { desc.width }
+    let h = if desc.height == 0 { 1u32 } else { desc.height }
+
+    let xkb_ctx: u64 = if procs.xkb_context_new != 0u64 {
+        WindowSys.xkb_context_new(procs.xkb_context_new, 0u32)
+    } else {
+        0u64
+    }
+
+    let state = WaylandState {
+        wl_lib: move wl_lib
+        egl_lib: move egl_lib
+        xkb_lib: move xkb_lib
+        procs: move procs
+        tables: move tables
+        box_id
+        display
+        registry
+        compositor: 0u64
+        surface: 0u64
+        egl_window: 0u64
+        xdg_wm_base: 0u64
+        xdg_surface: 0u64
+        xdg_toplevel: 0u64
+        seat: 0u64
+        pointer: 0u64
+        keyboard: 0u64
+        rel_ptr_mgr: 0u64
+        rel_pointer: 0u64
+        ptr_constraints: 0u64
+        locked_pointer: 0u64
+        cursor_shape_mgr: 0u64
+        cursor_shape_dev: 0u64
+        xkb_ctx
+        xkb_keymap: 0u64
+        xkb_state: 0u64
+        pointer_enter_serial: 0u32
+        width: w
+        height: h
+        vsync: desc.vsync
+        mouse_mode: .Visible
+        cursor_shape: .Default
+        closed: false
+    }
+
+    if comp_name == 0u32 || wm_name == 0u32 {
+        state.close()
+        fail WindowError.WindowCreateFailed {
+            backend: "wayland"
+            detail: "compositor does not advertise wl_compositor and xdg_wm_base"
+        }
+    }
+
+    let cver = if comp_ver > 4u32 { 4u32 } else { comp_ver }
+    state.compositor = wl_bind_global(state.procs, state.registry, comp_name, state.procs.iface_compositor, c"wl_compositor", cver)
+
+    let wver = if wm_ver > 2u32 { 2u32 } else { wm_ver }
+    state.xdg_wm_base = wl_bind_global(state.procs, state.registry, wm_name, state.tables.xdg_wm_base, c"xdg_wm_base", wver)
+    match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.xdg_wm_base = state.xdg_wm_base
+            let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+        }
+        .None => {}
+    }
+    wl_attach_dispatcher(state.procs, state.xdg_wm_base, state.box_id)
+
+    if seat_name != 0u32 {
+        let sver = if seat_ver > 5u32 { 5u32 } else { seat_ver }
+        state.seat = wl_bind_global(state.procs, state.registry, seat_name, state.procs.iface_seat, c"wl_seat", sver)
+        match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+            .Some(ib) => {
+                let m = ib
+                m.seat = state.seat
+                let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+            }
+            .None => {}
+        }
+        wl_attach_dispatcher(state.procs, state.seat, state.box_id)
+    }
+
+    if rel_name != 0u32 {
+        state.rel_ptr_mgr = wl_bind_global(state.procs, state.registry, rel_name, state.tables.rel_ptr_mgr, c"zwp_relative_pointer_manager_v1", 1u32)
+    }
+    if cons_name != 0u32 {
+        state.ptr_constraints = wl_bind_global(state.procs, state.registry, cons_name, state.tables.ptr_constraints, c"zwp_pointer_constraints_v1", 1u32)
+    }
+    if cs_name != 0u32 {
+        state.cursor_shape_mgr = wl_bind_global(state.procs, state.registry, cs_name, state.tables.cursor_shape_mgr, c"wp_cursor_shape_manager_v1", 1u32)
+    }
+
+    let surf_args: [u64; 1] = [0u64]
+    let comp_bound_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.compositor)
+    state.surface = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.compositor, WL_COMPOSITOR_CREATE_SURFACE, state.procs.iface_surface, comp_bound_ver, 0u32, surf_args)
+    if state.surface == 0u64 {
+        state.close()
+        fail WindowError.WindowCreateFailed {
+            backend: "wayland"
+            detail: "wl_compositor.create_surface failed"
+        }
+    }
+
+    let xs_args: [u64; 2] = [0u64, state.surface]
+    let wm_bound_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.xdg_wm_base)
+    state.xdg_surface = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_wm_base, XDG_WM_BASE_GET_XDG_SURFACE, state.tables.xdg_surface, wm_bound_ver, 0u32, xs_args)
+    match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.xdg_surface = state.xdg_surface
+            let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+        }
+        .None => {}
+    }
+    wl_attach_dispatcher(state.procs, state.xdg_surface, state.box_id)
+
+    let top_args: [u64; 1] = [0u64]
+    let xs_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.xdg_surface)
+    state.xdg_toplevel = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_surface, XDG_SURFACE_GET_TOPLEVEL, state.tables.xdg_toplevel, xs_ver, 0u32, top_args)
+    match std.hot.try_box_take<WaylandInbox>(state.box_id) {
+        .Some(ib) => {
+            let m = ib
+            m.xdg_toplevel = state.xdg_toplevel
+            let _ = std.hot.try_box_put<WaylandInbox>(state.box_id, move m)
+        }
+        .None => {}
+    }
+    wl_attach_dispatcher(state.procs, state.xdg_toplevel, state.box_id)
+
+    wl_set_title_raw(state.procs, state.xdg_toplevel, desc.title)
+    wl_set_app_id_raw(state.procs, state.xdg_toplevel, c"gota.window")
+    if !desc.resizable {
+        let top_ver = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.xdg_toplevel)
+        let sz_args: [u64; 2] = [w.to_u64(), h.to_u64()]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_toplevel, XDG_TOPLEVEL_SET_MIN_SIZE, 0u64, top_ver, 0u32, sz_args)
+        let _ = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.xdg_toplevel, XDG_TOPLEVEL_SET_MAX_SIZE, 0u64, top_ver, 0u32, sz_args)
+    }
+
+    wl_commit_surface(state.procs, state.surface)
+    let _ = WindowSys.wl_display_roundtrip(state.procs.display_roundtrip, state.display)
+
+    let boot_events: Vec<Event> = []
+    wl_drain_inbox(mut state, mut boot_events)
+    let _ = WindowSys.wl_display_roundtrip(state.procs.display_roundtrip, state.display)
+    wl_drain_inbox(mut state, mut boot_events)
+
+    state.egl_window = WindowSys.wl_egl_window_create(state.procs.egl_window_create, state.surface, state.width.to_i32(), state.height.to_i32())
+    if state.egl_window == 0u64 {
+        state.close()
+        fail WindowError.WindowCreateFailed {
+            backend: "wayland"
+            detail: "wl_egl_window_create returned null"
+        }
+    }
+
+    state
+}
+
+priv fn wl_release_capture(mut s: WaylandState) needs { std.Unsafe, WindowSys } {
+    if s.rel_pointer != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.rel_pointer)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.rel_pointer, REL_PTR_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.rel_pointer = 0u64
+    }
+    if s.locked_pointer != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.locked_pointer)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.locked_pointer, LOCKED_PTR_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.locked_pointer = 0u64
+    }
+    if s.box_id != 0u64 {
+        match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+            .Some(ib) => {
+                let m = ib
+                m.captured = false
+                m.rel_pointer = 0u64
+                m.locked_pointer = 0u64
+                let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move m)
+            }
+            .None => {}
+        }
+    }
+}
+
+pub fn WaylandState.set_mouse_mode(mut s: WaylandState, mode: MouseMode) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 || s.mouse_mode == mode {
+        return
+    }
+    if s.mouse_mode is .Captured {
+        wl_release_capture(mut s)
+    }
+    s.mouse_mode = mode
+    wl_apply_cursor_visibility(s)
+
+    if mode is .Captured {
+        if s.pointer != 0u64 && s.ptr_constraints != 0u64 && s.surface != 0u64 {
+            let cver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.ptr_constraints)
+            let lock_args: [u64; 5] = [0u64, s.surface, s.pointer, 0u64, PTR_CONSTRAINTS_LIFETIME_PERSISTENT.to_u64()]
+            s.locked_pointer = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.ptr_constraints, PTR_CONSTRAINTS_LOCK_POINTER, s.tables.locked_ptr, cver, 0u32, lock_args)
+            if s.locked_pointer != 0u64 {
+                wl_attach_dispatcher(s.procs, s.locked_pointer, s.box_id)
+            }
+        }
+        if s.pointer != 0u64 && s.rel_ptr_mgr != 0u64 {
+            let rver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.rel_ptr_mgr)
+            let rel_args: [u64; 2] = [0u64, s.pointer]
+            s.rel_pointer = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.rel_ptr_mgr, REL_PTR_MGR_GET_RELATIVE_POINTER, s.tables.rel_ptr, rver, 0u32, rel_args)
+            if s.rel_pointer != 0u64 {
+                wl_attach_dispatcher(s.procs, s.rel_pointer, s.box_id)
+            }
+        }
+        if s.box_id != 0u64 {
+            match std.hot.try_box_take<WaylandInbox>(s.box_id) {
+                .Some(ib) => {
+                    let m = ib
+                    m.captured = true
+                    m.rel_pointer = s.rel_pointer
+                    m.locked_pointer = s.locked_pointer
+                    let _ = std.hot.try_box_put<WaylandInbox>(s.box_id, move m)
+                }
+                .None => {}
+            }
+        }
+    }
+    let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
+pub fn WaylandState.set_cursor_shape(mut s: WaylandState, shape: CursorShape) needs { std.Unsafe, WindowSys } {
+    if s.cursor_shape == shape {
+        return
+    }
+    s.cursor_shape = shape
+    if s.display == 0u64 {
+        return
+    }
+    wl_apply_cursor_shape(s)
+    if s.cursor_shape_dev != 0u64 {
+        let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+    }
+}
+
+pub fn WaylandState.set_title(mut s: WaylandState, title: str) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 || s.xdg_toplevel == 0u64 {
+        return
+    }
+    wl_set_title_raw(s.procs, s.xdg_toplevel, title)
+    let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
+pub fn WaylandState.poll_events(mut s: WaylandState, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 {
+        return
+    }
+    let _ = WindowSys.wl_display_dispatch_pending(s.procs.display_dispatch_pending, s.display)
+    let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+
+    if WindowSys.wl_display_prepare_read(s.procs.display_prepare_read, s.display) == 0 {
+        let fd = WindowSys.wl_display_get_fd(s.procs.display_get_fd, s.display)
+        let fds: [PollFd; 1] = [PollFd { fd, events: POLLIN, revents: 0i16 }]
+        let ready = WindowSys.poll(mut fds, 1u64, 0)
+        if ready > 0 && (fds[0].revents & POLLIN) != 0i16 {
+            let _ = WindowSys.wl_display_read_events(s.procs.display_read_events, s.display)
+            let _ = WindowSys.wl_display_dispatch_pending(s.procs.display_dispatch_pending, s.display)
+        } else {
+            WindowSys.wl_display_cancel_read(s.procs.display_cancel_read, s.display)
+        }
+    } else {
+        let _ = WindowSys.wl_display_dispatch_pending(s.procs.display_dispatch_pending, s.display)
+    }
+
+    wl_drain_inbox(mut s, mut out)
+    let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
+}
+
+pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys } {
+    wl_release_capture(mut s)
+    if s.egl_window != 0u64 {
+        WindowSys.wl_egl_window_destroy(s.procs.egl_window_destroy, s.egl_window)
+        s.egl_window = 0u64
+    }
+    if s.xdg_toplevel != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_toplevel)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_toplevel, XDG_TOPLEVEL_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.xdg_toplevel = 0u64
+    }
+    if s.xdg_surface != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_surface)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_surface, XDG_SURFACE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.xdg_surface = 0u64
+    }
+    if s.surface != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.surface)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.surface, WL_SURFACE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.surface = 0u64
+    }
+    if s.cursor_shape_dev != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_dev)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_dev, CURSOR_SHAPE_DEV_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.cursor_shape_dev = 0u64
+    }
+    if s.cursor_shape_mgr != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_mgr)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_mgr, CURSOR_SHAPE_MGR_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.cursor_shape_mgr = 0u64
+    }
+    if s.pointer != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.pointer)
+        s.pointer = 0u64
+    }
+    if s.keyboard != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.keyboard)
+        s.keyboard = 0u64
+    }
+    if s.seat != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.seat)
+        s.seat = 0u64
+    }
+    if s.rel_ptr_mgr != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.rel_ptr_mgr)
+        s.rel_ptr_mgr = 0u64
+    }
+    if s.ptr_constraints != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.ptr_constraints)
+        s.ptr_constraints = 0u64
+    }
+    if s.xdg_wm_base != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.xdg_wm_base)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_wm_base, XDG_WM_BASE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.xdg_wm_base = 0u64
+    }
+    if s.compositor != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.compositor)
+        s.compositor = 0u64
+    }
+    if s.registry != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.registry)
+        s.registry = 0u64
+    }
+    if s.display != 0u64 {
+        WindowSys.wl_display_disconnect(s.procs.display_disconnect, s.display)
+        s.display = 0u64
+    }
+    if s.xkb_state != 0u64 {
+        WindowSys.xkb_state_unref(s.procs.xkb_state_unref, s.xkb_state)
+        s.xkb_state = 0u64
+    }
+    if s.xkb_keymap != 0u64 {
+        WindowSys.xkb_keymap_unref(s.procs.xkb_keymap_unref, s.xkb_keymap)
+        s.xkb_keymap = 0u64
+    }
+    if s.xkb_ctx != 0u64 {
+        WindowSys.xkb_context_unref(s.procs.xkb_context_unref, s.xkb_ctx)
+        s.xkb_ctx = 0u64
+    }
+    if s.box_id != 0u64 {
+        let _ = std.hot.try_box_drop<WaylandInbox>(s.box_id)
+        s.box_id = 0u64
+    }
+    s.tables.free_all()
+    s.egl_lib.close()
+    s.wl_lib.close()
+    match move s.xkb_lib {
+        .Some(xl) => {
+            let m = xl
+            m.close()
+        }
+        .None => {}
+    }
+    s.xkb_lib = .None
+    s.closed = true
+}

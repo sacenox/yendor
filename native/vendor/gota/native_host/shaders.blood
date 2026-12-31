@@ -1,0 +1,499 @@
+namespace gota.native_host
+
+pub const FULLSCREEN_VS: str = "#version 300 es
+precision highp float;
+out vec2 vUv;
+const vec2 POS[3] = vec2[3](
+  vec2(-1.0, -1.0),
+  vec2(3.0, -1.0),
+  vec2(-1.0, 3.0)
+);
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+"
+
+pub const BLOOM_EXTRACT_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSceneTex;
+uniform float uThreshold;
+out vec4 fragColor;
+void main() {
+  vec3 col = texture(uSceneTex, vUv).rgb;
+  float peak = max(col.r, max(col.g, col.b));
+  float soft = smoothstep(uThreshold * 0.75, uThreshold * 1.45, peak);
+  float contrib = max(peak - uThreshold, 0.0) / max(peak, 1e-4);
+  fragColor = vec4(col * max(contrib, soft * 0.38), 1.0);
+}
+"
+
+pub const BLOOM_BLUR_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 fragColor;
+void main() {
+  vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+  sum += texture(uTex, vUv + uDir * 1.384615).rgb * 0.316216;
+  sum += texture(uTex, vUv - uDir * 1.384615).rgb * 0.316216;
+  sum += texture(uTex, vUv + uDir * 3.230769).rgb * 0.070270;
+  sum += texture(uTex, vUv - uDir * 3.230769).rgb * 0.070270;
+  fragColor = vec4(sum, 1.0);
+}
+"
+
+pub const POST_COMPOSITE_FS_HEAD: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSceneTex;
+uniform sampler2D uBloomTex;
+uniform vec2 uInvRes;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uExposure;
+uniform float uVignette;
+uniform vec4 uPostParams;
+uniform vec4 uPostGrade;
+uniform vec4 uPostAnalog;
+out vec4 fragColor;
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+float postHash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+"
+
+pub const POST_COMPOSITE_FS_TAIL: str = "
+void main() {
+  float bloomStr = uPostParams.y;
+  float vigStr = uPostParams.z;
+  float exposure = uPostParams.w > 0.001 ? uPostParams.w : 1.0;
+
+  vec3 bloom = texture(uBloomTex, vUv).rgb * bloomStr;
+  vec3 rgb = max(texture(uSceneTex, vUv).rgb, vec3(0.0));
+
+  if (uPostAnalog.y > 0.001) {
+    vec2 cDir = (vUv - 0.5) * uPostAnalog.y * uInvRes;
+    vec3 hdrR = max(texture(uSceneTex, clamp(vUv + cDir, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 hdrB = max(texture(uSceneTex, clamp(vUv - cDir, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    rgb = vec3(hdrR.r, rgb.g, hdrB.b);
+  }
+
+  vec3 finalCol = clamp(rgb * exposure + bloom, vec3(0.0), vec3(4.0));
+  if (bloomStr > 0.001 && exposure > 1.01) {
+    finalCol = pow(aces(finalCol), vec3(1.0 / 2.2));
+  } else {
+    finalCol = clamp(finalCol, vec3(0.0), vec3(1.0));
+  }
+
+  vec2 d = vUv * 2.0 - 1.0;
+  float vig = 1.0 - dot(d * vec2(0.85, 0.92), d * vec2(0.85, 0.92)) * vigStr;
+  finalCol *= clamp(vig, 0.35, 1.0);
+
+  if (abs(uPostAnalog.z - 1.0) > 0.0001) {
+    float luma = dot(finalCol, vec3(0.2126, 0.7152, 0.0722));
+    finalCol = mix(vec3(luma), finalCol, uPostAnalog.z);
+  }
+  if (abs(uPostGrade.w - 1.0) > 0.0001) {
+    finalCol = (finalCol - 0.5) * uPostGrade.w + 0.5;
+  }
+  finalCol *= uPostGrade.rgb;
+  if (uPostAnalog.x > 0.0001) {
+    float gn = postHash12(gl_FragCoord.xy + vec2(fract(uPostAnalog.w) * 197.3, fract(uPostAnalog.w * 1.37) * 311.7)) - 0.5;
+    finalCol += vec3(gn * uPostAnalog.x);
+  }
+
+  finalCol = evalPostProcess(finalCol, vUv, uTime, uResolution);
+  fragColor = vec4(clamp(finalCol, vec3(0.0), vec3(1.0)), 1.0);
+}
+"
+
+pub const UI2D_VS: str = "#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 iRect;
+layout(location = 1) in vec4 iUvRect;
+layout(location = 2) in vec4 iColor;
+
+uniform vec2 uViewport;
+
+out vec2 vUv;
+out vec4 vUvRect;
+out vec4 vColor;
+
+const vec2 CORNERS[4] = vec2[4](
+  vec2(0.0, 0.0),
+  vec2(1.0, 0.0),
+  vec2(0.0, 1.0),
+  vec2(1.0, 1.0)
+);
+
+void main() {
+  vec2 c = CORNERS[gl_VertexID];
+  vec2 px = iRect.xy + c * iRect.zw;
+  vec2 ndc = vec2(
+    (px.x / uViewport.x) * 2.0 - 1.0,
+    1.0 - (px.y / uViewport.y) * 2.0
+  );
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  vUv = mix(iUvRect.xy, iUvRect.zw, c);
+  vUvRect = iUvRect;
+  vColor = iColor;
+}
+"
+
+pub const UI2D_SPRITE_VS: str = "#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 iGeom;
+layout(location = 1) in vec4 iUvRect;
+layout(location = 2) in vec4 iColor;
+layout(location = 3) in vec4 iXform;
+
+uniform vec2 uViewport;
+
+out vec2 vUv;
+out vec4 vUvRect;
+out vec4 vColor;
+
+const vec2 CORNERS[4] = vec2[4](
+  vec2(0.0, 0.0),
+  vec2(1.0, 0.0),
+  vec2(0.0, 1.0),
+  vec2(1.0, 1.0)
+);
+
+void main() {
+  vec2 c = CORNERS[gl_VertexID];
+  vec2 local = (c - 0.5) * iGeom.zw;
+  float ca = cos(iXform.x);
+  float sa = sin(iXform.x);
+  vec2 rot = vec2(local.x * ca - local.y * sa, local.x * sa + local.y * ca);
+  vec2 px = iGeom.xy + rot;
+  vec2 ndc = vec2(
+    (px.x / uViewport.x) * 2.0 - 1.0,
+    1.0 - (px.y / uViewport.y) * 2.0
+  );
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  vUv = mix(iUvRect.xy, iUvRect.zw, c);
+  vUvRect = iUvRect;
+  vColor = iColor;
+}
+"
+
+pub const UI2D_FS: str = "#version 300 es
+precision highp float;
+
+in vec2 vUv;
+in vec4 vUvRect;
+in vec4 vColor;
+
+uniform sampler2D uTex;
+uniform float uTexMode;
+uniform float uTexPremul;
+uniform float uMultiply;
+
+out vec4 fragColor;
+
+void main() {
+  vec4 outCol;
+  if (vUvRect.x < 0.0) {
+    outCol = vec4(vColor.rgb * vColor.a, vColor.a);
+  } else if (uTexMode > 1.5) {
+    float dist = texture(uTex, vUv).r;
+    float w = clamp(fwidth(dist) * 0.85, 0.035, 0.14);
+    float a = smoothstep(0.5 - w, 0.5 + w, dist);
+    if (a < 0.01) discard;
+    float fa = vColor.a * a;
+    outCol = vec4(vColor.rgb * fa, fa);
+  } else if (uTexMode > 0.5) {
+    vec4 s = texture(uTex, vUv);
+    float fa = vColor.a * s.a;
+    vec3 rgb = uTexPremul > 0.5 ? (s.rgb * vColor.rgb * vColor.a) : (s.rgb * vColor.rgb * fa);
+    outCol = vec4(rgb, fa);
+  } else {
+    float mask = texture(uTex, vUv).r;
+    float fa = vColor.a * mask;
+    outCol = vec4(vColor.rgb * fa, fa);
+  }
+  if (uMultiply > 0.5) {
+    float a = clamp(outCol.a, 0.0, 1.0);
+    fragColor = vec4(vec3(1.0 - a) + outCol.rgb, 1.0);
+  } else {
+    fragColor = outCol;
+  }
+}
+"
+
+pub const SPRITE2D_SHADOW_VS: str = "#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 iPosHopW;
+layout(location = 1) in vec4 iHRotPivot;
+layout(location = 3) in vec4 iColor;
+layout(location = 4) in vec4 iMeta;
+
+uniform mat4 uViewProj2D;
+
+out vec2 vLocal;
+out float vAlpha;
+
+const vec2 CORNERS[4] = vec2[4](
+  vec2(-1.0, -1.0),
+  vec2(1.0, -1.0),
+  vec2(-1.0, 1.0),
+  vec2(1.0, 1.0)
+);
+
+void main() {
+  int flags = int(floor(iMeta.w + 0.5));
+  if ((flags & 1) == 0 || iColor.a <= 0.001) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vLocal = vec2(2.0);
+    vAlpha = 0.0;
+    return;
+  }
+  vec2 c = CORNERS[gl_VertexID];
+  float aw = abs(iPosHopW.w);
+  float ah = abs(iHRotPivot.x);
+  float hop = max(iPosHopW.z, 0.0);
+  float shrink = clamp(1.0 - hop * 0.008, 0.45, 1.0);
+  float rx = aw * 0.36 * shrink;
+  float ry = ah * 0.14 * shrink;
+  vec2 foot = vec2(
+    iPosHopW.x + (0.5 - iHRotPivot.z) * aw,
+    iPosHopW.y + (1.0 - iHRotPivot.w) * ah
+  );
+  vec2 wp = foot + c * vec2(rx, ry);
+  gl_Position = uViewProj2D * vec4(wp, 0.0, 1.0);
+  vLocal = c;
+  vAlpha = 0.38 * iColor.a * clamp(1.0 - hop * 0.006, 0.35, 1.0);
+}
+"
+
+pub const SPRITE2D_SHADOW_FS: str = "#version 300 es
+precision highp float;
+
+in vec2 vLocal;
+in float vAlpha;
+
+out vec4 fragColor;
+
+void main() {
+  float d2 = dot(vLocal, vLocal);
+  if (d2 >= 1.0 || vAlpha <= 0.001) discard;
+  float soft = smoothstep(1.0, 0.12, d2);
+  float a = vAlpha * soft;
+  fragColor = vec4(vec3(0.04, 0.03, 0.06) * a, a);
+}
+"
+
+pub const SPRITE2D_VS: str = "#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 iPosHopW;
+layout(location = 1) in vec4 iHRotPivot;
+layout(location = 2) in vec4 iUvRect;
+layout(location = 3) in vec4 iColor;
+layout(location = 4) in vec4 iMeta;
+
+uniform mat4 uViewProj2D;
+uniform vec2 uViewport2D;
+
+out vec3 vWorldPos;
+out vec2 vUv;
+out vec4 vColor;
+out vec3 vFlashFlagsRot;
+out vec2 vFlipSign;
+
+const vec2 CORNERS[4] = vec2[4](
+  vec2(0.0, 0.0),
+  vec2(1.0, 0.0),
+  vec2(0.0, 1.0),
+  vec2(1.0, 1.0)
+);
+
+void main() {
+  vec2 c = CORNERS[gl_VertexID];
+  vec2 size = vec2(iPosHopW.w, iHRotPivot.x);
+  vec2 pivot = iHRotPivot.zw;
+  vec2 local = (c - pivot) * size;
+  float rot = iHRotPivot.y;
+  vec2 rotated = local;
+  if (rot != 0.0) {
+    float cr = cos(rot);
+    float sr = sin(rot);
+    rotated = vec2(local.x * cr - local.y * sr, local.x * sr + local.y * cr);
+  }
+  int flags = int(floor(iMeta.w + 0.5));
+  vec2 basePos = vec2(iPosHopW.x, iPosHopW.y - iPosHopW.z);
+  vec2 wp = basePos + rotated;
+  vec4 clipPos = uViewProj2D * vec4(wp, 0.0, 1.0);
+  if ((flags & 8) != 0) {
+    vec2 vp = max(uViewport2D, vec2(1.0));
+    vec2 px = (clipPos.xy * 0.5 + 0.5) * vp;
+    px = floor(px + 0.5);
+    clipPos.xy = (px / vp) * 2.0 - 1.0;
+  }
+  gl_Position = clipPos;
+  vWorldPos = vec3(wp, iPosHopW.z);
+  bool flagFlipH = (flags & 16) != 0;
+  bool flagFlipV = (flags & 32) != 0;
+  bool flagTranspose = (flags & 64) != 0;
+  vec2 uvC = flagTranspose ? c.yx : c;
+  if (flagFlipH) uvC.x = 1.0 - uvC.x;
+  if (flagFlipV) uvC.y = 1.0 - uvC.y;
+  vUv = mix(iUvRect.xy, iUvRect.zw, uvC);
+  vColor = iColor;
+  vFlashFlagsRot = vec3(iMeta.x, iMeta.w, rot);
+  float fx = (size.x < 0.0 ? -1.0 : 1.0) * (iUvRect.z < iUvRect.x ? -1.0 : 1.0) * (flagFlipH ? -1.0 : 1.0);
+  float fy = (size.y < 0.0 ? -1.0 : 1.0) * (iUvRect.w < iUvRect.y ? -1.0 : 1.0) * (flagFlipV ? -1.0 : 1.0);
+  vFlipSign = vec2(fx, fy);
+}
+"
+
+pub const SPRITE2D_FS_HEAD: str = "#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec2 vUv;
+in vec4 vColor;
+in vec3 vFlashFlagsRot;
+in vec2 vFlipSign;
+
+uniform sampler2D uTex;
+uniform sampler2D uNormalTex;
+uniform float uHasTex;
+uniform float uHasNormalTex;
+uniform float uTexPremul;
+uniform float uNormalPremul;
+uniform vec4 uAmbient2D;
+uniform int uLight2DCount;
+uniform vec4 uLight2DPosRad[32];
+uniform vec4 uLight2DColInt[32];
+
+out vec4 fragColor;
+"
+
+pub const SPRITE2D_FS_TAIL: str = "
+void main() {
+  vec4 tex = uHasTex > 0.5 ? texture(uTex, vUv) : vec4(1.0);
+  float alpha = tex.a * vColor.a;
+  if (alpha < 0.01) discard;
+  vec3 premulBase = (uHasTex > 0.5 && uTexPremul > 0.5)
+    ? (tex.rgb * vColor.rgb * vColor.a)
+    : (tex.rgb * vColor.rgb * alpha);
+
+  int flags = int(floor(vFlashFlagsRot.y + 0.5));
+  bool isEmissive = (flags & 2) != 0;
+  bool isAdditive = (flags & 4) != 0;
+
+  vec3 col;
+  if (isEmissive || isAdditive) {
+    col = premulBase;
+  } else {
+    vec3 N = vec3(0.0, 0.0, 1.0);
+    if (uHasNormalTex > 0.5) {
+      vec4 nTex = texture(uNormalTex, vUv);
+      if (nTex.a > 0.001) {
+        vec3 nRgb = uNormalPremul > 0.5 ? (nTex.rgb / nTex.a) : nTex.rgb;
+        vec3 nMap = nRgb * 2.0 - 1.0;
+        nMap.xy *= vFlipSign;
+        if ((flags & 64) != 0) {
+          nMap.xy = nMap.yx;
+        }
+        if (vFlashFlagsRot.z != 0.0) {
+          float cr = cos(vFlashFlagsRot.z);
+          float sr = sin(vFlashFlagsRot.z);
+          nMap.xy = vec2(nMap.x * cr - nMap.y * sr, nMap.x * sr + nMap.y * cr);
+        }
+        N = length(nMap) > 1e-5 ? normalize(nMap) : vec3(0.0, 0.0, 1.0);
+      }
+    }
+    vec3 lit = uAmbient2D.rgb * uAmbient2D.w;
+    for (int i = 0; i < 32; i++) {
+      if (i >= uLight2DCount) break;
+      vec4 posRad = uLight2DPosRad[i];
+      vec4 colInt = uLight2DColInt[i];
+      float rad = max(posRad.w, 0.001);
+      vec2 dxy = posRad.xy - vWorldPos.xy;
+      float d2 = dot(dxy, dxy);
+      if (d2 < rad * rad) {
+        float d2d = sqrt(d2);
+        vec3 toL = vec3(dxy, posRad.z - vWorldPos.z);
+        float len3 = length(toL);
+        vec3 L = len3 > 1e-4 ? (toL / len3) : vec3(0.0, 0.0, 1.0);
+        float ndl = max(dot(N, L), 0.0);
+        float ratio = d2d / rad;
+        float falloff = max(1.0 - ratio * ratio, 0.0);
+        falloff = falloff * falloff;
+        lit += colInt.rgb * (colInt.w * ndl * falloff);
+      }
+    }
+    lit = lit / (1.0 + max(lit - vec3(1.0), vec3(0.0)) * 0.45);
+    col = premulBase * lit;
+  }
+
+  float flash = clamp(vFlashFlagsRot.x, 0.0, 1.0);
+  col = mix(col, vec3(alpha), flash);
+  fragColor = evalCustomSprite2D(vec4(col, alpha), vUv, vWorldPos, flags, flash);
+}
+"
+
+pub const POST_2D_FS: str = "#version 300 es
+precision highp float;
+
+in vec2 vUv;
+
+uniform sampler2D uSceneTex;
+uniform vec2 uInvRes;
+uniform vec4 uPost2DParams;
+
+out vec4 fragColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  float vigStr = uPost2DParams.x;
+  float grainStr = uPost2DParams.y;
+  float chromaPx = uPost2DParams.z;
+  float timeSeed = uPost2DParams.w;
+
+  vec3 col;
+  if (chromaPx > 0.001) {
+    vec2 dir = (vUv - 0.5) * chromaPx * uInvRes;
+    float r = texture(uSceneTex, clamp(vUv + dir, vec2(0.0), vec2(1.0))).r;
+    float g = texture(uSceneTex, vUv).g;
+    float b = texture(uSceneTex, clamp(vUv - dir, vec2(0.0), vec2(1.0))).b;
+    col = vec3(r, g, b);
+  } else {
+    col = texture(uSceneTex, vUv).rgb;
+  }
+
+  if (vigStr > 0.001) {
+    vec2 d = vUv * 2.0 - 1.0;
+    float vig = 1.0 - dot(d * vec2(0.85, 0.92), d * vec2(0.85, 0.92)) * vigStr;
+    col *= clamp(vig, 0.35, 1.0);
+  }
+
+  if (grainStr > 0.001) {
+    float n = hash12(gl_FragCoord.xy + vec2(fract(timeSeed) * 197.3, fract(timeSeed * 1.37) * 311.7)) - 0.5;
+    col += vec3(n * grainStr);
+  }
+
+  fragColor = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
+}
+"

@@ -1,0 +1,139 @@
+namespace gota.window
+
+pub const MOD_SHIFT: u32 = 1
+pub const MOD_CTRL: u32 = 2
+pub const MOD_ALT: u32 = 4
+pub const MOD_SUPER: u32 = 8
+
+pub const MOUSE_LEFT: u32 = 1
+pub const MOUSE_RIGHT: u32 = 2
+pub const MOUSE_MIDDLE: u32 = 3
+
+pub const KEY_ESCAPE: u32 = 0xff1b
+pub const KEY_TAB: u32 = 0xff09
+pub const KEY_RETURN: u32 = 0xff0d
+pub const KEY_SPACE: u32 = 0x0020
+pub const KEY_BACKSPACE: u32 = 0xff08
+pub const KEY_LEFT: u32 = 0xff51
+pub const KEY_UP: u32 = 0xff52
+pub const KEY_RIGHT: u32 = 0xff53
+pub const KEY_DOWN: u32 = 0xff54
+
+@derive(Show)
+pub enum WindowError {
+    LibraryLoadFailed { name: str, detail: str }
+    SymbolMissing { library: str, symbol: str }
+    DisplayConnectFailed { backend: str, detail: str }
+    WindowCreateFailed { backend: str, detail: str }
+    UnsupportedBackend { name: str }
+    InvalidState { detail: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum DisplayBackend {
+    Auto
+    Wayland
+    X11
+    Headless
+}
+
+@derive(Copy, Eq, Show)
+pub enum MouseMode {
+    Visible
+    Hidden
+    Captured
+}
+
+@derive(Copy, Eq, Show)
+pub enum CursorShape {
+    Default
+    Pointer
+    Grabbing
+}
+
+@derive(Copy, Eq, Show)
+pub enum NativeSurface {
+    Wayland { display: u64, surface: u64, egl_window: u64 }
+    X11 { display: u64, window: u64 }
+    Headless
+}
+
+@derive(Copy, Show)
+pub enum Event {
+    Resize { width: u32, height: u32, fb_width: u32, fb_height: u32, scale: f32 }
+    CloseRequested
+    KeyDown { scancode: u32, keycode: u32, mods: u32 }
+    KeyUp { scancode: u32, keycode: u32, mods: u32 }
+    MouseMove { x: f32, y: f32 }
+    MouseDelta { dx: f32, dy: f32 }
+    MouseButton { button: u32, down: bool }
+    MouseWheel { dx: f32, dy: f32 }
+    Focus { focused: bool }
+}
+
+pub struct WindowDesc {
+    pub title: str = "Window"
+    pub width: u32 = 1280
+    pub height: u32 = 720
+    pub resizable: bool = true
+    pub vsync: bool = true
+    pub backend: DisplayBackend = .Auto
+}
+
+pub fn DisplayBackend.parse(name: str) -> DisplayBackend fails { WindowError } {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "auto" || lower.len() == 0 {
+        .Auto
+    } else if lower == "wayland" {
+        .Wayland
+    } else if lower == "x11" {
+        .X11
+    } else if lower == "headless" {
+        .Headless
+    } else {
+        fail WindowError.UnsupportedBackend { name: name.clone() }
+    }
+}
+
+pub fn DisplayBackend.name(b: DisplayBackend) -> str {
+    match b {
+        .Auto => "auto"
+        .Wayland => "wayland"
+        .X11 => "x11"
+        .Headless => "headless"
+    }
+}
+
+pub fn DisplayBackend.resolve_env(requested: DisplayBackend) -> DisplayBackend needs { std.sys.Env } fails { WindowError } {
+    if !(requested is .Auto) {
+        return requested
+    }
+    match std.sys.Env.var("BLOOD_DISPLAY") {
+        .Some(v) => {
+            if v.trim().len() > 0 {
+                let parsed = DisplayBackend.parse(v)?
+                if !(parsed is .Auto) {
+                    return parsed
+                }
+            }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("WAYLAND_DISPLAY") {
+        .Some(v) => {
+            if v.trim().len() > 0 {
+                return .Wayland
+            }
+        }
+        .None => {}
+    }
+    match std.sys.Env.var("DISPLAY") {
+        .Some(v) => {
+            if v.trim().len() > 0 {
+                return .X11
+            }
+        }
+        .None => {}
+    }
+    .Headless
+}

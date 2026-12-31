@@ -1,0 +1,113 @@
+namespace gota.native_host
+
+pub struct InputBridge {
+    pub input: gota.input.InputState
+    pub pointer: gota.ui.UiPointer
+    pub wheel_dx: f32
+    pub wheel_dy: f32
+    pub focused: bool
+    pub close_requested: bool
+    pub resized: bool
+    pub fb_width: u32
+    pub fb_height: u32
+}
+
+pub fn InputBridge.new(width: u32, height: u32) -> InputBridge {
+    InputBridge {
+        input: gota.input.InputState.new()
+        pointer: gota.ui.EMPTY_UI_POINTER
+        wheel_dx: 0.0f32
+        wheel_dy: 0.0f32
+        focused: true
+        close_requested: false
+        resized: false
+        fb_width: width
+        fb_height: height
+    }
+}
+
+pub fn map_keysym_to_mask(keycode: u32) -> u32 {
+    if keycode == 0x0077u32 || keycode == 0x0057u32 { gota.input.KEY_W }
+    else if keycode == 0x0061u32 || keycode == 0x0041u32 { gota.input.KEY_A }
+    else if keycode == 0x0073u32 || keycode == 0x0053u32 { gota.input.KEY_S }
+    else if keycode == 0x0064u32 || keycode == 0x0044u32 { gota.input.KEY_D }
+    else if keycode == gota.window.KEY_UP { gota.input.KEY_UP }
+    else if keycode == gota.window.KEY_DOWN { gota.input.KEY_DOWN }
+    else if keycode == gota.window.KEY_LEFT { gota.input.KEY_LEFT }
+    else if keycode == gota.window.KEY_RIGHT { gota.input.KEY_RIGHT }
+    else if keycode == gota.window.KEY_SPACE { gota.input.KEY_SPACE }
+    else if keycode == 0xffe1u32 || keycode == 0xffe2u32 { gota.input.KEY_SHIFT }
+    else if keycode == 0x0065u32 || keycode == 0x0045u32 { gota.input.KEY_E }
+    else if keycode == 0x0072u32 || keycode == 0x0052u32 { gota.input.KEY_R }
+    else if keycode == 0x0071u32 || keycode == 0x0051u32 { gota.input.KEY_Q }
+    else if keycode == gota.window.KEY_TAB { gota.input.KEY_TAB }
+    else if keycode == gota.window.KEY_ESCAPE { gota.input.KEY_ESC }
+    else if keycode == gota.window.KEY_RETURN { gota.input.KEY_ENTER }
+    else if keycode == 0x006du32 || keycode == 0x004du32 { gota.input.KEY_M }
+    else { 0u32 }
+}
+
+pub fn InputBridge.begin_frame(mut b: InputBridge) {
+    b.pointer.pressed = false
+    b.pointer.released = false
+    b.wheel_dx = 0.0f32
+    b.wheel_dy = 0.0f32
+    b.resized = false
+}
+
+pub fn InputBridge.apply_events(mut b: InputBridge, events: [gota.window.Event]) {
+    for i in 0u64..events.len {
+        match events[i] {
+            .CloseRequested => {
+                b.close_requested = true
+            }
+            .Resize { fb_width, fb_height, .. } => {
+                if fb_width > 0u32 && fb_height > 0u32 {
+                    b.fb_width = fb_width
+                    b.fb_height = fb_height
+                    b.resized = true
+                }
+            }
+            .KeyDown { keycode, .. } => {
+                let mask = map_keysym_to_mask(keycode)
+                if mask != 0u32 {
+                    b.input.on_scancode(mask, true)
+                }
+            }
+            .KeyUp { keycode, .. } => {
+                let mask = map_keysym_to_mask(keycode)
+                if mask != 0u32 {
+                    b.input.on_scancode(mask, false)
+                }
+            }
+            .MouseMove { x, y } => {
+                b.pointer.x = x
+                b.pointer.y = y
+            }
+            .MouseDelta { dx, dy } => {
+                b.input.on_look(dx, dy)
+            }
+            .MouseButton { button, down } => {
+                if button == gota.window.MOUSE_LEFT {
+                    if down && !b.pointer.down {
+                        b.pointer.pressed = true
+                    } else if !down && b.pointer.down {
+                        b.pointer.released = true
+                    }
+                    b.pointer.down = down
+                }
+            }
+            .MouseWheel { dx, dy } => {
+                b.wheel_dx += dx
+                b.wheel_dy += dy
+            }
+            .Focus { focused } => {
+                b.focused = focused
+                if !focused {
+                    b.input.clear_all()
+                    b.pointer.down = false
+                }
+            }
+        }
+    }
+}

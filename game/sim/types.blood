@@ -280,7 +280,6 @@ pub struct RMonster {
 }
 
 @repr(C)
-@derive(Copy)
 pub struct RMsg {
     pub len: u32,
     pub buf: [u8; 80],
@@ -305,7 +304,6 @@ pub struct RScoreEntry {
 }
 
 @repr(C)
-@derive(Copy)
 pub struct RogueSim {
     pub rng: RogueRng,
     pub level: i32,
@@ -454,7 +452,7 @@ pub fn r_empty_label() -> RLabel {
 pub fn RogueSim.push_msg(mut g: RogueSim, text: str) {
     let i: u64 = R_LOG_LINES - 1
     while i > 0 {
-        g.log[i] = g.log[i - 1]
+        g.log[i] = g.log[i - 1].clone()
         i -= 1
     }
     let n = text.len()
@@ -469,21 +467,4 @@ pub fn RogueSim.push_msg(mut g: RogueSim, text: str) {
         g.log_count += 1
     }
     g.log_seq += 1
-}
-
-pub fn r_msg_contains(m: RMsg, needle: str) -> bool {
-    let nl = needle.len()
-    let ml = m.len.to_u64()
-    if nl == 0 || nl > ml { return false }
-    for start in 0u64..=(ml - nl) {
-        let matched = true
-        for k in 0u64..nl {
-            if m.buf[start + k] != needle.byte(k) {
-                matched = false
-                break
-            }
-        }
-        if matched { return true }
-    }
-    false
 }

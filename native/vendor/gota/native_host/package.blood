@@ -1,0 +1,17 @@
+Package {
+    name: "gota.native_host"
+    src: "."
+    caps: [.Env, .Fs, .Scheduler]
+    test_caps: [.Env, .Fs, .Scheduler]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "gota.window", caps: [.Env], allow_ffi: true }
+        Dep { name: "gota.gl", caps: [.Env], allow_ffi: true }
+        Dep { name: "gota.audio_out", caps: [.Scheduler], allow_ffi: true }
+        Dep { name: "gota.render", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/render" }, caps: [] }
+        Dep { name: "gota.gltf", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/gltf" }, caps: [] }
+        Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/math" }, caps: [] }
+        Dep { name: "gota.input", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/input" }, caps: [] }
+        Dep { name: "gota.ui", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.8.2", path: "pkg/ui" }, caps: [] }
+    ]
+}

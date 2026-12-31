@@ -1,0 +1,562 @@
+namespace gota.window
+
+priv const X_KEY_PRESS: i32 = 2
+priv const X_KEY_RELEASE: i32 = 3
+priv const X_BUTTON_PRESS: i32 = 4
+priv const X_BUTTON_RELEASE: i32 = 5
+priv const X_MOTION_NOTIFY: i32 = 6
+priv const X_FOCUS_IN: i32 = 9
+priv const X_FOCUS_OUT: i32 = 10
+priv const X_CONFIGURE_NOTIFY: i32 = 22
+priv const X_CLIENT_MESSAGE: i32 = 33
+priv const X_GENERIC_EVENT: i32 = 35
+
+priv const X_EVENT_MASK: i64 = 0x1 | 0x2 | 0x4 | 0x8 | 0x40 | 0x8000 | 0x20000 | 0x200000
+priv const X_GRAB_MASK: u32 = 0x4 | 0x8 | 0x40
+priv const X_GRAB_MODE_ASYNC: i32 = 1
+priv const XI_ALL_MASTER_DEVICES: i32 = 1
+priv const XI_RAW_MOTION: i32 = 17
+priv const XC_FLEUR: u32 = 52
+priv const XC_HAND2: u32 = 60
+priv const XC_LEFT_PTR: u32 = 68
+
+priv struct X11Procs {
+    pub open_display: u64
+    pub close_display: u64
+    pub default_screen: u64
+    pub root_window: u64
+    pub create_simple_window: u64
+    pub destroy_window: u64
+    pub store_name: u64
+    pub select_input: u64
+    pub map_window: u64
+    pub flush: u64
+    pub sync: u64
+    pub pending: u64
+    pub next_event: u64
+    pub intern_atom: u64
+    pub set_wm_protocols: u64
+    pub lookup_keysym: u64
+    pub get_event_data: u64
+    pub free_event_data: u64
+    pub query_extension: u64
+    pub grab_pointer: u64
+    pub ungrab_pointer: u64
+    pub warp_pointer: u64
+    pub create_bitmap_from_data: u64
+    pub create_pixmap_cursor: u64
+    pub create_font_cursor: u64
+    pub define_cursor: u64
+    pub undefine_cursor: u64
+    pub free_cursor: u64
+    pub free_pixmap: u64
+    pub xi_query_version: u64
+    pub xi_select_events: u64
+}
+
+pub struct X11State {
+    priv x11_lib: DynLib
+    priv xi_lib: Option<DynLib>
+    priv procs: X11Procs
+    pub display: u64
+    pub root: u64
+    pub window: u64
+    priv wm_delete_atom: u64
+    priv blank_cursor: u64
+    priv blank_pixmap: u64
+    priv shape_cursor: u64
+    priv ev_buf: u64
+    priv xi_opcode: i32
+    priv xi_active: bool
+    pub width: u32
+    pub height: u32
+    pub vsync: bool
+    pub mouse_mode: MouseMode
+    pub cursor_shape: CursorShape
+    pub closed: bool
+    priv skip_warp_once: bool
+}
+
+priv fn load_x11_procs(lib: DynLib, xi_lib: Option<DynLib>) -> X11Procs needs { std.Unsafe, Dl } fails { WindowError } {
+    let xi_qv: u64 = 0
+    let xi_se: u64 = 0
+    match xi_lib {
+        .Some(xl) => {
+            xi_qv = xl.sym_opt("XIQueryVersion")
+            xi_se = xl.sym_opt("XISelectEvents")
+        }
+        .None => {}
+    }
+    X11Procs {
+        open_display: lib.sym("XOpenDisplay")?
+        close_display: lib.sym("XCloseDisplay")?
+        default_screen: lib.sym("XDefaultScreen")?
+        root_window: lib.sym("XRootWindow")?
+        create_simple_window: lib.sym("XCreateSimpleWindow")?
+        destroy_window: lib.sym("XDestroyWindow")?
+        store_name: lib.sym("XStoreName")?
+        select_input: lib.sym("XSelectInput")?
+        map_window: lib.sym("XMapWindow")?
+        flush: lib.sym("XFlush")?
+        sync: lib.sym("XSync")?
+        pending: lib.sym("XPending")?
+        next_event: lib.sym("XNextEvent")?
+        intern_atom: lib.sym("XInternAtom")?
+        set_wm_protocols: lib.sym("XSetWMProtocols")?
+        lookup_keysym: lib.sym("XLookupKeysym")?
+        get_event_data: lib.sym("XGetEventData")?
+        free_event_data: lib.sym("XFreeEventData")?
+        query_extension: lib.sym("XQueryExtension")?
+        grab_pointer: lib.sym("XGrabPointer")?
+        ungrab_pointer: lib.sym("XUngrabPointer")?
+        warp_pointer: lib.sym("XWarpPointer")?
+        create_bitmap_from_data: lib.sym("XCreateBitmapFromData")?
+        create_pixmap_cursor: lib.sym("XCreatePixmapCursor")?
+        create_font_cursor: lib.sym("XCreateFontCursor")?
+        define_cursor: lib.sym("XDefineCursor")?
+        undefine_cursor: lib.sym("XUndefineCursor")?
+        free_cursor: lib.sym("XFreeCursor")?
+        free_pixmap: lib.sym("XFreePixmap")?
+        xi_query_version: xi_qv
+        xi_select_events: xi_se
+    }
+}
+
+priv fn x11_mods(state: u32) -> u32 {
+    let m: u32 = 0
+    if (state & 0x1u32) != 0u32 { m |= MOD_SHIFT }
+    if (state & 0x4u32) != 0u32 { m |= MOD_CTRL }
+    if (state & 0x8u32) != 0u32 { m |= MOD_ALT }
+    if (state & 0x40u32) != 0u32 { m |= MOD_SUPER }
+    m
+}
+
+priv fn x11_read_i32(base: u64, off: u64) -> i32 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<i32>(base + off).read()
+}
+
+priv fn x11_read_u32(base: u64, off: u64) -> u32 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u32>(base + off).read()
+}
+
+priv fn x11_read_u64(base: u64, off: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(base + off).read()
+}
+
+priv fn x11_read_f64(base: u64, off: u64) -> f64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<f64>(base + off).read()
+}
+
+priv fn x11_read_u8(base: u64, off: u64) -> u8 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u8>(base + off).read()
+}
+
+priv fn x11_set_title_raw(procs: X11Procs, dpy: u64, win: u64, title: str) needs { std.Unsafe, WindowSys } {
+    provide { std.mem.Arena } {
+        let c_title = try { std.ffi.CStr.from_str(title)? } catch {
+            std.Malformed { .. } => c"Window"
+        }
+        let _ = WindowSys.x_store_name(procs.store_name, dpy, win, c_title)
+    }
+}
+
+pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, WindowSys } fails { WindowError } {
+    let x11_lib = DynLib.open("libX11.so.6")?
+    let xi_lib: Option<DynLib> = try { Option<DynLib>.Some(DynLib.open("libXi.so.6")?) } catch {
+        WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => .None
+    }
+    let procs = try { load_x11_procs(x11_lib, xi_lib)? } catch {
+        e => {
+            x11_lib.close()
+            match xi_lib {
+                .Some(xl) => {
+                    let mut_xl = xl
+                    mut_xl.close()
+                }
+                .None => {}
+            }
+            fail e
+        }
+    }
+
+    let dpy = WindowSys.x_open_display(procs.open_display, 0u64)
+    if dpy == 0u64 {
+        x11_lib.close()
+        match xi_lib {
+            .Some(xl) => {
+                let mut_xl = xl
+                mut_xl.close()
+            }
+            .None => {}
+        }
+        fail WindowError.DisplayConnectFailed {
+            backend: "x11"
+            detail: "XOpenDisplay returned null"
+        }
+    }
+
+    let w = if desc.width == 0 { 1u32 } else { desc.width }
+    let h = if desc.height == 0 { 1u32 } else { desc.height }
+    let screen = WindowSys.x_default_screen(procs.default_screen, dpy)
+    let root = WindowSys.x_root_window(procs.root_window, dpy, screen)
+    let win = WindowSys.x_create_simple_window(procs.create_simple_window, dpy, root, 0, 0, w, h, 0, 0u64, 0u64)
+    if win == 0u64 {
+        let _ = WindowSys.x_close_display(procs.close_display, dpy)
+        x11_lib.close()
+        match xi_lib {
+            .Some(xl) => {
+                let mut_xl = xl
+                mut_xl.close()
+            }
+            .None => {}
+        }
+        fail WindowError.WindowCreateFailed {
+            backend: "x11"
+            detail: "XCreateSimpleWindow returned 0"
+        }
+    }
+
+    let wm_delete = WindowSys.x_intern_atom(procs.intern_atom, dpy, c"WM_DELETE_WINDOW", 0)
+    let protos: [u64; 1] = [wm_delete]
+    let _ = WindowSys.x_set_wm_protocols(procs.set_wm_protocols, dpy, win, protos, 1)
+    x11_set_title_raw(procs, dpy, win, desc.title)
+    let _ = WindowSys.x_select_input(procs.select_input, dpy, win, X_EVENT_MASK)
+    let _ = WindowSys.x_map_window(procs.map_window, dpy, win)
+    let _ = WindowSys.x_flush(procs.flush, dpy)
+
+    let blank_bits: [u8; 1] = [0u8]
+    let blank_pixmap = WindowSys.x_create_bitmap_from_data(procs.create_bitmap_from_data, dpy, win, blank_bits, 1u32, 1u32)
+    let zero_col = XColor { pixel: 0u64, red: 0u16, green: 0u16, blue: 0u16, flags: 0i8, pad: 0i8 }
+    let blank_cursor = if blank_pixmap != 0u64 {
+        WindowSys.x_create_pixmap_cursor(procs.create_pixmap_cursor, dpy, blank_pixmap, blank_pixmap, zero_col, zero_col, 0u32, 0u32)
+    } else {
+        0u64
+    }
+
+    let xi_opcode: i32 = 0
+    let xi_active = false
+    if procs.xi_query_version != 0u64 && procs.xi_select_events != 0u64 {
+        let first_ev: i32 = 0
+        let first_err: i32 = 0
+        let has_ext = WindowSys.x_query_extension(procs.query_extension, dpy, c"XInputExtension", mut xi_opcode, mut first_ev, mut first_err)
+        if has_ext != 0 {
+            let major: i32 = 2
+            let minor: i32 = 2
+            let status = WindowSys.xi_query_version(procs.xi_query_version, dpy, mut major, mut minor)
+            if status == 0 && major >= 2 {
+                let mask_mem = WindowSys.calloc(4u64, 1u64)
+                if mask_mem != 0u64 {
+                    let byte_idx = (XI_RAW_MOTION >> 3).to_u64()
+                    let bit_val = (1u32 << (XI_RAW_MOTION & 7).to_u32()).to_u8()
+                    std.ffi.MutPtr.from_raw<u8>(mask_mem + byte_idx).write(bit_val)
+                    let ev_mask = XIEventMask {
+                        deviceid: XI_ALL_MASTER_DEVICES
+                        mask_len: 4
+                        mask: mask_mem
+                    }
+                    let _ = WindowSys.xi_select_events(procs.xi_select_events, dpy, root, mut ev_mask, 1)
+                    WindowSys.free(mask_mem)
+                    xi_active = true
+                }
+            }
+        }
+    }
+
+    let ev_buf = WindowSys.calloc(1u64, 192u64)
+    if ev_buf == 0u64 {
+        if blank_cursor != 0u64 { let _ = WindowSys.x_free_cursor(procs.free_cursor, dpy, blank_cursor) }
+        if blank_pixmap != 0u64 { let _ = WindowSys.x_free_pixmap(procs.free_pixmap, dpy, blank_pixmap) }
+        let _ = WindowSys.x_destroy_window(procs.destroy_window, dpy, win)
+        let _ = WindowSys.x_close_display(procs.close_display, dpy)
+        x11_lib.close()
+        match xi_lib {
+            .Some(xl) => {
+                let mut_xl = xl
+                mut_xl.close()
+            }
+            .None => {}
+        }
+        fail WindowError.WindowCreateFailed {
+            backend: "x11"
+            detail: "failed to allocate XEvent buffer"
+        }
+    }
+
+    let _ = WindowSys.x_sync(procs.sync, dpy, 0)
+
+    X11State {
+        x11_lib: move x11_lib
+        xi_lib: move xi_lib
+        procs: move procs
+        display: dpy
+        root
+        window: win
+        wm_delete_atom: wm_delete
+        blank_cursor
+        blank_pixmap
+        shape_cursor: 0u64
+        ev_buf
+        xi_opcode
+        xi_active
+        width: w
+        height: h
+        vsync: desc.vsync
+        mouse_mode: .Visible
+        cursor_shape: .Default
+        closed: false
+        skip_warp_once: false
+    }
+}
+
+priv fn x11_warp_center(mut s: X11State) needs { std.Unsafe, WindowSys } {
+    let cx = (s.width / 2u32).to_i32()
+    let cy = (s.height / 2u32).to_i32()
+    s.skip_warp_once = true
+    let _ = WindowSys.x_warp_pointer(s.procs.warp_pointer, s.display, 0u64, s.window, 0, 0, 0u32, 0u32, cx, cy)
+    let _ = WindowSys.x_flush(s.procs.flush, s.display)
+}
+
+pub fn X11State.set_mouse_mode(mut s: X11State, mode: MouseMode) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 || s.mouse_mode == mode {
+        return
+    }
+    if s.mouse_mode is .Captured {
+        let _ = WindowSys.x_ungrab_pointer(s.procs.ungrab_pointer, s.display, 0u64)
+    }
+    match mode {
+        .Visible => {
+            if s.shape_cursor != 0u64 {
+                let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.shape_cursor)
+            } else {
+                let _ = WindowSys.x_undefine_cursor(s.procs.undefine_cursor, s.display, s.window)
+            }
+        }
+        .Hidden => {
+            if s.shape_cursor != 0u64 {
+            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
+            s.shape_cursor = 0u64
+        }
+        if s.blank_cursor != 0u64 {
+                let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.blank_cursor)
+            }
+        }
+        .Captured => {
+            if s.shape_cursor != 0u64 {
+            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
+            s.shape_cursor = 0u64
+        }
+        if s.blank_cursor != 0u64 {
+                let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.blank_cursor)
+            }
+            let _ = WindowSys.x_grab_pointer(
+                s.procs.grab_pointer,
+                s.display,
+                s.window,
+                1,
+                X_GRAB_MASK,
+                X_GRAB_MODE_ASYNC,
+                X_GRAB_MODE_ASYNC,
+                s.window,
+                s.blank_cursor,
+                0u64,
+            )
+            x11_warp_center(mut s)
+        }
+    }
+    s.mouse_mode = mode
+    let _ = WindowSys.x_flush(s.procs.flush, s.display)
+}
+
+pub fn X11State.set_cursor_shape(mut s: X11State, shape: CursorShape) needs { std.Unsafe, WindowSys } {
+    if s.cursor_shape == shape {
+        return
+    }
+    s.cursor_shape = shape
+    if s.display == 0u64 {
+        return
+    }
+    if s.shape_cursor != 0u64 {
+        let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
+        s.shape_cursor = 0u64
+    }
+    let font_id = match shape {
+        .Default => XC_LEFT_PTR
+        .Pointer => XC_HAND2
+        .Grabbing => XC_FLEUR
+    }
+    s.shape_cursor = WindowSys.x_create_font_cursor(s.procs.create_font_cursor, s.display, font_id)
+    if s.mouse_mode is .Visible {
+        if s.shape_cursor != 0u64 {
+            let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.shape_cursor)
+        } else {
+            let _ = WindowSys.x_undefine_cursor(s.procs.undefine_cursor, s.display, s.window)
+        }
+        let _ = WindowSys.x_flush(s.procs.flush, s.display)
+    }
+}
+
+pub fn X11State.set_title(mut s: X11State, title: str) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 {
+        return
+    }
+    x11_set_title_raw(s.procs, s.display, s.window, title)
+    let _ = WindowSys.x_flush(s.procs.flush, s.display)
+}
+
+pub fn X11State.poll_events(mut s: X11State, mut out: Vec<Event>) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 || s.ev_buf == 0u64 {
+        return
+    }
+    while WindowSys.x_pending(s.procs.pending, s.display) > 0 {
+        let _ = WindowSys.x_next_event(s.procs.next_event, s.display, s.ev_buf)
+        let ev_type = x11_read_i32(s.ev_buf, 0u64)
+        if ev_type == X_KEY_PRESS || ev_type == X_KEY_RELEASE {
+            let state = x11_read_u32(s.ev_buf, 80u64)
+            let raw_kc = x11_read_u32(s.ev_buf, 84u64)
+            let scancode = if raw_kc >= 8u32 { raw_kc - 8u32 } else { raw_kc }
+            let keysym = WindowSys.x_lookup_keysym(s.procs.lookup_keysym, s.ev_buf, 0).to_u32()
+            let mods = x11_mods(state)
+            if ev_type == X_KEY_PRESS {
+                out.push(Event.KeyDown { scancode, keycode: keysym, mods })
+            } else {
+                out.push(Event.KeyUp { scancode, keycode: keysym, mods })
+            }
+        } else if ev_type == X_BUTTON_PRESS || ev_type == X_BUTTON_RELEASE {
+            let btn = x11_read_u32(s.ev_buf, 84u64)
+            let down = ev_type == X_BUTTON_PRESS
+            if btn == 1u32 {
+                out.push(Event.MouseButton { button: MOUSE_LEFT, down })
+            } else if btn == 3u32 {
+                out.push(Event.MouseButton { button: MOUSE_RIGHT, down })
+            } else if btn == 2u32 {
+                out.push(Event.MouseButton { button: MOUSE_MIDDLE, down })
+            } else if down && btn == 4u32 {
+                out.push(Event.MouseWheel { dx: 0.0f32, dy: 1.0f32 })
+            } else if down && btn == 5u32 {
+                out.push(Event.MouseWheel { dx: 0.0f32, dy: -1.0f32 })
+            } else if down && btn == 6u32 {
+                out.push(Event.MouseWheel { dx: -1.0f32, dy: 0.0f32 })
+            } else if down && btn == 7u32 {
+                out.push(Event.MouseWheel { dx: 1.0f32, dy: 0.0f32 })
+            } else if btn >= 8u32 {
+                out.push(Event.MouseButton { button: btn, down })
+            }
+        } else if ev_type == X_MOTION_NOTIFY {
+            let mx = x11_read_i32(s.ev_buf, 64u64)
+            let my = x11_read_i32(s.ev_buf, 68u64)
+            if s.mouse_mode is .Captured {
+                let cx = (s.width / 2u32).to_i32()
+                let cy = (s.height / 2u32).to_i32()
+                if s.skip_warp_once && mx == cx && my == cy {
+                    s.skip_warp_once = false
+                } else {
+                    if !s.xi_active {
+                        let dx = (mx - cx).to_f32()
+                        let dy = (my - cy).to_f32()
+                        if dx != 0.0f32 || dy != 0.0f32 {
+                            out.push(Event.MouseDelta { dx, dy })
+                        }
+                    }
+                    if mx != cx || my != cy {
+                        x11_warp_center(mut s)
+                    }
+                }
+            } else {
+                out.push(Event.MouseMove { x: mx.to_f32(), y: my.to_f32() })
+            }
+        } else if ev_type == X_FOCUS_IN {
+            out.push(Event.Focus { focused: true })
+        } else if ev_type == X_FOCUS_OUT {
+            out.push(Event.Focus { focused: false })
+        } else if ev_type == X_CONFIGURE_NOTIFY {
+            let nw = x11_read_i32(s.ev_buf, 56u64)
+            let nh = x11_read_i32(s.ev_buf, 60u64)
+            if nw > 0 && nh > 0 {
+                let uw = nw.to_u32()
+                let uh = nh.to_u32()
+                if uw != s.width || uh != s.height {
+                    s.width = uw
+                    s.height = uh
+                    out.push(Event.Resize { width: uw, height: uh, fb_width: uw, fb_height: uh, scale: 1.0f32 })
+                }
+            }
+        } else if ev_type == X_CLIENT_MESSAGE {
+            let msg_atom = x11_read_u64(s.ev_buf, 56u64)
+            if msg_atom == s.wm_delete_atom {
+                s.closed = true
+                out.push(Event.CloseRequested)
+            }
+        } else if ev_type == X_GENERIC_EVENT && s.xi_active {
+            let ext = x11_read_i32(s.ev_buf, 32u64)
+            let sub = x11_read_i32(s.ev_buf, 36u64)
+            if ext == s.xi_opcode && sub == XI_RAW_MOTION {
+                if WindowSys.x_get_event_data(s.procs.get_event_data, s.display, s.ev_buf) != 0 {
+                    let data_ptr = x11_read_u64(s.ev_buf, 48u64)
+                    if data_ptr != 0u64 && (s.mouse_mode is .Captured) {
+                        let mask_len = x11_read_i32(data_ptr, 64u64)
+                        let mask_ptr = x11_read_u64(data_ptr, 72u64)
+                        let raw_vals = x11_read_u64(data_ptr, 88u64)
+                        if mask_len > 0 && mask_ptr != 0u64 && raw_vals != 0u64 {
+                            let m0 = x11_read_u8(mask_ptr, 0u64)
+                            let dx: f32 = 0.0f32
+                            let dy: f32 = 0.0f32
+                            let val_idx: u64 = 0
+                            if (m0 & 1u8) != 0u8 {
+                                dx = x11_read_f64(raw_vals, val_idx * 8u64).to_f32()
+                                val_idx += 1
+                            }
+                            if (m0 & 2u8) != 0u8 {
+                                dy = x11_read_f64(raw_vals, val_idx * 8u64).to_f32()
+                            }
+                            if dx != 0.0f32 || dy != 0.0f32 {
+                                out.push(Event.MouseDelta { dx, dy })
+                            }
+                        }
+                    }
+                    WindowSys.x_free_event_data(s.procs.free_event_data, s.display, s.ev_buf)
+                }
+            }
+        }
+    }
+}
+
+pub fn X11State.close(mut s: X11State) needs { std.Unsafe, Dl, WindowSys } {
+    if s.display != 0u64 {
+        if s.mouse_mode is .Captured {
+            let _ = WindowSys.x_ungrab_pointer(s.procs.ungrab_pointer, s.display, 0u64)
+            s.mouse_mode = .Visible
+        }
+        if s.shape_cursor != 0u64 {
+            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
+            s.shape_cursor = 0u64
+        }
+        if s.blank_cursor != 0u64 {
+            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.blank_cursor)
+            s.blank_cursor = 0u64
+        }
+        if s.blank_pixmap != 0u64 {
+            let _ = WindowSys.x_free_pixmap(s.procs.free_pixmap, s.display, s.blank_pixmap)
+            s.blank_pixmap = 0u64
+        }
+        if s.window != 0u64 {
+            let _ = WindowSys.x_destroy_window(s.procs.destroy_window, s.display, s.window)
+            s.window = 0u64
+        }
+        let _ = WindowSys.x_close_display(s.procs.close_display, s.display)
+        s.display = 0u64
+    }
+    if s.ev_buf != 0u64 {
+        WindowSys.free(s.ev_buf)
+        s.ev_buf = 0u64
+    }
+    s.x11_lib.close()
+    match move s.xi_lib {
+        .Some(xl) => {
+            let mut_xl = xl
+            mut_xl.close()
+        }
+        .None => {}
+    }
+    s.xi_lib = .None
+    s.closed = true
+}

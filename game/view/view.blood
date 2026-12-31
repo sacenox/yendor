@@ -807,22 +807,22 @@ priv fn emit_hud_quick_gear_sprites(
     let ring_cnt: i32 = (if sim.ring_left >= 0 { 1 } else { 0 }) + (if sim.ring_right >= 0 { 1 } else { 0 })
 
     let r0 = UiRect { x: sx0, y: sy, w: slot_sz, h: slot_sz }
-    s += push_stone_slot_sprite(mut w, mut data, r0, hov && has_w, has_w)
+    s += push_stone_slot_sprite(mut w, mut data, r0, if hov && has_w { .Highlight } else if has_w { .Active } else { .Default })
     s += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, r0.x + ic_pad, r0.y + ic_pad, ic_sz, if has_w { 1.46 } else { 0.40 }, if has_w { 1.42 } else { 0.42 }, if has_w { 1.38 } else { 0.48 }, if has_w { 1.0 } else { 0.55 })
 
     let r1 = UiRect { x: sx0 + (slot_sz + gap), y: sy, w: slot_sz, h: slot_sz }
-    s += push_stone_slot_sprite(mut w, mut data, r1, hov && has_a, has_a)
+    s += push_stone_slot_sprite(mut w, mut data, r1, if hov && has_a { .Highlight } else if has_a { .Active } else { .Default })
     s += push_ui_icon(mut w, mut data, UV_ICON_ARMOR, r1.x + ic_pad, r1.y + ic_pad, ic_sz, if has_a { 1.26 } else { 0.40 }, if has_a { 1.22 } else { 0.42 }, if has_a { 1.18 } else { 0.48 }, if has_a { 1.0 } else { 0.55 })
 
     let r2 = UiRect { x: sx0 + (slot_sz + gap) * 2.0, y: sy, w: slot_sz, h: slot_sz }
-    s += push_stone_slot_sprite(mut w, mut data, r2, hov && ring_cnt > 0, ring_cnt > 0)
+    s += push_stone_slot_sprite(mut w, mut data, r2, if hov && ring_cnt > 0 { .Highlight } else if ring_cnt > 0 { .Active } else { .Default })
     s += push_ui_icon(mut w, mut data, UV_ICON_RING, r2.x + ic_pad, r2.y + ic_pad, ic_sz, if ring_cnt > 0 { 1.22 } else { 0.38 }, if ring_cnt > 0 { 1.14 } else { 0.40 }, if ring_cnt > 0 { 1.12 } else { 0.46 }, if ring_cnt > 0 { 1.0 } else { 0.50 })
 
     let gold_sz = if has_amu { 18.0 * sc } else { 22.0 * sc }
     let gold_x = r2.x + slot_sz + 10.0 * sc
     if has_amu {
         let ra = UiRect { x: sx0 + (slot_sz + gap) * 3.0, y: sy, w: slot_sz, h: slot_sz }
-        s += push_stone_slot_sprite(mut w, mut data, ra, true, true)
+        s += push_stone_slot_sprite(mut w, mut data, ra, .Highlight)
         s += push_ui_icon(mut w, mut data, UV_ICON_AMULET, ra.x + ic_pad, ra.y + ic_pad, ic_sz, 1.20, 1.10, 1.04, 1.0)
         gold_x = ra.x + slot_sz + 6.0 * sc
     }
@@ -1390,7 +1390,7 @@ pub fn emit_rogue_frame(
     let (mx, my, mw, mh) = rect_screen_box(hud_vp, mr, fw, fh)
     let (mcx, mcy) = gota.math.project_screen(hud_vp, gota.math.vec3((mr.x0 + mr.x1) * 0.5, mr.y, (mr.z0 + mr.z1) * 0.5), fw, fh)
     let m_idx = if inp.msg_more_offset < R_LOG_LINES.to_u32() { inp.msg_more_offset.to_u64() } else { 0 }
-    let m_src = sim.log[m_idx]
+    let m_src = sim.log[m_idx].clone()
     let mbuf = [0u8; 96]
     let mlen: u64 = 0
     for k in 0u64..m_src.len.to_u64() {

@@ -1,0 +1,141 @@
+namespace yendor_native
+
+test "map_yendor_keycode handles navigation and shifted symbols" {
+    assert map_yendor_keycode(gota.window.KEY_UP, 0u32) == yendor.KEY_UP
+    assert map_yendor_keycode(gota.window.KEY_DOWN, 0u32) == yendor.KEY_DOWN
+    assert map_yendor_keycode(gota.window.KEY_LEFT, 0u32) == yendor.KEY_LEFT
+    assert map_yendor_keycode(gota.window.KEY_RIGHT, 0u32) == yendor.KEY_RIGHT
+    assert map_yendor_keycode(gota.window.KEY_RETURN, 0u32) == yendor.KEY_ENTER
+    assert map_yendor_keycode(gota.window.KEY_ESCAPE, 0u32) == yendor.KEY_ESCAPE
+    assert map_yendor_keycode(gota.window.KEY_TAB, 0u32) == yendor.KEY_TAB
+    assert map_yendor_keycode(gota.window.KEY_BACKSPACE, 0u32) == yendor.KEY_BACKSPACE
+    assert map_yendor_keycode(105u32, 0u32) == 105u32
+    assert map_yendor_keycode(100u32, gota.window.MOD_SHIFT) == 68u32
+    assert map_yendor_keycode(47u32, gota.window.MOD_SHIFT) == 63u32
+    assert map_yendor_keycode(46u32, gota.window.MOD_SHIFT) == 62u32
+    assert map_yendor_keycode(44u32, gota.window.MOD_SHIFT) == 60u32
+    assert map_yendor_keycode(61u32, gota.window.MOD_SHIFT) == 43u32
+    assert map_yendor_keycode(45u32, gota.window.MOD_SHIFT) == 95u32
+}
+
+test "map_yendor_button and quit shortcut" {
+    assert map_yendor_button(gota.window.MOUSE_LEFT) == 0u32
+    assert map_yendor_button(gota.window.MOUSE_MIDDLE) == 1u32
+    assert map_yendor_button(gota.window.MOUSE_RIGHT) == 2u32
+    assert is_quit_shortcut(113u32, gota.window.MOD_CTRL)
+    assert is_quit_shortcut(81u32, gota.window.MOD_CTRL)
+    assert !is_quit_shortcut(113u32, 0u32)
+}
+
+test "parse_cli handles all native yendor flags" {
+    let args: [str; 15] = [
+        "--display", "headless",
+        "--audio", "null",
+        "--shot", "5",
+        "--seed", "4207",
+        "--frames", "12",
+        "--dump-png", "build/out.png",
+        "--width", "1920",
+        "--height",
+    ]
+    let full: Vec<str> = []
+    for i in 0u64..15u64 { full.push(args[i].clone()) }
+    full.push("1080")
+    let cfg = parse_cli(full.view_of())?
+    assert cfg.display == gota.window.DisplayBackend.Headless
+    assert cfg.audio == gota.audio_out.AudioBackend.Null
+    assert cfg.shot == .Some(5u32)
+    assert cfg.seed == 4207u32
+    assert cfg.frames == 12u64
+    assert cfg.dump_png == "build/out.png"
+    assert cfg.width == 1920u32
+    assert cfg.height == 1080u32
+    assert !cfg.vsync
+}
+
+test "parse_yendor_manifest includes asset id zero and doubleSided" {
+    let sample = "[{\"id\":0,\"path\":\"models/a.glb\"},{\"id\":6,\"path\":\"models/b.glb\",\"doubleSided\":true}]"
+    let specs = parse_yendor_manifest(std.bytes.of_str(sample))?
+    assert specs.len() == 2u64
+    assert specs[0u64].id == 0u32
+    assert specs[0u64].path == "models/a.glb"
+    assert specs[0u64].double_sided == gota.native_host.DoubleSidedMode.Off
+    assert specs[1u64].id == 6u32
+    assert specs[1u64].double_sided == gota.native_host.DoubleSidedMode.Always
+}
+
+test "scores json roundtrip preserves hall of fame entries" {
+    let src = [0i32; 50]
+    src[0u64] = 4820
+    src[1u64] = 26
+    src[2u64] = 2
+    src[3u64] = 0
+    src[4u64] = 1
+    src[5u64] = 2950
+    src[6u64] = 21
+    src[7u64] = 1
+    src[8u64] = 21
+    src[9u64] = 1
+    let encoded = encode_scores_json(src, 10u64)
+    let dst = [0i32; 50]
+    let n = decode_scores_json(std.bytes.of_str(encoded), mut dst)
+    assert n == 10u32
+    assert dst[0u64] == 4820
+    assert dst[1u64] == 26
+    assert dst[5u64] == 2950
+    assert dst[8u64] == 21
+}
+
+test "yendor shader hooks populate world, pre-sample, and custom glb stages" {
+    let hooks = yendor_shader_hooks()
+    assert hooks.world_custom_fs.contains("evalCustomWorldShading")
+    assert hooks.glb_pre_sample_fs.contains("evalGlbPreSample")
+    assert hooks.glb_custom_fs.contains("evalCustomGlbShading")
+}
+
+test "web asset manifest lists all 52 models and all 15 audio cues decode" {
+    provide { std.sys.Host } {
+        let web_dir = resolve_web_dir()?
+        let raw = std.sys.Fs.read(std.path.join(web_dir, "models/manifest.json"))?
+        let specs = parse_yendor_manifest(raw.view_of())?
+        assert specs.len() == 52u64
+        assert specs[0u64].id == 0u32
+        assert specs[51u64].id == 51u32
+        let clips = load_yendor_audio_clips(web_dir)?
+        assert clips.len() == 15u64
+        for i in 0u64..15u64 {
+            assert clips[i].samples.len() > 0u64
+        }
+    }
+}
+
+test "native yendor state steps and emits CMD_AUDIO_MUTE on m key" {
+    let state = yendor.State.new()
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+    state.handle_key(map_yendor_keycode(109u32, 0u32), 0u32, 1u32, 0u32)
+    assert state.input.audio.muted
+    let written = state.step(
+        0.0166667f32,
+        1280u32,
+        720u32,
+        mut cmd.slice_mut(0u64, cmd.len()),
+        mut data.slice_mut(0u64, data.len()),
+        mut idx.slice_mut(0u64, idx.len()),
+    ).to_u64()
+    assert written > 0u64
+    let ip: u64 = 0u64
+    let saw_mute = false
+    while ip + 2u64 <= written {
+        let op = cmd[ip]
+        let ac = cmd[ip + 1u64].to_u64()
+        let args = ip + 2u64
+        ip = args + ac
+        if op == gota.render.CMD_AUDIO_MUTE && ac >= 1u64 && cmd[args] == 1u32 {
+            saw_mute = true
+            break
+        }
+    }
+    assert saw_mute
+}

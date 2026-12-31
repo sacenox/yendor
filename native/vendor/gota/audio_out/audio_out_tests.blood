@@ -1,0 +1,88 @@
+namespace gota.audio_out
+
+test "wav roundtrip decodes pcm16 stereo and resamples cleanly" {
+    let stereo: Vec<f32> = []
+    for i in 0u64..120u64 {
+        let phase = i.to_f64() * 0.12
+        stereo.push(std.f64.sin(phase).to_f32() * 0.5f32)
+        stereo.push(std.f64.cos(phase).to_f32() * 0.5f32)
+    }
+    let wav = encode_wav_pcm16(24000u32, stereo.view_of())
+    let clip = decode_wav(wav.view_of(), 48000u32)?
+    assert clip.sample_rate == 48000u32
+    assert clip.samples.len() == 480u64
+    assert std.f32.abs(clip.samples[0u64] - 0.0f32) < 0.01f32
+    assert std.f32.abs(clip.samples[1u64] - 0.5f32) < 0.01f32
+
+    let bad = match (try decode_wav([1u8, 2u8, 3u8], 48000u32)) {
+        .Err(AudioError.MalformedWav { .. }) => true
+        _ => false
+    }
+    assert bad
+}
+
+test "mixer renders polyphonic voices, stereo pan, mute ramp, loops, and soft clipping" {
+    let tone = Vec.filled<f32>(512u64, 0.8f32)
+    let clip = AudioClip { sample_rate: 48000u32, samples: move tone }
+    let clip2 = AudioClip { sample_rate: 48000u32, samples: Vec.filled<f32>(512u64, 0.8f32) }
+
+    let m = Mixer.new(48000u32, 1.0f32)
+    m.load_clip(1u32, move clip)
+    m.load_clip(2u32, move clip2)
+    m.play(1u32, 1.0f32, 1.0f32, -1.0f32)
+    assert m.active_voice_count() == 1u32
+
+    let buf = Vec.filled<f32>(64u64, 0.0f32)
+    m.render_f32(mut buf.slice_mut(0u64, 64u64))
+    assert buf[0u64] > 0.7f32
+    assert std.f32.abs(buf[1u64]) < 0.01f32
+
+    m.play(1u32, 1.5f32, 1.0f32, 0.0f32)
+    m.play(2u32, 1.5f32, 1.0f32, 0.0f32)
+    m.render_f32(mut buf.slice_mut(0u64, 64u64))
+    assert buf[0u64] <= 1.0f32 && buf[0u64] >= 0.75f32
+
+    let loop_targets: [LoopTarget; 1] = [LoopTarget { cue_id: 2u32, gain: 0.6f32, pitch: 1.0f32, pan: 1.0f32 }]
+    m.set_loops(loop_targets)
+    assert m.active_loop_count() == 1u32
+    let ramp_buf = Vec.filled<f32>(2048u64, 0.0f32)
+    m.render_f32(mut ramp_buf.slice_mut(0u64, 2048u64))
+    assert ramp_buf[2047u64] > 0.3f32
+
+    m.set_muted(true)
+    let mute_buf = Vec.filled<f32>(2048u64, 0.0f32)
+    m.render_f32(mut mute_buf.slice_mut(0u64, 2048u64))
+    assert std.f32.abs(mute_buf[2046u64]) < 0.001f32
+    assert std.f32.abs(mute_buf[2047u64]) < 0.001f32
+    assert m.cur_master_gain <= 0.001f32
+}
+
+test "null audio driver and PoolTasks audio worker run and shut down cleanly" {
+    provide { std.Unsafe, std.tasks.PoolTasks, AudioSys } {
+        let dev = AudioDevice.open(AudioConfig { backend: .Null })?
+        assert dev.backend() == .Null
+        let silence: [i16; 64] = [0i16; 64]
+        assert dev.write_interleaved_i16(silence)
+        assert dev.written_frames == 32u64
+        dev.close()
+
+        let ch = std.sync.Channel.unbounded<AudioCmd>()
+        let tx = ch.sink()
+        let report_frames: u64 = 0u64
+        std.sync.Channel.with_receiver(ch) { rx =>
+            scope {
+                let worker = fork { run_audio_worker(AudioConfig { backend: .Null, block_frames: 128u32 }, rx) }
+                let clip = AudioClip { sample_rate: 48000u32, samples: Vec.filled<f32>(256u64, 0.25f32) }
+                let _ = tx.send(AudioCmd.LoadClip { cue_id: 1u32, clip: move clip })
+                let _ = tx.send(AudioCmd.Play { cue_id: 1u32, gain: 0.5f32, pitch: 1.0f32, pan: 0.0f32 })
+                let _ = tx.send(AudioCmd.Stop)
+                std.sync.Sink.close(tx)
+                let rep = std.tasks.Task.join_ok(move worker)
+                report_frames = rep.frames_mixed
+            }
+        }
+        std.sync.Sink.release(move tx)
+        std.sync.Channel.release(move ch)
+        assert report_frames > 0u64
+    }
+}

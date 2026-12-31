@@ -67,7 +67,6 @@ pub const SFX_DEATH: u8 = 14
 pub const SFX_UI: u8 = 15
 
 @repr(C)
-@derive(Copy)
 pub struct InputState {
     pub mouse_x: f32,
     pub mouse_y: f32,

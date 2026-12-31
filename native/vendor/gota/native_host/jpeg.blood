@@ -1,0 +1,768 @@
+namespace gota.native_host
+
+priv const JPEG_ZIGZAG: [u64; 64] = [
+     0u64,  1u64,  8u64, 16u64,  9u64,  2u64,  3u64, 10u64,
+    17u64, 24u64, 32u64, 25u64, 18u64, 11u64,  4u64,  5u64,
+    12u64, 19u64, 26u64, 33u64, 40u64, 48u64, 41u64, 34u64,
+    27u64, 20u64, 13u64,  6u64,  7u64, 14u64, 21u64, 28u64,
+    35u64, 42u64, 49u64, 56u64, 57u64, 50u64, 43u64, 36u64,
+    29u64, 22u64, 15u64, 23u64, 30u64, 37u64, 44u64, 51u64,
+    58u64, 59u64, 52u64, 45u64, 38u64, 31u64, 39u64, 46u64,
+    53u64, 60u64, 61u64, 54u64, 47u64, 55u64, 62u64, 63u64,
+]
+
+@derive(Copy)
+priv struct JpegBits {
+    pub pos: u64
+    pub bit_buf: u32
+    pub bit_count: i32
+    pub marker: u8
+}
+
+@derive(Copy)
+priv struct JpegComp {
+    pub id: u8
+    pub h_samp: u32
+    pub v_samp: u32
+    pub q_id: u64
+    pub dc_id: u64
+    pub ac_id: u64
+    pub dc_pred: i32
+}
+
+priv struct JpegHuff {
+    pub valid: bool
+    pub max_code: Vec<i32>
+    pub val_offset: Vec<i32>
+    pub symbols: Vec<u8>
+    pub fast_sym: Vec<u8>
+    pub fast_bits: Vec<u8>
+}
+
+priv struct JpegQTable {
+    pub valid: bool
+    pub values: Vec<i32>
+}
+
+priv fn u16_be(b: [u8], off: u64) -> u16 {
+    (b[off].to_u16() << 8) | b[off + 1u64].to_u16()
+}
+
+priv fn clamp_u8(v: i64) -> u8 {
+    if v <= 0i64 {
+        0u8
+    } else if v >= 255i64 {
+        255u8
+    } else {
+        v.to_u8()
+    }
+}
+
+priv fn empty_huff() -> JpegHuff {
+    JpegHuff {
+        valid: false
+        max_code: Vec.filled<i32>(17u64, -1)
+        val_offset: Vec.filled<i32>(17u64, 0)
+        symbols: []
+        fast_sym: Vec.filled<u8>(256u64, 0u8)
+        fast_bits: Vec.filled<u8>(256u64, 0u8)
+    }
+}
+
+priv fn build_huff(counts: [u8], syms: [u8]) -> JpegHuff {
+    let max_code = Vec.filled<i32>(17u64, -1)
+    let val_offset = Vec.filled<i32>(17u64, 0)
+    let fast_sym = Vec.filled<u8>(256u64, 0u8)
+    let fast_bits = Vec.filled<u8>(256u64, 0u8)
+    let symbols = syms.to_vec()
+
+    let code: i32 = 0
+    let sym_idx: i32 = 0
+    for bits in 1u64..17u64 {
+        let count = counts[bits - 1u64].to_i32()
+        if count > 0 {
+            val_offset[bits] = sym_idx - code
+            max_code[bits] = code + count - 1
+            if bits <= 8u64 {
+                let shift = (8u64 - bits).to_u32()
+                let span = 1u64 << shift
+                for j in 0..count {
+                    let c = (code + j).to_u64()
+                    let sym = symbols[(sym_idx + j).to_u64()]
+                    let base = c << shift
+                    for f in 0u64..span {
+                        fast_sym[base + f] = sym
+                        fast_bits[base + f] = bits.to_u8()
+                    }
+                }
+            }
+            code = code + count
+            sym_idx = sym_idx + count
+        }
+        code = code << 1
+    }
+
+    JpegHuff {
+        valid: true
+        max_code: move max_code
+        val_offset: move val_offset
+        symbols: move symbols
+        fast_sym: move fast_sym
+        fast_bits: move fast_bits
+    }
+}
+
+priv fn bits_refill(mut br: JpegBits, data: [u8]) {
+    while br.bit_count <= 24 {
+        if br.marker != 0u8 || br.pos >= data.len {
+            br.bit_count = br.bit_count + 8
+            continue
+        }
+        let b = data[br.pos]
+        if b == 0xFFu8 {
+            let p = br.pos
+            while p + 1u64 < data.len && data[p + 1u64] == 0xFFu8 {
+                p = p + 1u64
+            }
+            if p + 1u64 >= data.len {
+                br.pos = data.len
+                br.bit_count = br.bit_count + 8
+                continue
+            }
+            let next = data[p + 1u64]
+            if next == 0x00u8 {
+                br.pos = p + 2u64
+                let shift = (24 - br.bit_count).to_u32()
+                br.bit_buf = br.bit_buf | (0xFFu32 << shift)
+                br.bit_count = br.bit_count + 8
+            } else {
+                br.pos = p
+                br.marker = next
+                br.bit_count = br.bit_count + 8
+            }
+        } else {
+            br.pos = br.pos + 1u64
+            let shift = (24 - br.bit_count).to_u32()
+            br.bit_buf = br.bit_buf | (b.to_u32() << shift)
+            br.bit_count = br.bit_count + 8
+        }
+    }
+}
+
+priv fn bits_read(mut br: JpegBits, data: [u8], n: u32) -> i32 {
+    if n == 0u32 {
+        return 0
+    }
+    bits_refill(mut br, data)
+    let val = (br.bit_buf >> (32u32 - n)).to_i32()
+    br.bit_buf = br.bit_buf << n
+    br.bit_count = br.bit_count - n.to_i32()
+    val
+}
+
+priv fn jpeg_extend(v: i32, bits: u32) -> i32 {
+    if bits == 0u32 {
+        return 0
+    }
+    let vt = 1 << (bits - 1u32).to_i32()
+    if v < vt {
+        v - ((1 << bits.to_i32()) - 1)
+    } else {
+        v
+    }
+}
+
+priv fn huff_decode(mut br: JpegBits, data: [u8], tbl: JpegHuff) -> u8 fails { HostError } {
+    if !tbl.valid {
+        fail HostError.MalformedJpeg { detail: "JPEG missing Huffman table" }
+    }
+    bits_refill(mut br, data)
+    let peek8 = (br.bit_buf >> 24).to_u64()
+    let nb = tbl.fast_bits[peek8]
+    if nb > 0u8 {
+        br.bit_buf = br.bit_buf << nb.to_u32()
+        br.bit_count = br.bit_count - nb.to_i32()
+        return tbl.fast_sym[peek8]
+    }
+    let code = (br.bit_buf >> 24).to_i32()
+    br.bit_buf = br.bit_buf << 8
+    br.bit_count = br.bit_count - 8
+    for len in 9u64..17u64 {
+        code = (code << 1) | (br.bit_buf >> 31).to_i32()
+        br.bit_buf = br.bit_buf << 1
+        br.bit_count = br.bit_count - 1
+        if code <= tbl.max_code[len] {
+            let idx = tbl.val_offset[len] + code
+            if idx >= 0 && idx.to_u64() < tbl.symbols.len() {
+                return tbl.symbols[idx.to_u64()]
+            }
+            fail HostError.MalformedJpeg { detail: "JPEG Huffman symbol index out of range" }
+        }
+    }
+    fail HostError.MalformedJpeg { detail: "JPEG invalid Huffman code in bitstream" }
+}
+
+priv fn consume_restart_marker(mut br: JpegBits, data: [u8]) {
+    br.bit_buf = 0u32
+    br.bit_count = 0
+    br.marker = 0u8
+    while br.pos < data.len && data[br.pos] != 0xFFu8 {
+        br.pos = br.pos + 1u64
+    }
+    while br.pos < data.len && data[br.pos] == 0xFFu8 {
+        br.pos = br.pos + 1u64
+    }
+    if br.pos < data.len && data[br.pos] >= 0xD0u8 && data[br.pos] <= 0xD7u8 {
+        br.pos = br.pos + 1u64
+    }
+}
+
+priv fn idct_8x8(block: [i32], mut out: [u8], out_offset: u64, out_stride: u64) {
+    let tmp: [i64; 64] = [0i64; 64]
+
+    for row in 0u64..8u64 {
+        let r = row * 8u64
+        let s0 = block[r].to_i64()
+        let s1 = block[r + 1u64].to_i64()
+        let s2 = block[r + 2u64].to_i64()
+        let s3 = block[r + 3u64].to_i64()
+        let s4 = block[r + 4u64].to_i64()
+        let s5 = block[r + 5u64].to_i64()
+        let s6 = block[r + 6u64].to_i64()
+        let s7 = block[r + 7u64].to_i64()
+
+        if s1 == 0i64 && s2 == 0i64 && s3 == 0i64 && s4 == 0i64 && s5 == 0i64 && s6 == 0i64 && s7 == 0i64 {
+            let dc = s0 << 2
+            tmp[r] = dc
+            tmp[r + 1u64] = dc
+            tmp[r + 2u64] = dc
+            tmp[r + 3u64] = dc
+            tmp[r + 4u64] = dc
+            tmp[r + 5u64] = dc
+            tmp[r + 6u64] = dc
+            tmp[r + 7u64] = dc
+            continue
+        }
+
+        let p1 = (s2 + s6) * 2217i64
+        let t2 = p1 + s6 * (-7568i64)
+        let t3 = p1 + s2 * 3135i64
+        let t0 = (s0 + s4) << 12
+        let t1 = (s0 - s4) << 12
+
+        let x0 = t0 + t3 + 512i64
+        let x3 = t0 - t3 + 512i64
+        let x1 = t1 + t2 + 512i64
+        let x2 = t1 - t2 + 512i64
+
+        let o0 = s7
+        let o1 = s5
+        let o2 = s3
+        let o3 = s1
+        let q3 = o0 + o2
+        let q4 = o1 + o3
+        let q1 = o0 + o3
+        let q2 = o1 + o2
+        let q5 = (q3 + q4) * 4816i64
+
+        let u0 = o0 * 1223i64
+        let u1 = o1 * 8410i64
+        let u2 = o2 * 12586i64
+        let u3 = o3 * 6149i64
+        let r1 = q5 + q1 * (-3686i64)
+        let r2 = q5 + q2 * (-10498i64)
+        let r3 = q3 * (-8035i64)
+        let r4 = q4 * (-1598i64)
+
+        let y3 = u0 + r1 + r3
+        let y2 = u1 + r2 + r4
+        let y1 = u2 + r2 + r3
+        let y0 = u3 + r1 + r4
+
+        tmp[r] = (x0 + y0) >> 10
+        tmp[r + 7u64] = (x0 - y0) >> 10
+        tmp[r + 1u64] = (x1 + y1) >> 10
+        tmp[r + 6u64] = (x1 - y1) >> 10
+        tmp[r + 2u64] = (x2 + y2) >> 10
+        tmp[r + 5u64] = (x2 - y2) >> 10
+        tmp[r + 3u64] = (x3 + y3) >> 10
+        tmp[r + 4u64] = (x3 - y3) >> 10
+    }
+
+    let bias: i64 = 65536i64 + (128i64 << 17)
+    for col in 0u64..8u64 {
+        let s0 = tmp[col]
+        let s1 = tmp[col + 8u64]
+        let s2 = tmp[col + 16u64]
+        let s3 = tmp[col + 24u64]
+        let s4 = tmp[col + 32u64]
+        let s5 = tmp[col + 40u64]
+        let s6 = tmp[col + 48u64]
+        let s7 = tmp[col + 56u64]
+
+        let p1 = (s2 + s6) * 2217i64
+        let t2 = p1 + s6 * (-7568i64)
+        let t3 = p1 + s2 * 3135i64
+        let t0 = (s0 + s4) << 12
+        let t1 = (s0 - s4) << 12
+
+        let x0 = t0 + t3 + bias
+        let x3 = t0 - t3 + bias
+        let x1 = t1 + t2 + bias
+        let x2 = t1 - t2 + bias
+
+        let o0 = s7
+        let o1 = s5
+        let o2 = s3
+        let o3 = s1
+        let q3 = o0 + o2
+        let q4 = o1 + o3
+        let q1 = o0 + o3
+        let q2 = o1 + o2
+        let q5 = (q3 + q4) * 4816i64
+
+        let u0 = o0 * 1223i64
+        let u1 = o1 * 8410i64
+        let u2 = o2 * 12586i64
+        let u3 = o3 * 6149i64
+        let r1 = q5 + q1 * (-3686i64)
+        let r2 = q5 + q2 * (-10498i64)
+        let r3 = q3 * (-8035i64)
+        let r4 = q4 * (-1598i64)
+
+        let y3 = u0 + r1 + r3
+        let y2 = u1 + r2 + r4
+        let y1 = u2 + r2 + r3
+        let y0 = u3 + r1 + r4
+
+        out[out_offset + col] = clamp_u8((x0 + y0) >> 17)
+        out[out_offset + 7u64 * out_stride + col] = clamp_u8((x0 - y0) >> 17)
+        out[out_offset + out_stride + col] = clamp_u8((x1 + y1) >> 17)
+        out[out_offset + 6u64 * out_stride + col] = clamp_u8((x1 - y1) >> 17)
+        out[out_offset + 2u64 * out_stride + col] = clamp_u8((x2 + y2) >> 17)
+        out[out_offset + 5u64 * out_stride + col] = clamp_u8((x2 - y2) >> 17)
+        out[out_offset + 3u64 * out_stride + col] = clamp_u8((x3 + y3) >> 17)
+        out[out_offset + 4u64 * out_stride + col] = clamp_u8((x3 - y3) >> 17)
+    }
+}
+
+priv fn decode_block(
+    mut br: JpegBits,
+    data: [u8],
+    dc_tbl: JpegHuff,
+    ac_tbl: JpegHuff,
+    qt: [i32],
+    mut dc_pred: i32,
+    mut block: [i32],
+) fails { HostError } {
+    for i in 0u64..64u64 {
+        block[i] = 0
+    }
+    let dc_cat = huff_decode(mut br, data, dc_tbl)?.to_u32()
+    if dc_cat > 15u32 {
+        fail HostError.MalformedJpeg { detail: "JPEG invalid DC Huffman category" }
+    }
+    if dc_cat > 0u32 {
+        let bits = bits_read(mut br, data, dc_cat)
+        dc_pred = dc_pred + jpeg_extend(bits, dc_cat)
+    }
+    block[0u64] = dc_pred * qt[0u64]
+
+    let k: u64 = 1u64
+    while k < 64u64 {
+        let rs = huff_decode(mut br, data, ac_tbl)?
+        let run = (rs >> 4).to_u64()
+        let cat = (rs & 0x0Fu8).to_u32()
+        if cat == 0u32 {
+            if run == 15u64 {
+                k = k + 16u64
+            } else {
+                break
+            }
+        } else {
+            k = k + run
+            if k >= 64u64 {
+                fail HostError.MalformedJpeg { detail: "JPEG AC coefficient run exceeds 8x8 block" }
+            }
+            let bits = bits_read(mut br, data, cat)
+            let coef = jpeg_extend(bits, cat)
+            block[JPEG_ZIGZAG[k]] = coef * qt[k]
+            k = k + 1u64
+        }
+    }
+}
+
+pub fn decode_jpeg(bytes: [u8]) -> DecodedImage fails { HostError } {
+    if bytes.len < 4u64 || bytes[0u64] != 0xFFu8 || bytes[1u64] != 0xD8u8 {
+        fail HostError.MalformedJpeg { detail: "JPEG missing SOI marker (FF D8)" }
+    }
+
+    let qtables: Vec<JpegQTable> = []
+    for _ in 0u64..4u64 {
+        qtables.push(JpegQTable { valid: false, values: Vec.filled<i32>(64u64, 1) })
+    }
+    let dc_tables: Vec<JpegHuff> = []
+    let ac_tables: Vec<JpegHuff> = []
+    for _ in 0u64..4u64 {
+        dc_tables.push(empty_huff())
+        ac_tables.push(empty_huff())
+    }
+
+    let width: u32 = 0u32
+    let height: u32 = 0u32
+    let num_comp: u64 = 0u64
+    let comps: Vec<JpegComp> = []
+    let max_h: u32 = 1u32
+    let max_v: u32 = 1u32
+    let restart_interval: u32 = 0u32
+    let has_sof = false
+    let adobe_rgb = false
+    let scan_order: Vec<u64> = []
+    let scan_data_start: u64 = 0u64
+    let has_sos = false
+
+    let off: u64 = 2u64
+    while off < bytes.len {
+        while off < bytes.len && bytes[off] != 0xFFu8 {
+            off = off + 1u64
+        }
+        while off < bytes.len && bytes[off] == 0xFFu8 {
+            off = off + 1u64
+        }
+        if off >= bytes.len {
+            break
+        }
+        let marker = bytes[off]
+        off = off + 1u64
+
+        if marker == 0xD9u8 {
+            break
+        }
+        if marker == 0xD8u8 || marker == 0x01u8 || (marker >= 0xD0u8 && marker <= 0xD7u8) {
+            continue
+        }
+        if off + 2u64 > bytes.len {
+            fail HostError.MalformedJpeg { detail: "JPEG truncated marker segment length" }
+        }
+        let seg_len = u16_be(bytes, off).to_u64()
+        if seg_len < 2u64 || off + seg_len > bytes.len {
+            fail HostError.MalformedJpeg { detail: "JPEG marker segment exceeds input bounds" }
+        }
+        let seg_body = off + 2u64
+        let seg_end = off + seg_len
+
+        if marker == 0xDBu8 {
+            let p = seg_body
+            while p < seg_end {
+                let pq_tq = bytes[p]
+                p = p + 1u64
+                let pq = pq_tq >> 4
+                let tq = (pq_tq & 0x0Fu8).to_u64()
+                if tq >= 4u64 || pq > 1u8 {
+                    fail HostError.MalformedJpeg { detail: "JPEG invalid DQT table header" }
+                }
+                let entry_bytes = if pq == 0u8 { 64u64 } else { 128u64 }
+                if p + entry_bytes > seg_end {
+                    fail HostError.MalformedJpeg { detail: "JPEG truncated DQT payload" }
+                }
+                let vals = Vec.filled<i32>(64u64, 1)
+                for k in 0u64..64u64 {
+                    if pq == 0u8 {
+                        vals[k] = bytes[p + k].to_i32()
+                    } else {
+                        vals[k] = u16_be(bytes, p + k * 2u64).to_i32()
+                    }
+                }
+                qtables[tq] = JpegQTable { valid: true, values: move vals }
+                p = p + entry_bytes
+            }
+        } else if marker == 0xC4u8 {
+            let p = seg_body
+            while p < seg_end {
+                if p + 17u64 > seg_end {
+                    fail HostError.MalformedJpeg { detail: "JPEG truncated DHT table header" }
+                }
+                let tc_th = bytes[p]
+                let tc = tc_th >> 4
+                let th = (tc_th & 0x0Fu8).to_u64()
+                if tc > 1u8 || th >= 4u64 {
+                    fail HostError.MalformedJpeg { detail: "JPEG invalid DHT class or id" }
+                }
+                let counts = bytes[(p + 1u64)..(p + 17u64)]
+                let total: u64 = 0u64
+                for i in 0u64..16u64 {
+                    total = total + counts[i].to_u64()
+                }
+                let sym_start = p + 17u64
+                if total > 256u64 || sym_start + total > seg_end {
+                    fail HostError.MalformedJpeg { detail: "JPEG truncated DHT symbol table" }
+                }
+                let h = build_huff(counts, bytes[sym_start..(sym_start + total)])
+                if tc == 0u8 {
+                    dc_tables[th] = move h
+                } else {
+                    ac_tables[th] = move h
+                }
+                p = sym_start + total
+            }
+        } else if marker == 0xDDu8 {
+            if seg_len < 4u64 {
+                fail HostError.MalformedJpeg { detail: "JPEG truncated DRI segment" }
+            }
+            restart_interval = u16_be(bytes, seg_body).to_u32()
+        } else if marker == 0xEEu8 {
+            if seg_len >= 14u64
+                && bytes[seg_body] == 0x41u8
+                && bytes[seg_body + 1u64] == 0x64u8
+                && bytes[seg_body + 2u64] == 0x6Fu8
+                && bytes[seg_body + 3u64] == 0x62u8
+                && bytes[seg_body + 4u64] == 0x65u8
+            {
+                let transform = bytes[seg_body + 11u64]
+                if transform == 0u8 {
+                    adobe_rgb = true
+                }
+            }
+        } else if marker == 0xC0u8 || marker == 0xC1u8 {
+            if seg_len < 8u64 {
+                fail HostError.MalformedJpeg { detail: "JPEG truncated SOF0 segment" }
+            }
+            let precision = bytes[seg_body]
+            if precision != 8u8 {
+                fail HostError.MalformedJpeg { detail: "JPEG unsupported sample precision (expected 8-bit)" }
+            }
+            height = u16_be(bytes, seg_body + 1u64).to_u32()
+            width = u16_be(bytes, seg_body + 3u64).to_u32()
+            num_comp = bytes[seg_body + 5u64].to_u64()
+            if width == 0u32 || height == 0u32 {
+                fail HostError.MalformedJpeg { detail: "JPEG zero image dimensions" }
+            }
+            if num_comp != 1u64 && num_comp != 3u64 {
+                fail HostError.MalformedJpeg { detail: "JPEG unsupported component count (expected 1 or 3)" }
+            }
+            if seg_body + 6u64 + num_comp * 3u64 > seg_end {
+                fail HostError.MalformedJpeg { detail: "JPEG truncated SOF0 components" }
+            }
+            comps.clear()
+            max_h = 1u32
+            max_v = 1u32
+            for ci in 0u64..num_comp {
+                let cp = seg_body + 6u64 + ci * 3u64
+                let cid = bytes[cp]
+                let hv = bytes[cp + 1u64]
+                let hs = (hv >> 4).to_u32()
+                let vs = (hv & 0x0Fu8).to_u32()
+                let qid = bytes[cp + 2u64].to_u64()
+                if hs == 0u32 || hs > 4u32 || vs == 0u32 || vs > 4u32 || qid >= 4u64 {
+                    fail HostError.MalformedJpeg { detail: "JPEG invalid component sampling factor or quantization id" }
+                }
+                if hs > max_h { max_h = hs }
+                if vs > max_v { max_v = vs }
+                comps.push(JpegComp {
+                    id: cid
+                    h_samp: hs
+                    v_samp: vs
+                    q_id: qid
+                    dc_id: 0u64
+                    ac_id: 0u64
+                    dc_pred: 0
+                })
+            }
+            has_sof = true
+        } else if marker == 0xC2u8 {
+            fail HostError.MalformedJpeg { detail: "JPEG progressive encoding (SOF2) unsupported; expected baseline SOF0" }
+        } else if (marker >= 0xC3u8 && marker <= 0xCFu8) && marker != 0xC4u8 && marker != 0xC8u8 && marker != 0xCCu8 {
+            fail HostError.MalformedJpeg { detail: "JPEG unsupported SOF mode; expected baseline SOF0" }
+        } else if marker == 0xDAu8 {
+            if !has_sof {
+                fail HostError.MalformedJpeg { detail: "JPEG SOS encountered before SOF0" }
+            }
+            if seg_len < 6u64 {
+                fail HostError.MalformedJpeg { detail: "JPEG truncated SOS segment" }
+            }
+            let ns = bytes[seg_body].to_u64()
+            if ns != num_comp || seg_body + 1u64 + ns * 2u64 + 3u64 > seg_end {
+                fail HostError.MalformedJpeg { detail: "JPEG unsupported scan component count or truncated SOS" }
+            }
+            scan_order.clear()
+            for si in 0u64..ns {
+                let sp = seg_body + 1u64 + si * 2u64
+                let cs = bytes[sp]
+                let td_ta = bytes[sp + 1u64]
+                let td = (td_ta >> 4).to_u64()
+                let ta = (td_ta & 0x0Fu8).to_u64()
+                if td >= 4u64 || ta >= 4u64 {
+                    fail HostError.MalformedJpeg { detail: "JPEG invalid SOS Huffman selector" }
+                }
+                let matched = for ci in 0u64..num_comp {
+                    if comps[ci].id == cs {
+                        comps[ci].dc_id = td
+                        comps[ci].ac_id = ta
+                        scan_order.push(ci)
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !matched {
+                    fail HostError.MalformedJpeg { detail: "JPEG SOS component selector unknown" }
+                }
+            }
+            let ss = bytes[seg_body + 1u64 + ns * 2u64]
+            let se = bytes[seg_body + 2u64 + ns * 2u64]
+            let ah_al = bytes[seg_body + 3u64 + ns * 2u64]
+            if ss != 0u8 || se != 63u8 || ah_al != 0u8 {
+                fail HostError.MalformedJpeg { detail: "JPEG non-baseline SOS spectral selection" }
+            }
+            scan_data_start = seg_end
+            has_sos = true
+            break
+        }
+
+        off = seg_end
+    }
+
+    if !has_sof || !has_sos {
+        fail HostError.MalformedJpeg { detail: "JPEG missing SOF0 or SOS segment" }
+    }
+    for ci in 0u64..num_comp {
+        if !qtables[comps[ci].q_id].valid {
+            fail HostError.MalformedJpeg { detail: "JPEG missing quantization table referenced by SOF0" }
+        }
+    }
+
+    let mcu_w = max_h * 8u32
+    let mcu_h = max_v * 8u32
+    let mcus_x = (width + mcu_w - 1u32) / mcu_w
+    let mcus_y = (height + mcu_h - 1u32) / mcu_h
+
+    let comp_bufs: Vec<Vec<u8>> = []
+    for ci in 0u64..num_comp {
+        let bw = comps[ci].h_samp.to_u64() * 8u64
+        let bh = comps[ci].v_samp.to_u64() * 8u64
+        comp_bufs.push(Vec.filled<u8>(bw * bh, 0u8))
+    }
+
+    let rgba = Vec.filled<u8>(width.to_u64() * height.to_u64() * 4u64, 255u8)
+    let block: [i32; 64] = [0; 64]
+    let br = JpegBits { pos: scan_data_start, bit_buf: 0u32, bit_count: 0, marker: 0u8 }
+    let mcu_idx: u32 = 0u32
+
+    for my in 0u32..mcus_y {
+        for mx in 0u32..mcus_x {
+            if restart_interval > 0u32 && mcu_idx > 0u32 && (mcu_idx % restart_interval) == 0u32 {
+                consume_restart_marker(mut br, bytes)
+                for ci in 0u64..num_comp {
+                    comps[ci].dc_pred = 0
+                }
+            }
+
+            for si in 0u64..scan_order.len() {
+                let ci = scan_order[si]
+                let hs = comps[ci].h_samp.to_u64()
+                let vs = comps[ci].v_samp.to_u64()
+                let stride = hs * 8u64
+                let q_id = comps[ci].q_id
+                let dc_id = comps[ci].dc_id
+                let ac_id = comps[ci].ac_id
+                let pred = comps[ci].dc_pred
+                let buf_len = comp_bufs[ci].len()
+                for by in 0u64..vs {
+                    for bx in 0u64..hs {
+                        decode_block(
+                            mut br,
+                            bytes,
+                            dc_tables[dc_id],
+                            ac_tables[ac_id],
+                            qtables[q_id].values.view_of(),
+                            mut pred,
+                            mut block,
+                        )?
+                        let dst_off = by * 8u64 * stride + bx * 8u64
+                        idct_8x8(block, mut comp_bufs[ci].slice_mut(0u64, buf_len), dst_off, stride)
+                    }
+                }
+                comps[ci].dc_pred = pred
+            }
+
+            let base_x = mx * mcu_w
+            let base_y = my * mcu_h
+            let rem_w = if base_x + mcu_w <= width { mcu_w } else { width - base_x }
+            let rem_h = if base_y + mcu_h <= height { mcu_h } else { height - base_y }
+
+            if num_comp == 1u64 {
+                let y_stride = comps[0u64].h_samp.to_u64() * 8u64
+                for ly in 0u32..rem_h {
+                    let dst_row = (base_y + ly).to_u64() * width.to_u64()
+                    let src_row = ly.to_u64() * y_stride
+                    for lx in 0u32..rem_w {
+                        let yv = comp_bufs[0u64][src_row + lx.to_u64()]
+                        let o = (dst_row + (base_x + lx).to_u64()) * 4u64
+                        rgba[o] = yv
+                        rgba[o + 1u64] = yv
+                        rgba[o + 2u64] = yv
+                        rgba[o + 3u64] = 255u8
+                    }
+                }
+            } else {
+                let h0 = comps[0u64].h_samp
+                let v0 = comps[0u64].v_samp
+                let s0 = h0.to_u64() * 8u64
+                let h1 = comps[1u64].h_samp
+                let v1 = comps[1u64].v_samp
+                let s1 = h1.to_u64() * 8u64
+                let h2 = comps[2u64].h_samp
+                let v2 = comps[2u64].v_samp
+                let s2 = h2.to_u64() * 8u64
+
+                for ly in 0u32..rem_h {
+                    let dst_row = (base_y + ly).to_u64() * width.to_u64()
+                    let sy0 = ((ly * v0) / max_v).to_u64() * s0
+                    let sy1 = ((ly * v1) / max_v).to_u64() * s1
+                    let sy2 = ((ly * v2) / max_v).to_u64() * s2
+                    for lx in 0u32..rem_w {
+                        let sx0 = ((lx * h0) / max_h).to_u64()
+                        let sx1 = ((lx * h1) / max_h).to_u64()
+                        let sx2 = ((lx * h2) / max_h).to_u64()
+                        let c0 = comp_bufs[0u64][sy0 + sx0]
+                        let c1 = comp_bufs[1u64][sy1 + sx1]
+                        let c2 = comp_bufs[2u64][sy2 + sx2]
+                        let o = (dst_row + (base_x + lx).to_u64()) * 4u64
+                        if adobe_rgb {
+                            rgba[o] = c0
+                            rgba[o + 1u64] = c1
+                            rgba[o + 2u64] = c2
+                            rgba[o + 3u64] = 255u8
+                        } else {
+                            let yv = c0.to_i64()
+                            let cb = c1.to_i64() - 128i64
+                            let cr = c2.to_i64() - 128i64
+                            rgba[o] = clamp_u8(yv + ((91881i64 * cr + 32768i64) >> 16))
+                            rgba[o + 1u64] = clamp_u8(yv + ((-22554i64 * cb - 46802i64 * cr + 32768i64) >> 16))
+                            rgba[o + 2u64] = clamp_u8(yv + ((116130i64 * cb + 32768i64) >> 16))
+                            rgba[o + 3u64] = 255u8
+                        }
+                    }
+                }
+            }
+            mcu_idx = mcu_idx + 1u32
+        }
+    }
+
+    DecodedImage { width, height, channels: 4u8, pixels: move rgba }
+}
+
+pub fn decode_image(bytes: [u8]) -> DecodedImage fails { HostError } {
+    if bytes.len >= 4u64
+        && bytes[0u64] == 0x89u8
+        && bytes[1u64] == 0x50u8
+        && bytes[2u64] == 0x4Eu8
+        && bytes[3u64] == 0x47u8
+    {
+        return decode_png(bytes)?
+    }
+    if bytes.len >= 2u64 && bytes[0u64] == 0xFFu8 && bytes[1u64] == 0xD8u8 {
+        return decode_jpeg(bytes)?
+    }
+    fail HostError.MalformedJpeg { detail: "unsupported image header (expected PNG 89 50 4E 47 or JPEG FF D8)" }
+}

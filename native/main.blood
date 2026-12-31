@@ -1,0 +1,474 @@
+namespace yendor_native
+
+@derive(Show)
+pub struct AppError {
+    pub message: str
+}
+
+pub struct CliConfig {
+    pub display: gota.window.DisplayBackend
+    pub audio: gota.audio_out.AudioBackend
+    pub shot: Option<u32>
+    pub seed: u32
+    pub frames: u64
+    pub dump_png: str
+    pub width: u32
+    pub height: u32
+    pub vsync: bool
+    pub show_help: bool
+}
+
+pub fn parent_dir(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() <= 1u64 {
+        return ""
+    }
+    let dirs: Vec<str> = []
+    for i in 0u64..(parts.len() - 1u64) {
+        dirs.push(parts[i].clone())
+    }
+    std.text.join(dirs, "/")
+}
+
+priv fn fmt_f64_1(v: f64) -> str {
+    let scaled = std.f64.round(v * 10.0).to_u64()
+    let whole = scaled / 10u64
+    let frac = scaled % 10u64
+    "$whole.$frac"
+}
+
+pub fn parse_cli(args: [str]) -> CliConfig fails { AppError, std.Malformed, std.Overflow, gota.window.WindowError, gota.audio_out.AudioError } {
+    let display = gota.window.DisplayBackend.Auto
+    let audio = gota.audio_out.AudioBackend.Auto
+    let shot: Option<u32> = .None
+    let seed: u32 = 0u32
+    let frames: u64 = 0u64
+    let dump_png = ""
+    let width: u32 = 1280u32
+    let height: u32 = 720u32
+    let vsync = true
+    let vsync_set = false
+    let show_help = false
+
+    let i: u64 = 0u64
+    while i < args.len {
+        let a = args[i]
+        if a == "-h" || a == "--help" {
+            show_help = true
+            i += 1u64
+        } else if a == "--display" && i + 1u64 < args.len {
+            display = gota.window.DisplayBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--audio" && i + 1u64 < args.len {
+            audio = gota.audio_out.AudioBackend.parse(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--shot" && i + 1u64 < args.len {
+            shot = .Some(std.num.parse_u32(args[i + 1u64])?)
+            i += 2u64
+        } else if a == "--seed" && i + 1u64 < args.len {
+            seed = std.num.parse_u32(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--frames" && i + 1u64 < args.len {
+            frames = std.num.parse_u64(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--dump-png" && i + 1u64 < args.len {
+            dump_png = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--width" && i + 1u64 < args.len {
+            width = std.num.parse_u32(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--height" && i + 1u64 < args.len {
+            height = std.num.parse_u32(args[i + 1u64])?
+            i += 2u64
+        } else if a == "--vsync" {
+            vsync = true
+            vsync_set = true
+            i += 1u64
+        } else if a == "--no-vsync" {
+            vsync = false
+            vsync_set = true
+            i += 1u64
+        } else {
+            fail AppError { message: "Unknown or incomplete argument '$a'. Pass --help for usage." }
+        }
+    }
+
+    if dump_png.len() > 0u64 && frames == 0u64 {
+        frames = 4u64
+    }
+    if frames > 0u64 && !vsync_set {
+        vsync = false
+    }
+
+    CliConfig {
+        display
+        audio
+        shot
+        seed
+        frames
+        dump_png: move dump_png
+        width
+        height
+        vsync
+        show_help
+    }
+}
+
+priv fn run_app(cfg: CliConfig) -> u8 needs {
+    std.Unsafe,
+    std.sys.Env,
+    std.sys.Fs,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+    gota.window.Dl,
+    gota.window.WindowSys,
+    gota.gl.GlSys,
+    gota.audio_out.AudioSys,
+} fails {
+    gota.window.WindowError,
+    gota.gl.GlError,
+    gota.audio_out.AudioError,
+    gota.gltf.GltfError,
+    gota.native_host.HostError,
+    std.sys.IoError,
+} {
+    let win = gota.window.Window.open(gota.window.WindowDesc {
+        title: "Yendor"
+        width: cfg.width
+        height: cfg.height
+        resizable: true
+        vsync: cfg.vsync
+        backend: cfg.display
+    })?
+    defer win.close()
+
+    let ctx = gota.gl.GlContext.create(win.native_surface(), win.fb_width(), win.fb_height(), cfg.vsync)?
+    defer ctx.destroy()
+
+    let hooks = yendor_shader_hooks()
+    let r3d = gota.native_host.Renderer3D.create_with_shaders(ctx.gl, win.fb_width(), win.fb_height(), hooks)?
+    defer r3d.destroy(ctx.gl)
+
+    let web_dir = resolve_web_dir()?
+    load_yendor_textures(mut r3d, ctx.gl, web_dir)?
+    let model_count = load_yendor_models(mut r3d, ctx.gl, web_dir)?
+    let clips = load_yendor_audio_clips(web_dir)?
+
+    let offscreen_fbo: u32 = 0u32
+    let offscreen_tex: u32 = 0u32
+    if !ctx.has_surface() {
+        offscreen_fbo = ctx.gl.create_framebuffer()
+        offscreen_tex = ctx.gl.create_texture()
+        ctx.gl.bind_texture(gota.gl.GL_TEXTURE_2D, offscreen_tex)
+        ctx.gl.tex_image_2d(
+            gota.gl.GL_TEXTURE_2D,
+            0,
+            gota.gl.GL_RGBA8.to_i32(),
+            win.fb_width().to_i32(),
+            win.fb_height().to_i32(),
+            0,
+            gota.gl.GL_RGBA,
+            gota.gl.GL_UNSIGNED_BYTE,
+            .None,
+        )
+        ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, offscreen_fbo)
+        ctx.gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_2D, offscreen_tex, 0)
+    }
+
+    let info = ctx.gl.renderer_info()
+    let backend_name = win.backend().name()
+    let audio_req = cfg.audio.name()
+    std.sys.Stdio.write_out("Backend: $backend_name (${win.fb_width()}x${win.fb_height()}, vsync=${cfg.vsync}, audio=$audio_req)\n")?
+    std.sys.Stdio.write_out("GPU Renderer: ${info.renderer}\n")?
+    std.sys.Stdio.write_out("GL Version: ${info.version}\n")?
+    std.sys.Stdio.write_out("Assets: $model_count GLB models, 2 textures, 15 audio cues\n")?
+
+    let state = yendor.State.new()
+    let is_shot_mode = cfg.shot is .Some(_)
+    load_persisted_scores(mut state)
+    match cfg.shot {
+        .Some(preset_id) => {
+            state.apply_preset(preset_id, cfg.seed)
+        }
+        .None => {
+            if cfg.seed > 0u32 {
+                state.apply_preset(0u32, cfg.seed)
+            }
+        }
+    }
+
+    let ch = std.sync.Channel.unbounded<gota.audio_out.AudioCmd>()
+    let tx = ch.sink()
+    let audio_rep = gota.audio_out.AudioWorkerReport { backend: .Null, frames_mixed: 0u64 }
+
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0u32)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0f32)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0u32)
+    let events: Vec<gota.window.Event> = []
+    let bridge = gota.native_host.InputBridge.new(win.fb_width(), win.fb_height())
+    let mouse_x: f32 = win.fb_width().to_f32() * 0.5f32
+    let mouse_y: f32 = win.fb_height().to_f32() * 0.5f32
+    let rendered: u64 = 0u64
+    let start_ns = std.perf.now_ns()
+    let render_end_ns = start_ns
+    let last_ns = start_ns
+    let audio_cfg = gota.audio_out.AudioConfig {
+        app_name: "yendor"
+        stream_name: "yendor"
+        backend: cfg.audio
+    }
+
+    let loop_err: Option<gota.gl.GlError> = .None
+    let io_err: Option<std.sys.IoError> = .None
+
+    std.sync.Channel.with_receiver(ch) { rx =>
+        scope {
+            let worker = fork { gota.audio_out.run_audio_worker(audio_cfg, rx) }
+            let cue_id: u32 = 1u32
+            for clip in move clips {
+                let _ = tx.send(gota.audio_out.AudioCmd.LoadClip { cue_id, clip: move clip })
+                cue_id += 1u32
+            }
+
+            while !win.should_close() {
+                events.clear()
+                win.poll_events(mut events)
+                bridge.begin_frame()
+                bridge.apply_events(events.view_of())
+
+                for ei in 0u64..events.len() {
+                    match events[ei] {
+                        gota.window.Event.KeyDown { keycode, mods, .. } => {
+                            if is_quit_shortcut(keycode, mods) {
+                                win.request_close()
+                            } else if (mods & (gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER)) == 0u32 {
+                                let mapped = map_yendor_keycode(keycode, mods)
+                                if mapped != 0u32 {
+                                    state.handle_key(mapped, mods, 1u32, 0u32)
+                                }
+                            }
+                        }
+                        gota.window.Event.KeyUp { keycode, mods, .. } => {
+                            if (mods & (gota.window.MOD_CTRL | gota.window.MOD_ALT | gota.window.MOD_SUPER)) == 0u32 {
+                                let mapped = map_yendor_keycode(keycode, mods)
+                                if mapped != 0u32 {
+                                    state.handle_key(mapped, mods, 0u32, 0u32)
+                                }
+                            }
+                        }
+                        gota.window.Event.MouseMove { x, y } => {
+                            mouse_x = x
+                            mouse_y = y
+                            state.handle_pointer(yendor.PTR_MOVE, x, y, 0u32, 0.0f32)
+                        }
+                        gota.window.Event.MouseButton { button, down } => {
+                            let kind = if down { yendor.PTR_DOWN } else { yendor.PTR_UP }
+                            state.handle_pointer(kind, mouse_x, mouse_y, map_yendor_button(button), 0.0f32)
+                        }
+                        gota.window.Event.MouseWheel { dy, .. } => {
+                            state.handle_pointer(yendor.PTR_WHEEL, mouse_x, mouse_y, 0u32, -dy * 120.0f32)
+                        }
+                        _ => {}
+                    }
+                }
+
+                if bridge.close_requested || win.should_close() {
+                    win.request_close()
+                    break
+                }
+                if bridge.resized {
+                    let rz = try ctx.resize_surface(bridge.fb_width, bridge.fb_height)
+                    match move rz {
+                        .Err(e) => {
+                            loop_err = .Some(move e)
+                            break
+                        }
+                        .Ok(_) => {
+                            r3d.resize(ctx.gl, bridge.fb_width, bridge.fb_height)
+                        }
+                    }
+                }
+
+                let now_ns = std.perf.now_ns()
+                let dt: f32 = if cfg.frames > 0u64 {
+                    0.0166667f32
+                } else {
+                    std.f32.clamp(((now_ns - last_ns).to_f64() / 1_000_000_000.0).to_f32(), 0.001f32, 0.05f32)
+                }
+                last_ns = now_ns
+
+                let cmd_len = state.step(
+                    dt,
+                    r3d.width,
+                    r3d.height,
+                    mut cmd.slice_mut(0u64, cmd.len()),
+                    mut data.slice_mut(0u64, data.len()),
+                    mut idx.slice_mut(0u64, idx.len()),
+                ).to_u64()
+
+                if !is_shot_mode && state.input.scores_dirty != 0u8 {
+                    state.input.scores_dirty = 0u8
+                    let sv: Result<(), std.sys.IoError> = try { save_persisted_scores(state)? }
+                    match move sv {
+                        .Err(e) => {
+                            io_err = .Some(move e)
+                            break
+                        }
+                        .Ok(_) => {}
+                    }
+                }
+
+                r3d.execute_with_audio(ctx.gl, cmd.view_of(), cmd_len, data.view_of(), data.len(), idx.view_of(), offscreen_fbo, tx)
+
+                rendered += 1u64
+                let is_final = cfg.frames > 0u64 && rendered >= cfg.frames
+                if is_final {
+                    render_end_ns = std.perf.now_ns()
+                }
+                if is_final && cfg.dump_png.len() > 0u64 {
+                    ctx.gl.finish()
+                    ctx.gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, offscreen_fbo)
+                    let pixels = ctx.gl.read_pixels_rgba(0, 0, r3d.width, r3d.height)
+                    let png = gota.native_host.encode_rgba_png_flipped(r3d.width, r3d.height, pixels.view_of())
+                    let dir = parent_dir(cfg.dump_png)
+                    let wr: Result<(), std.sys.IoError> = try {
+                        if dir.len() > 0u64 { std.sys.Fs.make_dir_all(dir)? }
+                        std.sys.Fs.write(cfg.dump_png, png)?
+                    }
+                    match move wr {
+                        .Err(e) => {
+                            io_err = .Some(move e)
+                            break
+                        }
+                        .Ok(_) => {}
+                    }
+                }
+
+                let sw = try ctx.swap_buffers()
+                match move sw {
+                    .Err(e) => {
+                        loop_err = .Some(move e)
+                        break
+                    }
+                    .Ok(_) => {}
+                }
+
+                if is_final {
+                    break
+                }
+            }
+
+            let _ = tx.send(gota.audio_out.AudioCmd.Stop)
+            std.sync.Sink.close(tx)
+            audio_rep = std.tasks.Task.join_ok(move worker)
+        }
+    }
+    std.sync.Sink.release(move tx)
+    std.sync.Channel.release(move ch)
+
+    if offscreen_fbo != 0u32 {
+        ctx.gl.delete_framebuffer(offscreen_fbo)
+        ctx.gl.delete_texture(offscreen_tex)
+    }
+
+    match move loop_err {
+        .Some(e) => fail e
+        .None => {}
+    }
+    match move io_err {
+        .Some(e) => fail e
+        .None => {}
+    }
+
+    let end_ns = if render_end_ns > start_ns { render_end_ns } else { std.perf.now_ns() }
+    let elapsed_ns = end_ns - start_ns
+    let secs = if elapsed_ns > 0u64 { elapsed_ns.to_f64() / 1_000_000_000.0 } else { 0.000001 }
+    let fps = rendered.to_f64() / secs
+    if cfg.dump_png.len() > 0u64 {
+        std.sys.Stdio.write_out("Saved PNG: ${cfg.dump_png} (${r3d.width}x${r3d.height})\n")?
+    }
+    std.sys.Stdio.write_out("Audio worker: ${audio_rep.backend.name()} (${audio_rep.frames_mixed} frames mixed)\n")?
+    std.sys.Stdio.write_out("Rendered $rendered frames in ${fmt_f64_1(secs * 1000.0)} ms (${fmt_f64_1(fps)} FPS)\n")?
+    ctx.gl.check_error("shutdown")?
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe, std.tasks.PoolTasks, gota.window.Dl, gota.window.WindowSys, gota.gl.GlSys, gota.audio_out.AudioSys } {
+        let args = std.os.args()
+        let cfg = try { parse_cli(args.view_of())? } catch {
+            AppError { message } => {
+                std.sys.Stdio.eprintln("yendor-native: $message")
+                return 2u8
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("yendor-native: malformed numeric argument")
+                return 2u8
+            }
+            std.Overflow {} => {
+                std.sys.Stdio.eprintln("yendor-native: numeric argument overflow")
+                return 2u8
+            }
+            gota.window.WindowError.UnsupportedBackend { name } => {
+                std.sys.Stdio.eprintln("yendor-native: unsupported display backend '$name'")
+                return 2u8
+            }
+            gota.audio_out.AudioError.UnsupportedBackend { name } => {
+                std.sys.Stdio.eprintln("yendor-native: unsupported audio backend '$name'")
+                return 2u8
+            }
+            gota.window.WindowError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("yendor-native: $name: $detail"); return 1u8 }
+            gota.window.WindowError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("yendor-native: $library missing $symbol"); return 1u8 }
+            gota.window.WindowError.DisplayConnectFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); return 1u8 }
+            gota.window.WindowError.WindowCreateFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); return 1u8 }
+            gota.window.WindowError.InvalidState { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); return 1u8 }
+            gota.audio_out.AudioError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("yendor-native: $name: $detail"); return 1u8 }
+            gota.audio_out.AudioError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("yendor-native: $library missing $symbol"); return 1u8 }
+            gota.audio_out.AudioError.DeviceOpenFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); return 1u8 }
+            gota.audio_out.AudioError.MalformedWav { detail } => { std.sys.Stdio.eprintln("yendor-native: WAV $detail"); return 1u8 }
+            gota.audio_out.AudioError.InvalidState { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); return 1u8 }
+        }
+
+        if cfg.show_help {
+            return try {
+                std.sys.Stdio.write_out("Usage: yendor-native [--display auto|wayland|x11|headless] [--audio auto|pulse|alsa|null] [--shot N] [--seed N] [--frames N] [--dump-png <path>] [--width W] [--height H] [--vsync|--no-vsync]\n")?
+                0u8
+            } catch {
+                std.sys.IoError { .. } => 1u8
+            }
+        }
+
+        try {
+            run_app(cfg)?
+        } catch {
+            gota.window.WindowError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("yendor-native: $name: $detail"); 1u8 }
+            gota.window.WindowError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("yendor-native: $library missing $symbol"); 1u8 }
+            gota.window.WindowError.DisplayConnectFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); 1u8 }
+            gota.window.WindowError.WindowCreateFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); 1u8 }
+            gota.window.WindowError.UnsupportedBackend { name } => { std.sys.Stdio.eprintln("yendor-native: unsupported display '$name'"); 1u8 }
+            gota.window.WindowError.InvalidState { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); 1u8 }
+            gota.gl.GlError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("yendor-native: $name: $detail"); 1u8 }
+            gota.gl.GlError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("yendor-native: $library missing $symbol"); 1u8 }
+            gota.gl.GlError.EglFailed { step, code } => { std.sys.Stdio.eprintln("yendor-native: EGL $step ($code)"); 1u8 }
+            gota.gl.GlError.ShaderCompileFailed { stage, log } => { std.sys.Stdio.eprintln("yendor-native: $stage shader:\n$log"); 1u8 }
+            gota.gl.GlError.ProgramLinkFailed { log } => { std.sys.Stdio.eprintln("yendor-native: link:\n$log"); 1u8 }
+            gota.gl.GlError.FramebufferIncomplete { status } => { std.sys.Stdio.eprintln("yendor-native: FBO incomplete ($status)"); 1u8 }
+            gota.gl.GlError.GlRuntimeError { label, code } => { std.sys.Stdio.eprintln("yendor-native: GL $label ($code)"); 1u8 }
+            gota.gl.GlError.InvalidState { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); 1u8 }
+            gota.audio_out.AudioError.LibraryLoadFailed { name, detail } => { std.sys.Stdio.eprintln("yendor-native: $name: $detail"); 1u8 }
+            gota.audio_out.AudioError.SymbolMissing { library, symbol } => { std.sys.Stdio.eprintln("yendor-native: $library missing $symbol"); 1u8 }
+            gota.audio_out.AudioError.DeviceOpenFailed { backend, detail } => { std.sys.Stdio.eprintln("yendor-native: $backend: $detail"); 1u8 }
+            gota.audio_out.AudioError.UnsupportedBackend { name } => { std.sys.Stdio.eprintln("yendor-native: unsupported audio '$name'"); 1u8 }
+            gota.audio_out.AudioError.MalformedWav { detail } => { std.sys.Stdio.eprintln("yendor-native: WAV $detail"); 1u8 }
+            gota.audio_out.AudioError.InvalidState { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); 1u8 }
+            gota.gltf.GltfError.MalformedGlb { detail } => { std.sys.Stdio.eprintln("yendor-native: GLB: $detail"); 1u8 }
+            gota.gltf.GltfError.MalformedJson { detail } => { std.sys.Stdio.eprintln("yendor-native: GLB JSON: $detail"); 1u8 }
+            gota.gltf.GltfError.UnsupportedFeature { detail } => { std.sys.Stdio.eprintln("yendor-native: GLB unsupported: $detail"); 1u8 }
+            gota.native_host.HostError.MalformedPng { detail } => { std.sys.Stdio.eprintln("yendor-native: PNG $detail"); 1u8 }
+            gota.native_host.HostError.MalformedJpeg { detail } => { std.sys.Stdio.eprintln("yendor-native: JPEG $detail"); 1u8 }
+            gota.native_host.HostError.InvalidTextureSlot { tex_id } => { std.sys.Stdio.eprintln("yendor-native: bad texture slot $tex_id"); 1u8 }
+            gota.native_host.HostError.Gl { detail } => { std.sys.Stdio.eprintln("yendor-native: $detail"); 1u8 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("yendor-native: IO error '$path': $kind"); 1u8 }
+        }
+    }
+}

@@ -1,0 +1,149 @@
+namespace gota.window
+
+test "dynlib opens libc, resolves symbol, and fails cleanly on missing library or symbol" {
+    provide { std.Unsafe, Dl } {
+        let lib = DynLib.open("libc.so.6")?
+        assert lib.is_open()
+        let addr = lib.sym("strlen")?
+        assert addr != 0u64
+        assert lib.sym_opt("gota_definitely_nonexistent_sym_999") == 0u64
+
+        let missing_sym = match (try lib.sym("gota_definitely_nonexistent_sym_999")) {
+            .Err(WindowError.SymbolMissing { .. }) => true
+            _ => false
+        }
+        assert missing_sym
+
+        lib.close()
+        assert !lib.is_open()
+
+        let missing_lib = match (try DynLib.open("libgota_nonexistent_shared_object_999.so.0")) {
+            .Err(WindowError.LibraryLoadFailed { .. }) => true
+            _ => false
+        }
+        assert missing_lib
+    }
+}
+
+test "display backend parser recognizes all modes and rejects invalid names" {
+    assert DisplayBackend.parse("auto")? == .Auto
+    assert DisplayBackend.parse("WAYLAND")? == .Wayland
+    assert DisplayBackend.parse("x11")? == .X11
+    assert DisplayBackend.parse("headless")? == .Headless
+    assert DisplayBackend.parse("  ")? == .Auto
+
+    let bad = match (try DisplayBackend.parse("bogus")) {
+        .Err(WindowError.UnsupportedBackend { .. }) => true
+        _ => false
+    }
+    assert bad
+}
+
+test "display backend env resolution honors BLOOD_DISPLAY then WAYLAND_DISPLAY then DISPLAY then Headless" {
+    provide { std.sys.Env.Test } {
+        assert DisplayBackend.resolve_env(.Auto)? == .Headless
+
+        std.sys.Env.Test.set("DISPLAY", ":0")
+        assert DisplayBackend.resolve_env(.Auto)? == .X11
+
+        std.sys.Env.Test.set("WAYLAND_DISPLAY", "wayland-1")
+        assert DisplayBackend.resolve_env(.Auto)? == .Wayland
+
+        std.sys.Env.Test.set("BLOOD_DISPLAY", "x11")
+        assert DisplayBackend.resolve_env(.Auto)? == .X11
+
+        std.sys.Env.Test.set("BLOOD_DISPLAY", "headless")
+        assert DisplayBackend.resolve_env(.Auto)? == .Headless
+
+        assert DisplayBackend.resolve_env(.Wayland)? == .Wayland
+    }
+}
+
+test "headless window lifecycle, mouse mode, resize, and event queue" {
+    provide { std.Unsafe, std.sys.Env.Empty, Dl, WindowSys } {
+        let win = Window.open(WindowDesc {
+            title: "Headless Test"
+            width: 640
+            height: 480
+            resizable: true
+            vsync: false
+            backend: .Headless
+        })?
+        assert win.backend() == .Headless
+        assert win.native_surface() == .Headless
+        assert win.width() == 640u32
+        assert win.height() == 480u32
+        assert win.fb_width() == 640u32
+        assert win.fb_height() == 480u32
+        assert !win.vsync()
+        assert win.mouse_mode() == .Visible
+        assert !win.should_close()
+
+        win.set_mouse_mode(.Captured)
+        assert win.mouse_mode() == .Captured
+        assert win.cursor_shape() == .Default
+        win.set_cursor_shape(.Pointer)
+        assert win.cursor_shape() == .Pointer
+        win.set_cursor_shape(.Grabbing)
+        assert win.cursor_shape() == .Grabbing
+        win.set_cursor_shape(.Default)
+        assert win.cursor_shape() == .Default
+        win.set_title("Updated")
+
+        win.inject_headless_event(Event.Resize { width: 800, height: 600, fb_width: 800, fb_height: 600, scale: 1.0f32 })
+        win.inject_headless_event(Event.KeyDown { scancode: 1, keycode: KEY_ESCAPE, mods: 0 })
+        win.inject_headless_event(Event.MouseDelta { dx: 4.5f32, dy: -2.0f32 })
+        win.inject_headless_event(Event.CloseRequested)
+
+        let evs: Vec<Event> = []
+        win.poll_events(mut evs)
+        assert evs.len() == 4u64
+        assert win.width() == 800u32
+        assert win.height() == 600u32
+        assert win.should_close()
+
+        let empty: Vec<Event> = []
+        win.poll_events(mut empty)
+        assert empty.len() == 0u64
+
+        win.close()
+    }
+}
+
+test "wayland protocol interface tables allocate, populate, and free cleanly" {
+    provide { std.Unsafe, WindowSys } {
+        let tables = WlProtoTables.build(101u64, 102u64, 103u64, 104u64, 105u64)?
+        assert tables.xdg_wm_base != 0u64
+        assert tables.xdg_surface != 0u64
+        assert tables.xdg_toplevel != 0u64
+        assert tables.rel_ptr_mgr != 0u64
+        assert tables.rel_ptr != 0u64
+        assert tables.ptr_constraints != 0u64
+        assert tables.locked_ptr != 0u64
+        assert tables.cursor_shape_mgr != 0u64
+        assert tables.cursor_shape_dev != 0u64
+
+        let wm_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.xdg_wm_base).read()
+        assert read_cstr(wm_iface.name) == "xdg_wm_base"
+        assert wm_iface.method_count == 4
+        assert wm_iface.event_count == 1
+
+        let top_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.xdg_toplevel).read()
+        assert read_cstr(top_iface.name) == "xdg_toplevel"
+        assert top_iface.method_count == 14
+        assert top_iface.event_count == 4
+
+        let cs_mgr_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.cursor_shape_mgr).read()
+        assert read_cstr(cs_mgr_iface.name) == "wp_cursor_shape_manager_v1"
+        assert cs_mgr_iface.method_count == 3
+
+        let cs_dev_iface = std.ffi.Ptr.from_raw<WlInterface>(tables.cursor_shape_dev).read()
+        assert read_cstr(cs_dev_iface.name) == "wp_cursor_shape_device_v1"
+        assert cs_dev_iface.method_count == 2
+
+        tables.free_all()
+        assert tables.xdg_wm_base == 0u64
+        assert tables.cursor_shape_mgr == 0u64
+        assert tables.cursor_shape_dev == 0u64
+    }
+}

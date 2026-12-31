@@ -1,0 +1,81 @@
+namespace gota.audio_out
+
+pub const DEFAULT_SAMPLE_RATE: u32 = 48000
+pub const DEFAULT_BLOCK_FRAMES: u32 = 512
+pub const DEFAULT_MASTER_GAIN: f32 = 0.72
+pub const MAX_VOICES: u64 = 32
+pub const MAX_LOOPS: u64 = 8
+pub const MAX_CUES: u64 = 128
+
+@derive(Show)
+pub enum AudioError {
+    LibraryLoadFailed { name: str, detail: str }
+    SymbolMissing { library: str, symbol: str }
+    DeviceOpenFailed { backend: str, detail: str }
+    UnsupportedBackend { name: str }
+    MalformedWav { detail: str }
+    InvalidState { detail: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum AudioBackend {
+    Auto
+    Pulse
+    Alsa
+    Null
+}
+
+pub fn AudioBackend.parse(name: str) -> AudioBackend fails { AudioError } {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower == "auto" || lower.len() == 0u64 {
+        .Auto
+    } else if lower == "pulse" || lower == "pulseaudio" || lower == "pipewire" {
+        .Pulse
+    } else if lower == "alsa" {
+        .Alsa
+    } else if lower == "null" || lower == "headless" || lower == "none" {
+        .Null
+    } else {
+        fail AudioError.UnsupportedBackend { name: name.clone() }
+    }
+}
+
+pub fn AudioBackend.name(b: AudioBackend) -> str {
+    match b {
+        .Auto => "auto"
+        .Pulse => "pulse"
+        .Alsa => "alsa"
+        .Null => "null"
+    }
+}
+
+pub struct AudioConfig {
+    pub app_name: str = "blood-audio"
+    pub stream_name: str = "playback"
+    pub sample_rate: u32 = DEFAULT_SAMPLE_RATE
+    pub block_frames: u32 = DEFAULT_BLOCK_FRAMES
+    pub master_gain: f32 = DEFAULT_MASTER_GAIN
+    pub backend: AudioBackend = .Auto
+}
+
+pub struct AudioClip {
+    pub sample_rate: u32
+    pub samples: Vec<f32>
+}
+
+@derive(Copy)
+pub struct LoopTarget {
+    pub cue_id: u32
+    pub gain: f32
+    pub pitch: f32
+    pub pan: f32
+}
+
+pub enum AudioCmd {
+    LoadClip { cue_id: u32, clip: AudioClip }
+    Play { cue_id: u32, gain: f32, pitch: f32, pan: f32 }
+    SetLoops { loops: Vec<LoopTarget> }
+    SetMuted { muted: bool }
+    SetMasterGain { gain: f32 }
+    Stop
+}
