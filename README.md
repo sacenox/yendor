@@ -1,5 +1,7 @@
 # Yendor — Blood-Moon Monolith
 
+**Play Live:** https://yendor.xonecas.io
+
 A faithful 3D browser port of classic **Unix Rogue v5.4.4** set in the **Blood-Moon Monolith** visual universe—floating black basalt monoliths over a pitch-black abyss, stark bone-white moonlight highlights, Mignola-style chiaroscuro shadows, and glossy arterial crimson as the single vivid hero color.
 
 Built with **Blood** (`wasm32`) and **[Gota](https://github.com/sacenox/gota)** (`gota.math`, `gota.render`, `gota.font`, `gota.rig`, `gota.camera`, `gota.audio`, plus a thin WebGL2/WebAudio browser shell). All 3D meshes, rigs, baked PBR maps, SDF font atlases, and sound effects are authored in Blood via **Baku** and the tools in `tools/`.
