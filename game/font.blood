@@ -43,7 +43,7 @@ pub fn emit_glyph(
     let quad_sz = SDF_CELL_PX * cell_scale
     let gx = x + glyph_offset_x_em(ch) * size_px
     let gy = y - (SDF_BASE_Y - 14.3) * cell_scale
-    let sh = maxf(1.0, size_px * 0.075)
+    let sh = gota.math.maxf(1.0, size_px * 0.075)
     let q: u32 = 0
     if w.push_ui_quad(mut data, gx + sh, gy + sh, quad_sz, quad_sz, u0, v0, u1, v1, 0.02, 0.02, 0.02, a * 0.78) {
         q += 1

@@ -134,7 +134,7 @@ priv fn emit_rig(mut out: str, prefix: str, fn_prefix: str, spec: RigSpec) {
         out.push("${p}")
     }
     out.push("]\n}\n")
-    out.push("pub fn ${fn_prefix}_rest_heads() -> [Vec3; 16] {\n    [\n")
+    out.push("pub fn ${fn_prefix}_rest_heads() -> [gota.math.Vec3; 16] {\n    [\n")
     for i in 0u64..16u64 {
         let x: f64 = 0.0
         let y: f64 = 0.0
@@ -144,7 +144,7 @@ priv fn emit_rig(mut out: str, prefix: str, fn_prefix: str, spec: RigSpec) {
             y = spec.rest_heads[i][1]
             z = spec.rest_heads[i][2]
         }
-        out.push("        vec3(${fmt_f(x)}, ${fmt_f(y)}, ${fmt_f(z)}),\n")
+        out.push("        gota.math.vec3(${fmt_f(x)}, ${fmt_f(y)}, ${fmt_f(z)}),\n")
     }
     out.push("    ]\n}\n\n")
 }
@@ -187,9 +187,9 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 3, \"name\": \"dungeon-doorway\", \"path\": \"models/dungeon-doorway.glb\"},\n")
         manifest.push("  {\"id\": 4, \"name\": \"dungeon-stairs\", \"path\": \"models/dungeon-stairs.glb\"},\n")
         manifest.push("  {\"id\": 5, \"name\": \"dungeon-obelisk\", \"path\": \"models/dungeon-obelisk.glb\"},\n")
-        manifest.push("  {\"id\": 6, \"name\": \"wanderer\", \"path\": \"models/wanderer.glb\"},\n")
-        manifest.push("  {\"id\": 7, \"name\": \"monsters-dragon\", \"path\": \"models/monsters-dragon.glb\"},\n")
-        manifest.push("  {\"id\": 8, \"name\": \"monsters-phantom\", \"path\": \"models/monsters-phantom.glb\"},\n")
+        manifest.push("  {\"id\": 6, \"name\": \"wanderer\", \"path\": \"models/wanderer.glb\", \"doubleSided\": true},\n")
+        manifest.push("  {\"id\": 7, \"name\": \"monsters-dragon\", \"path\": \"models/monsters-dragon.glb\", \"doubleSided\": true},\n")
+        manifest.push("  {\"id\": 8, \"name\": \"monsters-phantom\", \"path\": \"models/monsters-phantom.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 9, \"name\": \"monsters-xeroc\", \"path\": \"models/monsters-xeroc.glb\"},\n")
         manifest.push("  {\"id\": 10, \"name\": \"relics-potion\", \"path\": \"models/relics-potion.glb\"},\n")
         manifest.push("  {\"id\": 11, \"name\": \"relics-scroll\", \"path\": \"models/relics-scroll.glb\"},\n")
@@ -209,10 +209,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 25, \"name\": \"traps-beartrap\", \"path\": \"models/traps-beartrap.glb\"},\n")
         manifest.push("  {\"id\": 26, \"name\": \"traps-teleport\", \"path\": \"models/traps-teleport.glb\"},\n")
         manifest.push("  {\"id\": 27, \"name\": \"traps-dart\", \"path\": \"models/traps-dart.glb\"},\n")
-        manifest.push("  {\"id\": 28, \"name\": \"rip-monolith\", \"path\": \"models/rip-monolith.glb\"},\n")
-        manifest.push("  {\"id\": 29, \"name\": \"monsters-early-kestrel\", \"path\": \"models/monsters-early-kestrel.glb\"},\n")
+        manifest.push("  {\"id\": 28, \"name\": \"rip-monolith\", \"path\": \"models/rip-monolith.glb\", \"doubleSided\": true},\n")
+        manifest.push("  {\"id\": 29, \"name\": \"monsters-early-kestrel\", \"path\": \"models/monsters-early-kestrel.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 30, \"name\": \"monsters-early-emu\", \"path\": \"models/monsters-early-emu.glb\"},\n")
-        manifest.push("  {\"id\": 31, \"name\": \"monsters-early-bat\", \"path\": \"models/monsters-early-bat.glb\"},\n")
+        manifest.push("  {\"id\": 31, \"name\": \"monsters-early-bat\", \"path\": \"models/monsters-early-bat.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 32, \"name\": \"monsters-early-snake\", \"path\": \"models/monsters-early-snake.glb\"},\n")
         manifest.push("  {\"id\": 33, \"name\": \"monsters-early-hobgoblin\", \"path\": \"models/monsters-early-hobgoblin.glb\"},\n")
         manifest.push("  {\"id\": 34, \"name\": \"monsters-early-ice\", \"path\": \"models/monsters-early-ice.glb\"},\n")
@@ -223,15 +223,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 39, \"name\": \"monsters-mid-centaur\", \"path\": \"models/monsters-mid-centaur.glb\"},\n")
         manifest.push("  {\"id\": 40, \"name\": \"monsters-mid-quagga\", \"path\": \"models/monsters-mid-quagga.glb\"},\n")
         manifest.push("  {\"id\": 41, \"name\": \"monsters-late-aquator\", \"path\": \"models/monsters-late-aquator.glb\"},\n")
-        manifest.push("  {\"id\": 42, \"name\": \"monsters-late-nymph\", \"path\": \"models/monsters-late-nymph.glb\"},\n")
+        manifest.push("  {\"id\": 42, \"name\": \"monsters-late-nymph\", \"path\": \"models/monsters-late-nymph.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 43, \"name\": \"monsters-late-yeti\", \"path\": \"models/monsters-late-yeti.glb\"},\n")
-        manifest.push("  {\"id\": 44, \"name\": \"monsters-late-flytrap\", \"path\": \"models/monsters-late-flytrap.glb\"},\n")
+        manifest.push("  {\"id\": 44, \"name\": \"monsters-late-flytrap\", \"path\": \"models/monsters-late-flytrap.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 45, \"name\": \"monsters-late-troll\", \"path\": \"models/monsters-late-troll.glb\"},\n")
-        manifest.push("  {\"id\": 46, \"name\": \"monsters-late-wraith\", \"path\": \"models/monsters-late-wraith.glb\"},\n")
+        manifest.push("  {\"id\": 46, \"name\": \"monsters-late-wraith\", \"path\": \"models/monsters-late-wraith.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 47, \"name\": \"monsters-deep-urvile\", \"path\": \"models/monsters-deep-urvile.glb\"},\n")
         manifest.push("  {\"id\": 48, \"name\": \"monsters-deep-medusa\", \"path\": \"models/monsters-deep-medusa.glb\"},\n")
-        manifest.push("  {\"id\": 49, \"name\": \"monsters-deep-vampire\", \"path\": \"models/monsters-deep-vampire.glb\"},\n")
-        manifest.push("  {\"id\": 50, \"name\": \"monsters-deep-griffin\", \"path\": \"models/monsters-deep-griffin.glb\"},\n")
+        manifest.push("  {\"id\": 49, \"name\": \"monsters-deep-vampire\", \"path\": \"models/monsters-deep-vampire.glb\", \"doubleSided\": true},\n")
+        manifest.push("  {\"id\": 50, \"name\": \"monsters-deep-griffin\", \"path\": \"models/monsters-deep-griffin.glb\", \"doubleSided\": true},\n")
         manifest.push("  {\"id\": 51, \"name\": \"monsters-deep-jabberwock\", \"path\": \"models/monsters-deep-jabberwock.glb\"}\n")
         manifest.push("]\n")
         std.sys.write_text("web/models/manifest.json", manifest)?
@@ -423,7 +423,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("    else { zombie_parents() }\n")
         out.push("}\n\n")
 
-        out.push("pub fn monster_rest_heads(kind: u8) -> [Vec3; 16] {\n")
+        out.push("pub fn monster_rest_heads(kind: u8) -> [gota.math.Vec3; 16] {\n")
         out.push("    if kind == RM_AQUATOR { aquator_rest_heads() }\n")
         out.push("    else if kind == RM_BAT { bat_rest_heads() }\n")
         out.push("    else if kind == RM_CENTAUR { centaur_rest_heads() }\n")
@@ -475,14 +475,14 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("\npub fn rip_epitaph_face() -> RipFaceRect {\n")
         out.push("    RipFaceRect { x0: ${fmt_f(rip.epitaph_face.x0)}, x1: ${fmt_f(rip.epitaph_face.x1)}, y0: ${fmt_f(rip.epitaph_face.y0)}, y1: ${fmt_f(rip.epitaph_face.y1)}, z: ${fmt_f(rip.epitaph_face.z)} }\n")
         out.push("}\n")
-        out.push("pub fn rip_eclipse_center() -> Vec3 {\n")
-        out.push("    vec3(${fmt_f(rip.eclipse_center[0])}, ${fmt_f(rip.eclipse_center[1])}, ${fmt_f(rip.eclipse_center[2])})\n")
+        out.push("pub fn rip_eclipse_center() -> gota.math.Vec3 {\n")
+        out.push("    gota.math.vec3(${fmt_f(rip.eclipse_center[0])}, ${fmt_f(rip.eclipse_center[1])}, ${fmt_f(rip.eclipse_center[2])})\n")
         out.push("}\n")
-        out.push("pub fn rip_relic_anchor(idx: u64) -> Vec3 {\n")
-        out.push("    let tbl: [Vec3; 4] = [\n")
+        out.push("pub fn rip_relic_anchor(idx: u64) -> gota.math.Vec3 {\n")
+        out.push("    let tbl: [gota.math.Vec3; 4] = [\n")
         for i in 0u64..4u64 {
             let a = rip.relic_anchors[i]
-            out.push("        vec3(${fmt_f(a[0])}, ${fmt_f(a[1])}, ${fmt_f(a[2])}),\n")
+            out.push("        gota.math.vec3(${fmt_f(a[0])}, ${fmt_f(a[1])}, ${fmt_f(a[2])}),\n")
         }
         out.push("    ]\n")
         out.push("    tbl[if idx < 4 { idx } else { 3 }]\n")

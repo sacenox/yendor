@@ -16,12 +16,12 @@ pub fn joint_pose_rest() -> JointPose {
 
 pub fn eval_rig_fk(
     parents: [i32; 16],
-    rest_heads: [Vec3; 16],
+    rest_heads: [gota.math.Vec3; 16],
     poses: [JointPose; 16],
     count: u32,
-) -> [Mat4; 16] {
-    let world = [mat4_identity(); 16]
-    let skin = [mat4_identity(); 16]
+) -> [gota.math.Mat4; 16] {
+    let world = [gota.math.mat4_identity(); 16]
+    let skin = [gota.math.mat4_identity(); 16]
     let n = if count > 16 { 16 } else { count }
     for i in 0u64..n.to_u64() {
         let p = parents[i]
@@ -32,44 +32,44 @@ pub fn eval_rig_fk(
             rh
         }
         let pose = poses[i]
-        let t_mat = mat4_translation(base_off.x + pose.tx, base_off.y + pose.ty, base_off.z + pose.tz)
-        let rot = mat4_mul(mat4_rotation_y(pose.ry), mat4_mul(mat4_rotation_x(pose.rx), mat4_rotation_z(pose.rz)))
-        let local = mat4_mul(t_mat, rot)
+        let t_mat = gota.math.mat4_translation(base_off.x + pose.tx, base_off.y + pose.ty, base_off.z + pose.tz)
+        let rot = gota.math.mat4_mul(gota.math.mat4_rotation_y(pose.ry), gota.math.mat4_mul(gota.math.mat4_rotation_x(pose.rx), gota.math.mat4_rotation_z(pose.rz)))
+        let local = gota.math.mat4_mul(t_mat, rot)
         world[i] = if p >= 0 && p.to_u64() < i {
-            mat4_mul(world[p.to_u64()], local)
+            gota.math.mat4_mul(world[p.to_u64()], local)
         } else {
             local
         }
-        let inv_bind = mat4_translation(-rh.x, -rh.y, -rh.z)
-        skin[i] = mat4_mul(world[i], inv_bind)
+        let inv_bind = gota.math.mat4_translation(-rh.x, -rh.y, -rh.z)
+        skin[i] = gota.math.mat4_mul(world[i], inv_bind)
     }
     skin
 }
 
-pub fn eval_wanderer_rig(time: f32, move_blend: f32, walk_phase: f32, attack_t: f32) -> [Mat4; 16] {
+pub fn eval_wanderer_rig(time: f32, move_blend: f32, walk_phase: f32, attack_t: f32) -> [gota.math.Mat4; 16] {
     let poses = [joint_pose_rest(); 16]
-    let breath = sinf(time * 2.4)
-    poses[1].ty = breath * 0.008 + absf(sinf(walk_phase)) * 0.022 * move_blend
+    let breath = gota.math.sinf(time * 2.4)
+    poses[1].ty = breath * 0.008 + gota.math.absf(gota.math.sinf(walk_phase)) * 0.022 * move_blend
     poses[2].rx = 0.04 + breath * 0.025 + move_blend * 0.08
-    poses[3].ry = sinf(time * 1.1) * 0.06
-    poses[13].rx = 0.10 + sinf(time * 3.1) * 0.09 + move_blend * 0.18
-    poses[14].rx = 0.14 + sinf(time * 3.1 - 0.8) * 0.14 + move_blend * 0.24
-    poses[13].rz = sinf(time * 2.0) * 0.05
+    poses[3].ry = gota.math.sinf(time * 1.1) * 0.06
+    poses[13].rx = 0.10 + gota.math.sinf(time * 3.1) * 0.09 + move_blend * 0.18
+    poses[14].rx = 0.14 + gota.math.sinf(time * 3.1 - 0.8) * 0.14 + move_blend * 0.24
+    poses[13].rz = gota.math.sinf(time * 2.0) * 0.05
 
-    let stride = sinf(walk_phase) * 0.52 * move_blend
+    let stride = gota.math.sinf(walk_phase) * 0.52 * move_blend
     poses[9].rx = stride
-    poses[10].rx = maxf(0.0, -stride * 0.75)
+    poses[10].rx = gota.math.maxf(0.0, -stride * 0.75)
     poses[11].rx = -stride
-    poses[12].rx = maxf(0.0, stride * 0.75)
+    poses[12].rx = gota.math.maxf(0.0, stride * 0.75)
     poses[4].rx = -0.18 - stride * 0.45
     poses[7].rx = 0.10 + stride * 0.45
 
     if attack_t > 0.0 {
-        let p = clampf(1.0 - attack_t / 0.42, 0.0, 1.0)
+        let p = gota.math.clampf(1.0 - attack_t / 0.42, 0.0, 1.0)
         let swing = if p < 0.35 {
-            smoothstepf(p / 0.35) * -1.15
+            gota.math.smoothstepf(p / 0.35) * -1.15
         } else {
-            lerpf(-1.15, 0.85, smoothstepf((p - 0.35) / 0.65))
+            gota.math.lerpf(-1.15, 0.85, gota.math.smoothstepf((p - 0.35) / 0.65))
         }
         poses[2].ry = -swing * 0.24
         poses[4].rx = swing
@@ -80,24 +80,24 @@ pub fn eval_wanderer_rig(time: f32, move_blend: f32, walk_phase: f32, attack_t: 
     eval_rig_fk(wanderer_parents(), wanderer_rest_heads(), poses, WANDERER_BONE_COUNT)
 }
 
-pub fn eval_dragon_rig(time: f32, attack_t: f32) -> [Mat4; 16] {
+pub fn eval_dragon_rig(time: f32, attack_t: f32) -> [gota.math.Mat4; 16] {
     let poses = [joint_pose_rest(); 16]
-    let breath = sinf(time * 2.1)
-    let flap = sinf(time * 2.8)
+    let breath = gota.math.sinf(time * 2.1)
+    let flap = gota.math.sinf(time * 2.8)
     poses[1].ty = breath * 0.015
     poses[2].rx = breath * 0.04
     poses[3].rx = -0.05 + breath * 0.06
     poses[4].rx = 0.05 - breath * 0.05
-    poses[5].rx = 0.16 + maxf(0.0, breath) * 0.12
+    poses[5].rx = 0.16 + gota.math.maxf(0.0, breath) * 0.12
     poses[6].rz = -0.12 + flap * 0.18
     poses[7].rz = -0.10 + flap * 0.24
     poses[8].rz = 0.12 - flap * 0.18
     poses[9].rz = 0.10 - flap * 0.24
-    poses[14].ry = sinf(time * 1.9) * 0.18
-    poses[15].ry = sinf(time * 1.9 - 0.7) * 0.28
+    poses[14].ry = gota.math.sinf(time * 1.9) * 0.18
+    poses[15].ry = gota.math.sinf(time * 1.9 - 0.7) * 0.28
 
     if attack_t > 0.0 {
-        let p = sinf(clampf(attack_t / 0.45, 0.0, 1.0) * PI)
+        let p = gota.math.sinf(gota.math.clampf(attack_t / 0.45, 0.0, 1.0) * gota.math.PI)
         poses[2].rx = -0.22 * p
         poses[3].rx = -0.28 * p
         poses[5].rx = 0.58 * p
@@ -107,28 +107,28 @@ pub fn eval_dragon_rig(time: f32, attack_t: f32) -> [Mat4; 16] {
     eval_rig_fk(dragon_parents(), dragon_rest_heads(), poses, DRAGON_BONE_COUNT)
 }
 
-pub fn eval_phantom_rig(time: f32) -> [Mat4; 16] {
+pub fn eval_phantom_rig(time: f32) -> [gota.math.Mat4; 16] {
     let poses = [joint_pose_rest(); 16]
-    poses[1].ty = sinf(time * 2.2) * 0.055
-    poses[1].rx = sinf(time * 1.4) * 0.05
-    poses[2].ry = sinf(time * 1.7) * 0.10
-    poses[3].rx = -0.12 + sinf(time * 2.6) * 0.16
-    poses[4].rx = -0.12 + sinf(time * 2.6 + 1.4) * 0.16
-    poses[5].rx = sinf(time * 3.1) * 0.14
-    poses[6].rx = sinf(time * 3.1 + 1.2) * 0.18
+    poses[1].ty = gota.math.sinf(time * 2.2) * 0.055
+    poses[1].rx = gota.math.sinf(time * 1.4) * 0.05
+    poses[2].ry = gota.math.sinf(time * 1.7) * 0.10
+    poses[3].rx = -0.12 + gota.math.sinf(time * 2.6) * 0.16
+    poses[4].rx = -0.12 + gota.math.sinf(time * 2.6 + 1.4) * 0.16
+    poses[5].rx = gota.math.sinf(time * 3.1) * 0.14
+    poses[6].rx = gota.math.sinf(time * 3.1 + 1.2) * 0.18
     eval_rig_fk(phantom_parents(), phantom_rest_heads(), poses, PHANTOM_BONE_COUNT)
 }
 
-pub fn eval_xeroc_rig(time: f32, attack_t: f32) -> [Mat4; 16] {
+pub fn eval_xeroc_rig(time: f32, attack_t: f32) -> [gota.math.Mat4; 16] {
     let poses = [joint_pose_rest(); 16]
-    let pulse = sinf(time * 3.0)
+    let pulse = gota.math.sinf(time * 3.0)
     poses[2].rx = -0.08 + pulse * 0.08
-    poses[3].rx = sinf(time * 4.2) * 0.10
-    poses[4].ry = sinf(time * 3.7) * 0.16
-    poses[5].rx = sinf(time * 5.1) * 0.22
+    poses[3].rx = gota.math.sinf(time * 4.2) * 0.10
+    poses[4].ry = gota.math.sinf(time * 3.7) * 0.16
+    poses[5].rx = gota.math.sinf(time * 5.1) * 0.22
 
     if attack_t > 0.0 {
-        let p = sinf(clampf(attack_t / 0.45, 0.0, 1.0) * PI)
+        let p = gota.math.sinf(gota.math.clampf(attack_t / 0.45, 0.0, 1.0) * gota.math.PI)
         poses[1].ty = 0.04 * p
         poses[2].rx = -0.52 * p
         poses[4].rx = 0.28 * p
@@ -136,7 +136,7 @@ pub fn eval_xeroc_rig(time: f32, attack_t: f32) -> [Mat4; 16] {
     eval_rig_fk(xeroc_parents(), xeroc_rest_heads(), poses, XEROC_BONE_COUNT)
 }
 
-pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
+pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [gota.math.Mat4; 16] {
     if kind == RM_DRAGON { return eval_dragon_rig(time, attack_t) }
     if kind == RM_PHANTOM { return eval_phantom_rig(time) }
     if kind == RM_XEROC { return eval_xeroc_rig(time, attack_t) }
@@ -146,9 +146,9 @@ pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
     let heads = monster_rest_heads(kind)
     let poses = [joint_pose_rest(); 16]
 
-    let breath = sinf(time * 2.4)
-    let sway = sinf(time * 1.6)
-    let fast = sinf(time * 4.2)
+    let breath = gota.math.sinf(time * 2.4)
+    let sway = gota.math.sinf(time * 1.6)
+    let fast = gota.math.sinf(time * 4.2)
 
     let is_flier = kind == RM_KESTREL || kind == RM_BAT || kind == RM_GRIFFIN
     let is_serpent = kind == RM_SNAKE || kind == RM_RATTLESNAKE
@@ -164,12 +164,12 @@ pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
         if bc > 6 { poses[6].rz = -fast * 0.18 }
     } else if is_serpent {
         poses[1].ry = sway * 0.10
-        if bc > 2 { poses[2].ry = sinf(time * 2.2 - 0.6) * 0.14; poses[2].rx = breath * 0.05 }
-        if bc > 3 { poses[3].rx = breath * 0.08; poses[3].ry = sinf(time * 2.2 - 1.1) * 0.14 }
-        if bc > 4 { poses[4].rx = 0.04 + maxf(0.0, breath) * 0.10 }
+        if bc > 2 { poses[2].ry = gota.math.sinf(time * 2.2 - 0.6) * 0.14; poses[2].rx = breath * 0.05 }
+        if bc > 3 { poses[3].rx = breath * 0.08; poses[3].ry = gota.math.sinf(time * 2.2 - 1.1) * 0.14 }
+        if bc > 4 { poses[4].rx = 0.04 + gota.math.maxf(0.0, breath) * 0.10 }
         if bc > 5 { poses[5].rz = fast * 0.14 }
     } else if is_floater {
-        poses[1].ty = sinf(time * 2.1) * 0.036
+        poses[1].ty = gota.math.sinf(time * 2.1) * 0.036
         poses[1].rx = sway * 0.04
         if bc > 2 { poses[2].ry = sway * 0.09 }
         if bc > 3 { poses[3].rx = -0.06 + breath * 0.10 }
@@ -177,8 +177,8 @@ pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
     } else if kind == RM_FLYTRAP {
         poses[1].rx = breath * 0.06
         if bc > 2 { poses[2].ry = sway * 0.12 }
-        if bc > 3 { poses[3].rx = -0.08 - maxf(0.0, breath) * 0.16 }
-        if bc > 4 { poses[4].rx = 0.08 + maxf(0.0, breath) * 0.16 }
+        if bc > 3 { poses[3].rx = -0.08 - gota.math.maxf(0.0, breath) * 0.16 }
+        if bc > 4 { poses[4].rx = 0.08 + gota.math.maxf(0.0, breath) * 0.16 }
     } else {
         poses[1].ty = breath * 0.012
         poses[1].rx = breath * 0.035
@@ -189,7 +189,7 @@ pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
     }
 
     if attack_t > 0.0 {
-        let p = sinf(clampf(attack_t / 0.40, 0.0, 1.0) * PI)
+        let p = gota.math.sinf(gota.math.clampf(attack_t / 0.40, 0.0, 1.0) * gota.math.PI)
         poses[1].tz += 0.10 * p
         poses[1].rx += 0.18 * p
         if bc > 4 { poses[4].rx -= 0.45 * p }

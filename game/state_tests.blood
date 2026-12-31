@@ -65,10 +65,10 @@ priv fn make_state() -> State {
         cam_x: 0.0,
         cam_z: 0.0,
         zoom_t: 0.40,
-        world_vp: mat4_identity(),
-        inv_world_vp: mat4_identity(),
-        hud_vp: mat4_identity(),
-        inv_hud_vp: mat4_identity(),
+        world_vp: gota.math.mat4_identity(),
+        inv_world_vp: gota.math.mat4_identity(),
+        hud_vp: gota.math.mat4_identity(),
+        inv_hud_vp: gota.math.mat4_identity(),
     }
     s.init()
     s
@@ -99,12 +99,12 @@ test "generated rigs rest fk is identity for wanderer and all monsters" {
     assert PHANTOM_BONE_COUNT == 7
     assert XEROC_BONE_COUNT == 6
     for j in 0u64..15u64 {
-        assert absf(w[j].m[0] - 1.0) < 0.001
-        assert absf(w[j].m[12]) < 0.001
+        assert gota.math.absf(w[j].m[0] - 1.0) < 0.001
+        assert gota.math.absf(w[j].m[12]) < 0.001
     }
-    assert absf(d[15].m[5] - 1.0) < 0.001
-    assert absf(p[6].m[10] - 1.0) < 0.001
-    assert absf(x[5].m[15] - 1.0) < 0.001
+    assert gota.math.absf(d[15].m[5] - 1.0) < 0.001
+    assert gota.math.absf(p[6].m[10] - 1.0) < 0.001
+    assert gota.math.absf(x[5].m[15] - 1.0) < 0.001
 }
 
 test "live procedural rogue frame emits shadow pass instanced dungeon hud overlays and rip monolith" {
@@ -123,7 +123,7 @@ test "live procedural rogue frame emits shadow pass instanced dungeon hud overla
     assert count_op(cmd, n, CMD_UI_QUADS) == 1
 
     let pr = hud_key_pack_rect()
-    let (kx, ky) = project_screen(s.hud_vp, vec3((pr.x0 + pr.x1) * 0.5, 0.48, (pr.z0 + pr.z1) * 0.5), 1280.0, 720.0)
+    let (kx, ky) = gota.math.project_screen(s.hud_vp, gota.math.vec3((pr.x0 + pr.x1) * 0.5, 0.48, (pr.z0 + pr.z1) * 0.5), 1280.0, 720.0)
     s.handle_pointer(PTR_DOWN, kx, ky, 0, 0.0)
     assert s.input.ui_mode == UI_PACK
     let n_pack = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
@@ -229,10 +229,10 @@ test "all 26 A-Z monsters map to distinct bespoke GLBs with valid rest FK rigs a
         assert bc >= 6 && bc <= 16
         let skin = eval_rig_fk(monster_parents(k), monster_rest_heads(k), rest, bc)
         for j in 0u64..bc.to_u64() {
-            assert absf(skin[j].m[0] - 1.0) < 0.001
-            assert absf(skin[j].m[5] - 1.0) < 0.001
-            assert absf(skin[j].m[10] - 1.0) < 0.001
-            assert absf(skin[j].m[12]) < 0.001
+            assert gota.math.absf(skin[j].m[0] - 1.0) < 0.001
+            assert gota.math.absf(skin[j].m[5] - 1.0) < 0.001
+            assert gota.math.absf(skin[j].m[10] - 1.0) < 0.001
+            assert gota.math.absf(skin[j].m[12]) < 0.001
         }
     }
 
@@ -285,7 +285,7 @@ test "p0 pack hotkeys pick_item j k slots rip enter only and bfs over 128 steps"
     s.handle_key(KEY_ENTER, 0, 1, 0)
     assert s.sim.end_state == END_ALIVE
     assert s.input.hover_hud_btn == HUD_BTN_NONE
-    assert absf(s.input.zoom_target - 0.40) < 0.01
+    assert gota.math.absf(s.input.zoom_target - 0.40) < 0.01
 
     for i in 0u64..R_MAP_SIZE {
         s.sim.tiles[i] = RT_VOID

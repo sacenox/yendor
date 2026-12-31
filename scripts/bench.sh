@@ -110,7 +110,7 @@ cat <<'EOF' > "$TMP_DIR/cr_measure.js"
   function classifyProgram(prog) {
     if (!prog) return 'none';
     if (progNames.has(prog)) return progNames.get(prog);
-    const name = prog.__yendorName || `prog${nextAnonProg++}`;
+    const name = prog.__yendorName || prog.__gotaName || `prog${nextAnonProg++}`;
     progNames.set(prog, name);
     return name;
   }

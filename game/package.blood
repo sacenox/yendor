@@ -5,4 +5,5 @@ Package {
     caps: []
     test_caps: [.Fs]
     ffi: Ffi { symbols: ["yendor_*"] }
+    deps: [Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", branch: "main", path: "pkg/math" } }]
 }

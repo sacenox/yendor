@@ -339,13 +339,13 @@ pub fn action_btn_label(act: u8) -> str {
     else { "[USE]" }
 }
 
-priv fn hit_hud_rect(p: Vec3, r: HudRect) -> bool {
+priv fn hit_hud_rect(p: gota.math.Vec3, r: HudRect) -> bool {
     p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1
 }
 
-pub fn pick_hud_button(inv_hud_vp: Mat4, mx: f32, my: f32, width: f32, height: f32) -> i32 {
-    let ray = screen_ray(inv_hud_vp, mx, my, width, height)
-    let .Some(hit) = ray_hit_plane_y(ray, 0.48) else { return HUD_BTN_NONE }
+pub fn pick_hud_button(inv_hud_vp: gota.math.Mat4, mx: f32, my: f32, width: f32, height: f32) -> i32 {
+    let ray = gota.math.screen_ray(inv_hud_vp, mx, my, width, height)
+    let .Some(hit) = gota.math.ray_hit_plane_y(ray, 0.48) else { return HUD_BTN_NONE }
     if hit_hud_rect(hit, hud_key_pack_rect()) { return HUD_BTN_PACK }
     if hit_hud_rect(hit, hud_key_codex_rect()) { return HUD_BTN_CODEX }
     if hit_hud_rect(hit, hud_key_search_rect()) { return HUD_BTN_SEARCH }
@@ -755,11 +755,11 @@ pub fn handle_key_event(
         return false
     }
     if key_code == 45 || key_code == 95 {
-        inp.zoom_target = clampf(inp.zoom_target + 0.25, 0.0, 1.0)
+        inp.zoom_target = gota.math.clampf(inp.zoom_target + 0.25, 0.0, 1.0)
         return false
     }
     if key_code == 61 || key_code == 43 {
-        inp.zoom_target = clampf(inp.zoom_target - 0.25, 0.0, 1.0)
+        inp.zoom_target = gota.math.clampf(inp.zoom_target - 0.25, 0.0, 1.0)
         return false
     }
     if key_code == 109 || key_code == 77 {
@@ -868,8 +868,8 @@ pub fn handle_pointer_event(
     wheel: f32,
     width: f32,
     height: f32,
-    inv_view_proj: Mat4,
-    inv_hud_vp: Mat4,
+    inv_view_proj: gota.math.Mat4,
+    inv_hud_vp: gota.math.Mat4,
 ) -> bool {
     inp.mouse_x = x
     inp.mouse_y = y
@@ -906,7 +906,7 @@ pub fn handle_pointer_event(
             return false
         }
         let delta = if wheel > 0.0 { 0.18 } else { -0.18 }
-        inp.zoom_target = clampf(inp.zoom_target + delta, 0.0, 1.0)
+        inp.zoom_target = gota.math.clampf(inp.zoom_target + delta, 0.0, 1.0)
         return false
     }
 
@@ -1005,14 +1005,14 @@ pub fn handle_pointer_event(
         return false
     }
 
-    let ray = screen_ray(inv_view_proj, x, y, width, height)
-    let .Some(hit) = ray_hit_plane_y(ray, 0.0) else {
+    let ray = gota.math.screen_ray(inv_view_proj, x, y, width, height)
+    let .Some(hit) = gota.math.ray_hit_plane_y(ray, 0.0) else {
         inp.hover_tile_x = -1
         inp.hover_tile_y = -1
         return false
     }
-    let tx = floorf(hit.x + 0.5).to_i32()
-    let ty = floorf(hit.z + 0.5).to_i32()
+    let tx = gota.math.floorf(hit.x + 0.5).to_i32()
+    let ty = gota.math.floorf(hit.z + 0.5).to_i32()
     if r_in_bounds(tx, ty) && sim.vis[r_idx(tx, ty)] != RV_UNEXPLORED && sim.tiles[r_idx(tx, ty)] != RT_VOID {
         inp.hover_tile_x = tx
         inp.hover_tile_y = ty

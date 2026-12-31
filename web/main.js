@@ -1,317 +1,299 @@
-import { createGpuShell } from './gpu.js';
-import { loadGlb } from './glb.js';
-import { createAudioShell } from './audio.js';
+import { bootGame } from './shell.js';
 
 const SCORES_KEY = 'yendor_scores_v1';
 const SCORE_INTS = 50;
 
-const SPECIAL_KEYS = {
-  ArrowUp: 256,
-  ArrowDown: 257,
-  ArrowLeft: 258,
-  ArrowRight: 259,
-  Enter: 260,
-  Escape: 261,
-  Tab: 262,
-  Backspace: 263,
-};
+const AUDIO_CUES = [
+  null,
+  'audio/step.wav',
+  'audio/swing.wav',
+  'audio/hit.wav',
+  'audio/hurt.wav',
+  'audio/kill.wav',
+  'audio/gold.wav',
+  'audio/pickup.wav',
+  'audio/quaff.wav',
+  'audio/scroll.wav',
+  'audio/zap.wav',
+  'audio/trap.wav',
+  'audio/stairs.wav',
+  'audio/amulet.wav',
+  'audio/death.wav',
+  'audio/ui.wav',
+];
 
-const PREVENT_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  ' ',
-  'Tab',
-  '/',
-  "'",
-  'Backspace',
-]);
-
-const canvas = document.getElementById('view');
-const problemEl = document.getElementById('problem');
-
-function fail(err) {
-  problemEl.textContent = err instanceof Error ? err.message : String(err);
-  problemEl.hidden = false;
-}
-
-function clearProblem() {
-  problemEl.textContent = '';
-  problemEl.hidden = true;
-}
-
-const DOUBLE_SIDED_ASSETS = new Set([
-  'wanderer',
-  'monsters-phantom',
-  'monsters-early-bat',
-  'monsters-early-kestrel',
-  'monsters-dragon',
-  'monsters-deep-griffin',
-  'monsters-late-flytrap',
-  'monsters-late-nymph',
-  'monsters-late-wraith',
-  'monsters-deep-vampire',
-  'rip-monolith',
-]);
-
-function mapKeyCode(key) {
-  if (key.length === 1) {
-    const c = key.charCodeAt(0);
-    if (c >= 32 && c <= 126) return c;
-    return 0;
+const YENDOR_WORLD_SHADER = `
+bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
+  if (shadingId == 16) {
+    float edgeFade = pow(abs(dot(N, V)), 2.9);
+    float h = clamp(localPos.y, 0.0, 1.0);
+    float bottomFade = smoothstep(0.04, 0.22, h);
+    float topFade = 1.0 - smoothstep(0.58, 1.0, h);
+    float shimmer = 0.93 + 0.07 * sin(localPos.x * 7.0 + localPos.y * 4.0 - time * 0.8);
+    float alpha = edgeFade * bottomFade * topFade * color.a * shimmer;
+    if (alpha < 0.002) discard;
+    vec3 col = pow(max(color.rgb, vec3(0.0)), vec3(2.2)) * (1.05 + 0.35 * (1.0 - h));
+    result = vec4(col * alpha, alpha);
+    return true;
   }
-  return SPECIAL_KEYS[key] || 0;
+  result = vec4(0.0);
+  return false;
+}
+`;
+
+const YENDOR_GLB_SHADER = `
+vec3 yendorEnvRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
+  vec3 abyss = vec3(0.010, 0.012, 0.018);
+  vec3 horizon = vec3(0.045, 0.056, 0.080);
+  vec3 zenith = vec3(0.095, 0.115, 0.16);
+  vec3 col = mix(abyss, horizon, smoothstep(-0.35, 0.15, d.y));
+  col = mix(col, zenith, smoothstep(0.20, 0.85, d.y));
+  float r2 = rough * rough;
+  float dk = max(dot(d, keyDir), 0.0);
+  col += keyTint * 0.48 * pow(dk, mix(36.0, 3.0, r2));
+  return col;
 }
 
-function keyMods(e) {
-  return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
-}
+bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, out vec4 result) {
+  bool isActor = (shadingId >= 24);
+  int code = isActor ? (shadingId - 24) : (shadingId - 16);
+  float actorRim = isActor ? 1.0 : 0.0;
+  bool isHud = (code == 5);
+  bool isDeepSkirt = (!isHud && worldPos.y < -0.50);
 
-async function boot() {
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
-  if (!gl) throw new Error('WebGL2 context unavailable.');
-
-  const resp = await fetch('yendor.wasm');
-  if (!resp.ok) throw new Error(`Loading yendor.wasm failed (${resp.status}). Run scripts/build.sh.`);
-  const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
-  const blood = instance.exports;
-  blood.__wasm_call_ctors?.();
-
-  const stateBytes = blood.yendor_state_bytes() >>> 0;
-  const cmdCap = blood.yendor_cmd_capacity() >>> 0;
-  const dataCap = blood.yendor_data_capacity() >>> 0;
-  const idxCap = blood.yendor_idx_capacity() >>> 0;
-
-  const statePtr = blood.blood_alloc(stateBytes, 16) >>> 0;
-  const cmdPtr = blood.blood_alloc(cmdCap * 4, 16) >>> 0;
-  const dataPtr = blood.blood_alloc(dataCap * 4, 16) >>> 0;
-  const idxPtr = blood.blood_alloc(idxCap * 4, 16) >>> 0;
-  const scorePtr = blood.blood_alloc(SCORE_INTS * 4, 16) >>> 0;
-  if (!statePtr || !cmdPtr || !dataPtr || !idxPtr || !scorePtr) {
-    throw new Error('Allocating WASM buffers failed.');
+  if (!isHud && worldPos.y < -1.85 && uMatPbr.w <= 0.0) {
+    result = vec4(0.004, 0.005, 0.008, 1.0);
+    return true;
   }
 
-  blood.yendor_init(statePtr);
+  float cavityAo = ao;
+  float inkCrevice = mix(0.14, 1.0, pow(cavityAo, 1.65));
+  vec3 nGeo = normalize(vNormal);
+  float creaseEdge = isDeepSkirt ? 0.0 : length(fwidth(nGeo));
+  float inkContour = 1.0 - smoothstep(0.20, 0.62, creaseEdge) * 0.34;
+  vec3 effN = isDeepSkirt ? (gl_FrontFacing ? nGeo : -nGeo) : N;
+  float ndv = max(dot(effN, V), 0.0);
+  vec3 matEmissive = max(emissive - vEmissive, vec3(0.0));
 
-  function loadPersistedScores() {
-    try {
+  vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
+    ? normalize(uKeyDirAmbient.xyz)
+    : normalize(vec3(-0.48, 0.78, -0.38));
+
+  if (uMatPbr.z > 0.5 && code != 4) {
+    vec3 H1 = normalize(keyDir + V);
+    float specSharp = pow(max(dot(effN, H1), 0.0), 120.0);
+    float specBroad = pow(max(dot(effN, H1), 0.0), 28.0) * 0.25;
+    float fres = pow(1.0 - ndv, 2.6);
+    vec3 glassCol = albedo * (0.20 + 0.35 * fres)
+      + vec3(1.15, 0.92, 0.90) * (specSharp * 2.2 + specBroad)
+      + vec3(0.75, 0.14, 0.14) * fres * 0.45;
+    float glassAlpha = clamp(0.14 + fres * 0.54 + specSharp * 0.80, 0.0, 0.85);
+    result = vec4(glassCol, glassAlpha);
+    return true;
+  }
+
+  if (code == 4) {
+    float hpRatio = clamp(vColor.a, 0.04, 1.0);
+    float pulseRate = mix(5.8, 2.2, smoothstep(0.15, 0.55, hpRatio));
+    float pulse = 0.88 + 0.12 * sin(time * pulseRate);
+    vec2 p = (localPos.xz - vec2(-4.08, 0.0)) * 2.85;
+    float r = length(p);
+    float diamond = max(abs(p.x), abs(p.y)) * 0.72 + (abs(p.x) + abs(p.y)) * 0.38;
+    float ripple = sin(r * 10.0 - time * 3.0) * 0.5 + 0.5;
+    float swirl = sin(p.x * 6.5 + time * 1.6) * cos(p.y * 6.5 - time * 1.3) * 0.5 + 0.5;
+    float facet = pow(max(dot(effN, normalize(vec3(-0.35, 0.86, 0.36))), 0.0), 34.0);
+    float edgeDark = smoothstep(0.95, 0.42, diamond);
+    float coreMask = smoothstep(0.88, 0.10, diamond);
+
+    vec3 deepBlood = vec3(0.055, 0.002, 0.004);
+    vec3 arterial = vec3(0.84, 0.018, 0.022);
+    vec3 hotCore = vec3(1.88, 0.11, 0.058);
+
+    float fillMask = smoothstep(0.0, 0.35, hpRatio);
+    vec3 liquid = mix(deepBlood, arterial, edgeDark * (0.45 + 0.55 * fillMask));
+    liquid += hotCore * (coreMask * (0.42 + 0.32 * ripple + 0.18 * swirl) * pulse * mix(0.32, 0.98, hpRatio));
+    liquid += matEmissive * vec3(0.92, 0.22, 0.18) * (0.40 + 0.45 * hpRatio) * pulse;
+    liquid += vec3(1.55, 0.56, 0.48) * facet * 0.75;
+    float rim = pow(1.0 - ndv, 3.2);
+    liquid += vec3(0.70, 0.04, 0.04) * rim * 0.30;
+    result = vec4(liquid * inkContour, 1.0);
+    return true;
+  }
+
+  if (code == 6) {
+    float fres = pow(1.0 - ndv, 2.4);
+    float ndl = max(dot(effN, keyDir), 0.0);
+    float wrapNdl = clamp(dot(effN, keyDir) * 0.55 + 0.45, 0.0, 1.0);
+    float foldShade = mix(0.24, 1.0, wrapNdl * inkCrevice * inkContour);
+    vec3 ghostBody = mix(vec3(0.16, 0.21, 0.30), vec3(0.80, 0.86, 0.94), foldShade) * (0.42 + 0.68 * ndl);
+    vec3 eerieGlow = vec3(0.66, 0.80, 0.96) * (0.56 * fres) * smoothstep(0.06, 0.28, localPos.y);
+    float puddleMask = smoothstep(0.01, 0.09, localPos.y);
+    vec3 outCol = mix(vec3(0.006, 0.007, 0.010), ghostBody + eerieGlow, puddleMask);
+    result = vec4(outCol + emissive * 0.60, alpha);
+    return true;
+  }
+
+  if (code == 3) {
+    float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
+    vec3 slate = mix(albedo, vec3(max(luma, 0.04)) * vec3(0.46, 0.58, 0.76), 0.70);
+    float ndl = max(dot(effN, keyDir), 0.0);
+    float mignolaNdl = mix(ndl, smoothstep(0.02, 0.28, ndl), 0.32);
+    float rim = pow(1.0 - ndv, 2.6) * max(effN.y * 0.5 + 0.5, 0.0);
+    float depthFade = smoothstep(-1.95, -0.05, worldPos.y);
+    vec3 lit = slate * inkCrevice * inkContour * (vec3(0.055, 0.075, 0.115) + vec3(0.24, 0.32, 0.46) * mignolaNdl)
+      + vec3(0.24, 0.34, 0.50) * rim * 0.36;
+    lit *= mix(0.08, 1.0, depthFade);
+    result = vec4(lit + emissive * 0.12, alpha);
+    return true;
+  }
+
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+  float gvDenom = ndv * (1.0 - k) + k;
+  vec3 f0 = mix(vec3(0.04), albedo, metallic);
+  vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
+
+  float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.08;
+  bool isDark = (code == 2);
+  bool isCrimson = (code == 1);
+
+  vec3 keyCol = isCrimson
+    ? vec3(1.18, 1.24, 1.36)
+    : isHud
+      ? vec3(1.08, 1.10, 1.16)
+      : vec3(1.34, 1.42, 1.56);
+  vec3 rimCol = isCrimson
+    ? vec3(0.68, 0.22, 0.24)
+    : isHud
+      ? vec3(0.86, 0.92, 1.02)
+      : vec3(0.88, 1.02, 1.24);
+
+  float shadow = (isHud || isDark || isDeepSkirt) ? (isDeepSkirt ? 0.25 : 1.0) : sampleShadowPcf(vShadowPos, effN, keyDir);
+  vec3 total = vec3(0.0);
+
+  if (!isDark) {
+    float rawNdl = max(dot(effN, keyDir), 0.0);
+    float termBoost = mix(1.0, smoothstep(0.02, 0.26, rawNdl) / max(rawNdl, 0.05), 0.25);
+    total += shadeGgx(keyDir, keyCol * shadow * clamp(termBoost, 0.35, 1.22), effN, V, diffBase, f0, a2, k, gvDenom);
+    vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
+    vec3 bounceCol = isCrimson
+      ? vec3(0.14, 0.16, 0.22)
+      : vec3(0.16, 0.22, 0.32);
+    total += shadeGgx(bounceDir, bounceCol * mix(0.42, 1.0, shadow), effN, V, diffBase, f0, a2, k, gvDenom);
+  }
+
+  for (int i = 0; i < 16; i++) {
+    if (i >= uLightCount) break;
+    vec4 posRad = uLightPosRad[i];
+    vec4 colInt = uLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    if (isDark && rad > 2.55) continue;
+    vec3 toL = posRad.xyz - worldPos;
+    float dist2 = dot(toL, toL);
+    float rad2 = rad * rad;
+    if (dist2 < rad2) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      float darkBoost = isDark ? 1.75 : 1.0;
+      vec3 radiance = colInt.rgb * (colInt.w * atten * 1.85 * darkBoost);
+      total += shadeGgx(L, radiance, effN, V, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+
+  float undersideFade = isHud ? 1.0 : mix(0.04, 1.0, smoothstep(-1.90, -0.04, worldPos.y));
+  vec3 hemiAmb = isDark
+    ? vec3(0.0025, 0.0032, 0.0052)
+    : isCrimson
+      ? mix(vec3(0.010, 0.012, 0.018), vec3(0.052, 0.058, 0.072), effN.y * 0.5 + 0.5)
+      : mix(vec3(0.012, 0.016, 0.024), vec3(0.068, 0.088, 0.125), effN.y * 0.5 + 0.5);
+
+  vec3 refl = reflect(-V, effN);
+  vec3 fEnv = fresnelRough(ndv, f0, roughness);
+  vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
+  vec3 specEnv = (isDark ? vec3(0.002) : yendorEnvRadiance(refl, roughness, keyDir, keyCol * 0.45))
+    * fEnv * (1.0 - roughness * 0.55) * mix(0.30, 1.0, shadow);
+
+  float fresRim = pow(1.0 - ndv, isCrimson ? 4.2 : 3.2) * smoothstep(-0.25, 0.80, effN.y) * (isDark ? 0.03 : 0.28);
+  vec3 rimLight = rimCol * fresRim * mix(0.30, 1.0, shadow) * cavityAo;
+  vec3 actorBoneRim = vec3(0.76, 0.86, 1.00) * pow(1.0 - ndv, 2.7) * smoothstep(-0.15, 0.85, effN.y) * (0.42 * actorRim) * (isDark ? 0.35 : 1.0);
+
+  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.4));
+  vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + (rimLight + actorBoneRim) * undersideFade;
+
+  float floorEmDamp = (!isHud && worldPos.y < 0.04 && effN.y > 0.75) ? 0.80 : 1.0;
+  float emBoost = (isHud ? 1.24 : isDark ? 0.88 : 1.00) * floorEmDamp;
+  vec3 rawEm = matEmissive * emBoost + vEmissive;
+  float emPeak = max(rawEm.r, max(rawEm.g, rawEm.b));
+  vec3 softEm = emPeak > 0.82 ? rawEm * ((0.82 + (emPeak - 0.82) / (1.0 + (emPeak - 0.82) * 1.05)) / max(emPeak, 1e-4)) : rawEm;
+  lit += softEm;
+
+  result = vec4(max(lit, vec3(0.0)), alpha);
+  return true;
+}
+`;
+
+let scorePtr = 0;
+
+function ensureScoreBuf(blood) {
+  if (!scorePtr) {
+    scorePtr = blood.blood_alloc(SCORE_INTS * 4, 16) >>> 0;
+  }
+  return scorePtr;
+}
+
+bootGame({
+  wasmUrl: 'yendor.wasm',
+  ffiPrefix: 'yendor',
+  manifestUrl: 'models/manifest.json',
+  fontUrl: 'textures/font-sdf.png',
+  globalName: '__yendor',
+  audioCues: AUDIO_CUES,
+  shaders: {
+    worldCustomFs: YENDOR_WORLD_SHADER,
+    glbCustomFs: YENDOR_GLB_SHADER,
+  },
+  persistence: {
+    load(blood, statePtr) {
+      const ptr = ensureScoreBuf(blood);
+      if (!ptr) return;
       const raw = localStorage.getItem(SCORES_KEY);
       if (!raw) return;
       const arr = JSON.parse(raw);
       if (!Array.isArray(arr) || arr.length === 0) return;
-      const view = new Int32Array(blood.memory.buffer, scorePtr, SCORE_INTS);
+      const view = new Int32Array(blood.memory.buffer, ptr, SCORE_INTS);
       const count = Math.min(SCORE_INTS, arr.length);
       for (let i = 0; i < count; i++) view[i] = arr[i] | 0;
-      blood.yendor_scores_import(statePtr, scorePtr, SCORE_INTS, count >>> 0);
-    } catch {}
-  }
-
-  function savePersistedScores() {
-    try {
-      const written = blood.yendor_scores_export(statePtr, scorePtr, SCORE_INTS) >>> 0;
-      const view = new Int32Array(blood.memory.buffer, scorePtr, written);
+      blood.yendor_scores_import(statePtr, ptr, SCORE_INTS, count >>> 0);
+    },
+    isDirty(blood, statePtr) {
+      return (blood.yendor_scores_dirty(statePtr) >>> 0) !== 0;
+    },
+    save(blood, statePtr) {
+      const ptr = ensureScoreBuf(blood);
+      if (!ptr) return;
+      const written = blood.yendor_scores_export(statePtr, ptr, SCORE_INTS) >>> 0;
+      const view = new Int32Array(blood.memory.buffer, ptr, written);
       localStorage.setItem(SCORES_KEY, JSON.stringify(Array.from(view)));
-    } catch {}
-  }
-
-  loadPersistedScores();
-
-  const params = new URLSearchParams(window.location.search);
-  const querySeed = parseInt(params.get('seed') || '0', 10) || 0;
-  const queryShot = params.get('shot');
-  if (queryShot !== null && queryShot !== '') {
-    const presetId = parseInt(queryShot, 10) || 0;
-    blood.yendor_debug_preset(statePtr, presetId >>> 0, querySeed >>> 0);
-  } else if (querySeed > 0) {
-    blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
-  }
-
-  const audio = createAudioShell();
-  let gpu = createGpuShell(gl, canvas, audio);
-  let contextLost = false;
-
-  async function loadAllAssets(targetGpu) {
-    const [manifestResp, fontResp] = await Promise.all([
-      fetch('models/manifest.json'),
-      fetch('textures/font-sdf.png'),
-    ]);
-    if (!fontResp.ok) {
-      throw new Error(`Loading textures/font-sdf.png failed (${fontResp.status}).`);
-    }
-    if (!manifestResp.ok) {
-      throw new Error(`Loading models/manifest.json failed (${manifestResp.status}).`);
-    }
-    const fontBitmap = await createImageBitmap(await fontResp.blob(), {
-      imageOrientation: 'none',
-      colorSpaceConversion: 'none',
-    });
-    targetGpu.setTextureImage(0, fontBitmap, 3);
-    fontBitmap.close();
-
-    const manifest = await manifestResp.json();
-    const failures = [];
-    await Promise.all(manifest.map(async entry => {
-      try {
-        const allowDs = DOUBLE_SIDED_ASSETS.has(entry.name);
-        const asset = await loadGlb(gl, entry.path, targetGpu.fallbacks, targetGpu.instanceVbo, allowDs);
-        targetGpu.setAsset(entry.id, asset);
-      } catch (err) {
-        failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }));
-    if (failures.length > 0) {
-      throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
-    }
-  }
-
-  await loadAllAssets(gpu);
-
-  canvas.addEventListener('webglcontextlost', e => {
-    e.preventDefault();
-    contextLost = true;
-    fail('WebGL2 graphics context lost. Attempting recovery...');
-  });
-
-  canvas.addEventListener('webglcontextrestored', async () => {
-    try {
-      gpu = createGpuShell(gl, canvas, audio);
-      await loadAllAssets(gpu);
-      blood.yendor_reset_gpu_uploads(statePtr);
-      window.__yendor.assetsLoaded = gpu.getAssetCount();
-      contextLost = false;
-      clearProblem();
-    } catch (err) {
-      fail(err);
-    }
-  });
-
-  let memBuf = null;
-  let memLen = 0;
-  let cmdView = null;
-  let dataView = null;
-  let idxView = null;
-
-  function syncViews() {
-    const buf = blood.memory.buffer;
-    if (buf !== memBuf || buf.byteLength !== memLen) {
-      memBuf = buf;
-      memLen = buf.byteLength;
-      cmdView = new Uint32Array(buf, cmdPtr, cmdCap);
-      dataView = new Float32Array(buf, dataPtr, dataCap);
-      idxView = new Uint32Array(buf, idxPtr, idxCap);
-    }
-  }
-
-  function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-  }
-
-  function pointerCoords(e) {
-    const rect = canvas.getBoundingClientRect();
-    const rw = rect.width || 1;
-    const rh = rect.height || 1;
-    return [
-      (e.clientX - rect.left) * (canvas.width / rw),
-      (e.clientY - rect.top) * (canvas.height / rh),
-    ];
-  }
-
-  window.addEventListener('keydown', e => {
-    audio.unlock();
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const code = mapKeyCode(e.key);
-    if (!code) return;
-    if (PREVENT_KEYS.has(e.key)) e.preventDefault();
-    blood.yendor_input_key(statePtr, code, keyMods(e), 1, e.repeat ? 1 : 0);
-  });
-
-  window.addEventListener('keyup', e => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const code = mapKeyCode(e.key);
-    if (!code) return;
-    blood.yendor_input_key(statePtr, code, keyMods(e), 0, 0);
-  });
-
-  canvas.addEventListener('pointermove', e => {
-    const [x, y] = pointerCoords(e);
-    blood.yendor_input_pointer(statePtr, 1, x, y, e.button || 0, 0);
-  });
-
-  canvas.addEventListener('pointerdown', e => {
-    audio.unlock();
-    try {
-      canvas.setPointerCapture(e.pointerId);
-    } catch {}
-    const [x, y] = pointerCoords(e);
-    blood.yendor_input_pointer(statePtr, 2, x, y, e.button || 0, 0);
-  });
-
-  canvas.addEventListener('pointerup', e => {
-    const [x, y] = pointerCoords(e);
-    blood.yendor_input_pointer(statePtr, 3, x, y, e.button || 0, 0);
-  });
-
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    const [x, y] = pointerCoords(e);
-    blood.yendor_input_pointer(statePtr, 4, x, y, 0, e.deltaY || 0);
-  }, { passive: false });
-
-  canvas.addEventListener('contextmenu', e => e.preventDefault());
-
-  window.__yendor = {
-    ready: true,
-    assetsLoaded: gpu.getAssetCount(),
-    key(code, mods = 0, down = 1, repeat = 0) {
-      blood.yendor_input_key(statePtr, code >>> 0, mods >>> 0, down ? 1 : 0, repeat ? 1 : 0);
     },
-    pointer(kind, x, y, button = 0, wheel = 0) {
-      blood.yendor_input_pointer(statePtr, kind >>> 0, x, y, button >>> 0, wheel);
-    },
-    preset(id, seed = 4207) {
-      blood.yendor_debug_preset(statePtr, id >>> 0, seed >>> 0);
-    },
-  };
-
-  let lastTime = performance.now();
-
-  function frame(now) {
-    const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
-    lastTime = now;
-    if (!contextLost) {
-      resize();
-      const written = Math.min(
-        cmdCap,
-        blood.yendor_step(
-          statePtr,
-          dt,
-          canvas.width,
-          canvas.height,
-          cmdPtr,
-          cmdCap,
-          dataPtr,
-          dataCap,
-          idxPtr,
-          idxCap,
-        ) >>> 0,
-      );
-      if (blood.yendor_scores_dirty(statePtr) >>> 0) {
-        savePersistedScores();
-      }
-      syncViews();
-      gpu.execute(cmdView, written, dataView, idxView);
+  },
+  debugHooks({ blood, statePtr }) {
+    const params = new URLSearchParams(window.location.search);
+    const querySeed = parseInt(params.get('seed') || '0', 10) || 0;
+    const queryShot = params.get('shot');
+    if (queryShot !== null && queryShot !== '') {
+      const presetId = parseInt(queryShot, 10) || 0;
+      blood.yendor_debug_preset(statePtr, presetId >>> 0, querySeed >>> 0);
+    } else if (querySeed > 0) {
+      blood.yendor_debug_preset(statePtr, 0, querySeed >>> 0);
     }
-    requestAnimationFrame(frame);
-  }
-
-  requestAnimationFrame(frame);
-}
-
-boot().catch(fail);
+    return {
+      preset(id, seed = 4207) {
+        blood.yendor_debug_preset(statePtr, id >>> 0, seed >>> 0);
+      },
+    };
+  },
+});

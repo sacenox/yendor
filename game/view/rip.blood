@@ -8,32 +8,32 @@ pub fn build_rip_eclipse_meshes(mut w: CmdWriter, mut cmd: [u32], mut data: [f32
     let segs: u32 = 48
     let r_in: f32 = 0.88
     let r_out: f32 = 1.00
-    let fwd = vec3(0.0, 0.0, 1.0)
+    let fwd = gota.math.vec3(0.0, 0.0, 1.0)
     for i in 0u32..segs {
-        let a0 = TAU * i.to_f32() / segs.to_f32()
-        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
-        let c0 = cosf(a0)
-        let s0 = sinf(a0)
-        let c1 = cosf(a1)
-        let s1 = sinf(a1)
-        let top_boost0 = 0.65 + 0.55 * clampf(s0 * 0.5 + 0.5, 0.0, 1.0)
-        let top_boost1 = 0.65 + 0.55 * clampf(s1 * 0.5 + 0.5, 0.0, 1.0)
-        let v0 = eb.vert(mut w, mut data, vec3(c0 * r_in, s0 * r_in, 0.0), fwd, top_boost0, 0.22 * top_boost0, 0.14 * top_boost0, MAT_UNLIT)
-        let v1 = eb.vert(mut w, mut data, vec3(c1 * r_in, s1 * r_in, 0.0), fwd, top_boost1, 0.22 * top_boost1, 0.14 * top_boost1, MAT_UNLIT)
-        let v2 = eb.vert(mut w, mut data, vec3(c1 * r_out, s1 * r_out, 0.0), fwd, 0.90 * top_boost1, 0.08, 0.06, MAT_UNLIT)
-        let v3 = eb.vert(mut w, mut data, vec3(c0 * r_out, s0 * r_out, 0.0), fwd, 0.90 * top_boost0, 0.08, 0.06, MAT_UNLIT)
+        let a0 = gota.math.TAU * i.to_f32() / segs.to_f32()
+        let a1 = gota.math.TAU * (i + 1).to_f32() / segs.to_f32()
+        let c0 = gota.math.cosf(a0)
+        let s0 = gota.math.sinf(a0)
+        let c1 = gota.math.cosf(a1)
+        let s1 = gota.math.sinf(a1)
+        let top_boost0 = 0.65 + 0.55 * gota.math.clampf(s0 * 0.5 + 0.5, 0.0, 1.0)
+        let top_boost1 = 0.65 + 0.55 * gota.math.clampf(s1 * 0.5 + 0.5, 0.0, 1.0)
+        let v0 = eb.vert(mut w, mut data, gota.math.vec3(c0 * r_in, s0 * r_in, 0.0), fwd, top_boost0, 0.22 * top_boost0, 0.14 * top_boost0, MAT_UNLIT)
+        let v1 = eb.vert(mut w, mut data, gota.math.vec3(c1 * r_in, s1 * r_in, 0.0), fwd, top_boost1, 0.22 * top_boost1, 0.14 * top_boost1, MAT_UNLIT)
+        let v2 = eb.vert(mut w, mut data, gota.math.vec3(c1 * r_out, s1 * r_out, 0.0), fwd, 0.90 * top_boost1, 0.08, 0.06, MAT_UNLIT)
+        let v3 = eb.vert(mut w, mut data, gota.math.vec3(c0 * r_out, s0 * r_out, 0.0), fwd, 0.90 * top_boost0, 0.08, 0.06, MAT_UNLIT)
         eb.tri(mut w, mut idx, v0, v1, v2)
         eb.tri(mut w, mut idx, v0, v2, v3)
     }
     eb.finish(mut w, mut cmd, MESH_RIP_ECLIPSE)
 
     let cb = MeshBuilder.begin(w)
-    let c_center = cb.vert(mut w, mut data, vec3(0.0, 0.0, 0.0), fwd, 0.85, 0.08, 0.06, MAT_UNLIT)
+    let c_center = cb.vert(mut w, mut data, gota.math.vec3(0.0, 0.0, 0.0), fwd, 0.85, 0.08, 0.06, MAT_UNLIT)
     for i in 0u32..segs {
-        let a0 = TAU * i.to_f32() / segs.to_f32()
-        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
-        let v0 = cb.vert(mut w, mut data, vec3(cosf(a0), sinf(a0), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
-        let v1 = cb.vert(mut w, mut data, vec3(cosf(a1), sinf(a1), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
+        let a0 = gota.math.TAU * i.to_f32() / segs.to_f32()
+        let a1 = gota.math.TAU * (i + 1).to_f32() / segs.to_f32()
+        let v0 = cb.vert(mut w, mut data, gota.math.vec3(gota.math.cosf(a0), gota.math.sinf(a0), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
+        let v1 = cb.vert(mut w, mut data, gota.math.vec3(gota.math.cosf(a1), gota.math.sinf(a1), 0.0), fwd, 0.0, 0.0, 0.0, MAT_UNLIT)
         cb.tri(mut w, mut idx, c_center, v0, v1)
     }
     cb.finish(mut w, mut cmd, MESH_RIP_CORONA)
@@ -64,38 +64,38 @@ pub fn emit_rip_monolith_frame(
     fh: f32,
 ) -> u32 {
     let is_win = sim.end_state == END_VICTORY
-    let aspect = fw / maxf(fh, 1.0)
+    let aspect = fw / gota.math.maxf(fh, 1.0)
     let stacked = rip_is_stacked(fw, fh)
     let eye_z = if stacked {
-        11.2 / maxf(aspect, 0.72)
+        11.2 / gota.math.maxf(aspect, 0.72)
     } else if aspect < 1.55 {
-        7.35 * (1.58 / maxf(aspect, 1.05))
+        7.35 * (1.58 / gota.math.maxf(aspect, 1.05))
     } else {
         7.35
     }
     let eye_y = if stacked { 1.35 } else { 2.02 }
     let target_y = if stacked { 0.45 } else { 1.72 }
-    let eye = vec3(0.0, eye_y, eye_z)
-    let target = vec3(0.0, target_y, 0.0)
-    let proj = mat4_perspective(36.0 * DEG_TO_RAD, aspect, 0.5, 60.0)
-    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
-    let vp = mat4_mul(proj, view)
+    let eye = gota.math.vec3(0.0, eye_y, eye_z)
+    let target = gota.math.vec3(0.0, target_y, 0.0)
+    let proj = gota.math.mat4_perspective(36.0 * gota.math.DEG_TO_RAD, aspect, 0.5, 60.0)
+    let view = gota.math.mat4_look_at(eye, target, gota.math.vec3(0.0, 1.0, 0.0))
+    let vp = gota.math.mat4_mul(proj, view)
 
     w.emit_clear(mut cmd, mut data, 0.008, 0.004, 0.006, 1.0)
-    let key_dir = vec3(-0.34, 0.68, 0.64).normalize()
-    w.emit_camera(mut cmd, mut data, vp, eye, elapsed, key_dir, 0.14, 0.0, 0.0, 1.08)
+    let key_dir = gota.math.vec3(-0.34, 0.68, 0.64).normalize()
+    w.emit_camera(mut cmd, mut data, vp, eye, elapsed, key_dir, 0.14, 0.0, 1.08)
 
     let ec = rip_eclipse_center()
     let l_off = w.data_len.to_u32()
     let l_cnt: u32 = 0
-    let pulse = 0.92 + 0.08 * sinf(elapsed * 2.2)
+    let pulse = 0.92 + 0.08 * gota.math.sinf(elapsed * 2.2)
     if w.push_light(mut data, ec.x, ec.y + 0.35, ec.z + 0.4, 8.5, 1.0, 0.16, 0.12, 2.8 * pulse) { l_cnt += 1 }
     if w.push_light(mut data, -1.05, 1.15, 0.65, 3.6, 1.0, 0.72, 0.40, 1.9) { l_cnt += 1 }
     if w.push_light(mut data, 1.05, 1.25, 0.65, 3.6, 1.0, 0.28, 0.18, 2.0) { l_cnt += 1 }
     if w.push_light(mut data, 0.0, 1.65, 2.45, 5.4, 0.84, 0.90, 0.98, 1.55) { l_cnt += 1 }
     w.emit_lights(mut cmd, l_cnt, l_off)
 
-    let cor_m = mat4_mul(mat4_translation(ec.x, ec.y, ec.z - 0.18), mat4_scale(2.80, 2.80, 1.0))
+    let cor_m = gota.math.mat4_mul(gota.math.mat4_translation(ec.x, ec.y, ec.z - 0.18), gota.math.mat4_scale(2.80, 2.80, 1.0))
     w.emit_draw_mesh(
         mut cmd, mut data, MESH_RIP_CORONA, FLAG_ADDITIVE | FLAG_DOUBLE_SIDED, cor_m,
         if is_win { 0.95 } else { 0.92 },
@@ -105,7 +105,7 @@ pub fn emit_rip_monolith_frame(
         0.0, 0.0, 0.0, MAT_UNLIT,
     )
 
-    let ring_m = mat4_mul(mat4_translation(ec.x, ec.y, ec.z), mat4_scale(1.18, 1.18, 1.0))
+    let ring_m = gota.math.mat4_mul(gota.math.mat4_translation(ec.x, ec.y, ec.z), gota.math.mat4_scale(1.18, 1.18, 1.0))
     w.emit_draw_mesh(
         mut cmd, mut data, MESH_RIP_ECLIPSE, FLAG_DOUBLE_SIDED, ring_m,
         1.0,
@@ -119,7 +119,7 @@ pub fn emit_rip_monolith_frame(
     )
 
     w.emit_draw_asset(
-        mut cmd, mut data, ASSET_RIP_MONOLITH, 0xffffffff, 0, mat4_identity(),
+        mut cmd, mut data, ASSET_RIP_MONOLITH, 0xffffffff, 0, gota.math.mat4_identity(),
         1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_LIT_BONE,
     )
 
@@ -130,22 +130,22 @@ pub fn emit_rip_monolith_frame(
 
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_RELIC_POTION, 0xffffffff, 0,
-        mat4_trs(a0, 0.25, vec3(0.86, 0.86, 0.86)),
+        gota.math.mat4_trs(a0, 0.25, gota.math.vec3(0.86, 0.86, 0.86)),
         1.0, 1.0, 1.0, 1.0, 0.16, 0.02, 0.02, MAT_LIT_CRIMSON,
     )
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_RELIC_SCROLL, 0xffffffff, 0,
-        mat4_trs(a1, -0.18, vec3(0.86, 0.86, 0.86)),
+        gota.math.mat4_trs(a1, -0.18, gota.math.vec3(0.86, 0.86, 0.86)),
         1.0, 1.0, 1.0, 1.0, 0.02, 0.02, 0.02, MAT_LIT_BONE,
     )
     w.emit_draw_asset(
         mut cmd, mut data, if is_win { ASSET_GEAR_AMULET } else { ASSET_GEAR_WEAPON }, 0xffffffff, 0,
-        mat4_trs(a2, 0.35, vec3(0.84, 0.84, 0.84)),
+        gota.math.mat4_trs(a2, 0.35, gota.math.vec3(0.84, 0.84, 0.84)),
         1.0, 1.0, 1.0, 1.0, if is_win { 0.35 } else { 0.05 }, 0.04, 0.04, if is_win { MAT_LIT_CRIMSON } else { MAT_LIT_BONE },
     )
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_RELIC_GOLD, 0xffffffff, 0,
-        mat4_trs(a3, -0.35, vec3(0.88, 0.88, 0.88)),
+        gota.math.mat4_trs(a3, -0.35, gota.math.vec3(0.88, 0.88, 0.88)),
         1.0, 1.0, 1.0, 1.0, 0.04, 0.03, 0.01, MAT_LIT_BONE,
     )
 
@@ -155,20 +155,20 @@ pub fn emit_rip_monolith_frame(
     let q: u32 = 0
 
     let ef = rip_epitaph_face()
-    let (mx0, my0) = project_screen(vp, vec3(ef.x0, ef.y1, ef.z), fw, fh)
-    let (mx1, my1) = project_screen(vp, vec3(ef.x1, ef.y0, ef.z), fw, fh)
+    let (mx0, my0) = gota.math.project_screen(vp, gota.math.vec3(ef.x0, ef.y1, ef.z), fw, fh)
+    let (mx1, my1) = gota.math.project_screen(vp, gota.math.vec3(ef.x1, ef.y0, ef.z), fw, fh)
     let mcx = (mx0 + mx1) * 0.5
-    let mtop = minf(my0, my1)
-    let mw = maxf(absf(mx1 - mx0), 150.0)
-    let mh = maxf(absf(my1 - my0), 160.0)
+    let mtop = gota.math.minf(my0, my1)
+    let mw = gota.math.maxf(gota.math.absf(mx1 - mx0), 150.0)
+    let mh = gota.math.maxf(gota.math.absf(my1 - my0), 160.0)
 
     let h1 = if is_win { "A TOTAL WINNER" } else { "REST IN PEACE" }
-    let h1_sz = clampf(mw * 0.105, 13.0, 19.0)
+    let h1_sz = gota.math.clampf(mw * 0.105, 13.0, 19.0)
     let h1_w = text_width_str(h1, h1_sz)
     q += emit_text(mut w, mut data, h1, mcx - h1_w * 0.5, mtop + mh * 0.12, h1_sz, 0.94, 0.90, 0.84, 0.98)
 
     let h2 = "WANDERER"
-    let h2_sz = clampf(mw * 0.165, 18.0, 29.0)
+    let h2_sz = gota.math.clampf(mw * 0.165, 18.0, 29.0)
     let h2_w = text_width_str(h2, h2_sz)
     q += emit_text(mut w, mut data, h2, mcx - h2_w * 0.5, mtop + mh * 0.27, h2_sz, 0.98, 0.95, 0.89, 0.99)
 
@@ -180,9 +180,9 @@ pub fn emit_rip_monolith_frame(
     } else {
         sim.format_killer_line(sim.killer_kind, mut kbuf)
     }
-    let k_sz = clampf(mw * 0.082, 10.5, 14.0)
+    let k_sz = gota.math.clampf(mw * 0.082, 10.5, 14.0)
     let k_tw = text_width_bytes(kbuf, klen, k_sz)
-    let k_eff = if k_tw > mw * 0.90 { k_sz * (mw * 0.90) / maxf(k_tw, 1.0) } else { k_sz }
+    let k_eff = if k_tw > mw * 0.90 { k_sz * (mw * 0.90) / gota.math.maxf(k_tw, 1.0) } else { k_sz }
     let k_ew = text_width_bytes(kbuf, klen, k_eff)
     q += emit_text_bytes(mut w, mut data, kbuf, klen, mcx - k_ew * 0.5, mtop + mh * 0.54, k_eff, 0.96, 0.32, 0.30, 0.98)
 
@@ -193,9 +193,9 @@ pub fn emit_rip_monolith_frame(
     dlen = fmt_push_str(mut dbuf, dlen, "  |  ")
     dlen = fmt_push_i32(mut dbuf, dlen, sim.final_score)
     dlen = fmt_push_str(mut dbuf, dlen, " GOLD")
-    let d_sz = clampf(mw * 0.076, 10.0, 13.5)
+    let d_sz = gota.math.clampf(mw * 0.076, 10.0, 13.5)
     let d_tw = text_width_bytes(dbuf, dlen, d_sz)
-    let d_eff = if d_tw > mw * 0.90 { d_sz * (mw * 0.90) / maxf(d_tw, 1.0) } else { d_sz }
+    let d_eff = if d_tw > mw * 0.90 { d_sz * (mw * 0.90) / gota.math.maxf(d_tw, 1.0) } else { d_sz }
     let d_ew = text_width_bytes(dbuf, dlen, d_eff)
     q += emit_text_bytes(mut w, mut data, dbuf, dlen, mcx - d_ew * 0.5, mtop + mh * 0.68, d_eff, 0.88, 0.84, 0.78, 0.96)
 
@@ -210,9 +210,9 @@ pub fn emit_rip_monolith_frame(
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active != 0 { active_items += 1 }
     }
-    let avail_h = maxf(100.0, pack_r.h - 76.0)
-    let row_pitch = minf(24.0, avail_h / maxf(active_items.to_f32(), 1.0))
-    let base_sz = clampf(row_pitch * 0.62, 8.5, 11.5)
+    let avail_h = gota.math.maxf(100.0, pack_r.h - 76.0)
+    let row_pitch = gota.math.minf(24.0, avail_h / gota.math.maxf(active_items.to_f32(), 1.0))
+    let base_sz = gota.math.clampf(row_pitch * 0.62, 8.5, 11.5)
     let p_row: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active == 0 { continue }
@@ -226,16 +226,16 @@ pub fn emit_rip_monolith_frame(
         for k in 0u64..ilen { nlen = fmt_push_byte(mut nbuf, nlen, ibuf[k]) }
         let max_w = pack_r.w - 38.0
         let tw = text_width_bytes(nbuf, nlen, base_sz)
-        let esz = if tw > max_w { base_sz * max_w / maxf(tw, 1.0) } else { base_sz }
+        let esz = if tw > max_w { base_sz * max_w / gota.math.maxf(tw, 1.0) } else { base_sz }
         let (cr, cg, cb) = item_badge_color(sim.pack[i].kind)
-        q += emit_text_bytes(mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, esz, lerpf(0.88, cr, 0.35), lerpf(0.85, cg, 0.35), lerpf(0.80, cb, 0.35), 0.95)
+        q += emit_text_bytes(mut w, mut data, nbuf, nlen, pack_r.x + 20.0, ry, esz, gota.math.lerpf(0.88, cr, 0.35), gota.math.lerpf(0.85, cg, 0.35), gota.math.lerpf(0.80, cb, 0.35), 0.95)
         p_row += 1
     }
 
     let score_r = rip_score_panel_rect(fw, fh)
     q += emit_stone_tablet(mut w, mut data, score_r, true)
     q += emit_text(mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, 14.5, 0.93, 0.90, 0.84, 0.98)
-    let score_pitch = minf(34.0, maxf(18.0, (score_r.h - 78.0) / 10.0))
+    let score_pitch = gota.math.minf(34.0, gota.math.maxf(18.0, (score_r.h - 78.0) / 10.0))
     let s_row: i32 = 0
     for i in 0u64..10u64 {
         let sc = sim.scores[i]
@@ -248,7 +248,7 @@ pub fn emit_rip_monolith_frame(
             sc.score == sim.final_score && sc.level == match_lvl && sc.end_kind == sim.end_state
         }
         if is_cur {
-            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 3.0, score_r.w - 32.0, minf(26.0, score_pitch - 2.0), 0.28, 0.055, 0.07, 0.88)
+            q += w.push_solid_quad(mut data, score_r.x + 16.0, ry - 3.0, score_r.w - 32.0, gota.math.minf(26.0, score_pitch - 2.0), 0.28, 0.055, 0.07, 0.88)
         }
         let sbuf = [0u8; 80]
         let slen: u64 = 0
@@ -266,7 +266,7 @@ pub fn emit_rip_monolith_frame(
         let max_w = score_r.w - 38.0
         let sz: f32 = 12.0
         let tw = text_width_bytes(sbuf, slen, sz)
-        let esz = if tw > max_w { sz * max_w / maxf(tw, 1.0) } else { sz }
+        let esz = if tw > max_w { sz * max_w / gota.math.maxf(tw, 1.0) } else { sz }
         q += emit_text_bytes(
             mut w, mut data, sbuf, slen, score_r.x + 20.0, ry + 3.0, esz,
             if sc.end_kind == END_VICTORY { 0.98 } else if is_cur { 0.98 } else { 0.86 },

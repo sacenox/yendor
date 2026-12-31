@@ -23,6 +23,13 @@ const MAX_ASSETS = 128;
 const MAX_BONES = 16;
 const SHADOW_SIZE = 2048;
 
+const IDENTITY_MAT4 = new Float32Array([
+  1, 0, 0, 0,
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+]);
+
 const SHADOW_STATIC_VS = `#version 300 es
 precision highp float;
 
@@ -96,6 +103,7 @@ layout(location = 3) in float aMat;
 
 uniform mat4 uViewProj;
 uniform mat4 uModel;
+uniform mat4 uLightViewProj;
 uniform vec4 uTint;
 uniform vec4 uEmissiveMat;
 
@@ -105,6 +113,7 @@ out vec3 vNormal;
 out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
+out vec4 vShadowPos;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
@@ -118,10 +127,20 @@ void main() {
   vColor = vec4(aColor * uTint.rgb, uTint.a);
   vEmissive = uEmissiveMat.rgb;
   vMat = uEmissiveMat.w >= 0.0 ? uEmissiveMat.w : aMat;
+  vShadowPos = uLightViewProj * wp;
 }
 `;
 
-const WORLD3D_FS = `#version 300 es
+const DEFAULT_WORLD_CUSTOM_HOOK = `
+bool evalCustomWorldShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec4 color, vec3 emissive, float time, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+`;
+
+function buildWorldFs(customHook) {
+  const hook = typeof customHook === 'string' && customHook.trim() ? customHook : DEFAULT_WORLD_CUSTOM_HOOK;
+  return `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
@@ -130,43 +149,129 @@ in vec3 vNormal;
 in vec4 vColor;
 in vec3 vEmissive;
 in float vMat;
+in vec4 vShadowPos;
 
 uniform vec4 uCamPosTime;
 uniform vec4 uKeyDirAmbient;
+uniform vec4 uShadowParams;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[16];
+uniform vec4 uLightColInt[16];
+uniform sampler2D uShadowMap;
 
 out vec4 fragColor;
 
-void main() {
-  int matId = int(floor(vMat + 0.5));
-  float t = uCamPosTime.w;
+const float INV_PI = 0.31830988618;
 
-  if (matId == 5) {
-    vec3 N = normalize(vNormal);
-    vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
-    float edgeFade = pow(abs(dot(N, V)), 2.9);
-    float h = clamp(vLocalPos.y, 0.0, 1.0);
-    float bottomFade = smoothstep(0.04, 0.22, h);
-    float topFade = 1.0 - smoothstep(0.58, 1.0, h);
-    float shimmer = 0.93 + 0.07 * sin(vLocalPos.x * 7.0 + vLocalPos.y * 4.0 - t * 0.8);
-    float alpha = edgeFade * bottomFade * topFade * vColor.a * shimmer;
-    if (alpha < 0.002) discard;
-    vec3 col = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2)) * (1.05 + 0.35 * (1.0 - h));
-    fragColor = vec4(col * alpha, alpha);
-    return;
-  }
+float pow5(float x) {
+  float x2 = x * x;
+  return x2 * x2 * x;
+}
 
-  vec3 lin = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2));
-  if (matId == 8) {
-    fragColor = vec4(lin + vEmissive, vColor.a);
-    return;
-  }
-  vec3 N = normalize(vNormal);
-  vec3 L = length(uKeyDirAmbient.xyz) > 0.001 ? normalize(uKeyDirAmbient.xyz) : normalize(vec3(-0.48, 0.78, -0.38));
+vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+  return f0 + (1.0 - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
+}
+
+vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, float a2, float k, float gvDenom) {
+  float ndl = max(dot(n, l), 0.0);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(v + l);
+  float ndh = max(dot(n, h), 0.0);
+  float vdh = max(dot(v, h), 0.0);
+  vec3 f = fresnelSchlick(vdh, f0);
+  float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+  float omk = 1.0 - k;
+  float dVis = (a2 * 0.25) / (max(3.14159265 * dd * dd, 1e-6) * max(gvDenom * (ndl * omk + k), 1e-5));
+  return ((1.0 - f) * diffBase + dVis * f) * (radiance * ndl);
+}
+
+float sampleShadowPcf(vec4 shadowPos, vec3 N, vec3 L) {
+  if (uShadowParams.y <= 0.001) return 1.0;
   float ndl = max(dot(N, L), 0.0);
-  vec3 col = lin * (0.12 + 0.88 * ndl) + vEmissive;
-  fragColor = vec4(col, vColor.a);
+  if (ndl <= 0.01) return 1.0 - uShadowParams.y;
+  vec3 proj = shadowPos.xyz / max(shadowPos.w, 1e-5);
+  proj = proj * 0.5 + 0.5;
+  float edgeX = smoothstep(0.0, 0.05, proj.x) * (1.0 - smoothstep(0.95, 1.0, proj.x));
+  float edgeY = smoothstep(0.0, 0.05, proj.y) * (1.0 - smoothstep(0.95, 1.0, proj.y));
+  float edgeFade = edgeX * edgeY;
+  if (edgeFade <= 0.001 || proj.z > 0.999) return 1.0;
+  float bias = max(uShadowParams.x * (1.0 - ndl) * 1.35, uShadowParams.x * 0.36);
+  vec2 texel = vec2(1.0 / 2048.0);
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      float depth = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel * 1.2).r;
+      lit += (proj.z - bias <= depth) ? 1.0 : 0.0;
+    }
+  }
+  lit /= 9.0;
+  return mix(1.0, lit, uShadowParams.y * edgeFade);
+}
+
+${hook}
+
+void main() {
+  int shadingId = int(floor(vMat + 0.5));
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
+
+  if (shadingId >= 16) {
+    vec4 customOut;
+    if (evalCustomWorldShading(shadingId, vWorldPos, vLocalPos, N, V, vColor, vEmissive, uCamPosTime.w, customOut)) {
+      fragColor = customOut;
+      return;
+    }
+  }
+
+  vec3 albedo = pow(max(vColor.rgb, vec3(0.0)), vec3(2.2));
+  if (shadingId == 1) {
+    fragColor = vec4(albedo + vEmissive, vColor.a);
+    return;
+  }
+
+  vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001
+    ? normalize(uKeyDirAmbient.xyz)
+    : normalize(vec3(-0.48, 0.78, -0.38));
+  float amb = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.08;
+  float roughness = 0.34;
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+  float ndv = max(dot(N, V), 0.0);
+  float gvDenom = ndv * (1.0 - k) + k;
+  vec3 f0 = vec3(0.045);
+  vec3 diffBase = albedo * INV_PI;
+  float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
+
+  vec3 total = shadeGgx(keyDir, vec3(1.55, 1.58, 1.66) * shadow, N, V, diffBase, f0, a2, k, gvDenom);
+  vec3 bounceDir = normalize(vec3(0.55, 0.38, 0.62));
+  total += shadeGgx(bounceDir, vec3(0.22, 0.28, 0.38) * mix(0.45, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
+
+  for (int i = 0; i < 16; i++) {
+    if (i >= uLightCount) break;
+    vec4 posRad = uLightPosRad[i];
+    vec4 colInt = uLightColInt[i];
+    float rad = max(posRad.w, 0.001);
+    vec3 toL = posRad.xyz - vWorldPos;
+    float dist2 = dot(toL, toL);
+    if (dist2 < rad * rad) {
+      float dist = sqrt(dist2);
+      vec3 L = toL / max(dist, 0.0001);
+      float ratio = dist / rad;
+      float window = max(1.0 - ratio * ratio, 0.0);
+      float atten = (window * window) / (1.0 + 0.55 * dist2);
+      total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), N, V, diffBase, f0, a2, k, gvDenom);
+    }
+  }
+
+  vec3 hemi = mix(vec3(0.018, 0.022, 0.032), vec3(0.075, 0.095, 0.135), N.y * 0.5 + 0.5);
+  float rim = pow(1.0 - ndv, 3.2) * smoothstep(-0.2, 0.85, N.y) * 0.22;
+  vec3 lit = albedo * hemi * (amb * 6.0) + total + vec3(0.75, 0.85, 1.0) * rim * mix(0.35, 1.0, shadow) + vEmissive;
+  fragColor = vec4(max(lit, vec3(0.0)), vColor.a);
 }
 `;
+}
 
 const GLB3D_VS = `#version 300 es
 precision highp float;
@@ -191,7 +296,6 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
-out float vActorRim;
 
 void main() {
   mat4 worldMat = uModel * uPartModel;
@@ -209,7 +313,6 @@ void main() {
   vEmissive = uEmissiveMat.rgb;
   vMat = uEmissiveMat.w;
   vShadowPos = uLightViewProj * wp;
-  vActorRim = 0.0;
 }
 `;
 
@@ -236,7 +339,6 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
-out float vActorRim;
 
 void main() {
   vec4 lp = uPartModel * vec4(aPos, 1.0);
@@ -269,7 +371,6 @@ void main() {
   vEmissive = col * iColorEmissive.a;
   vMat = iScaleMat.w;
   vShadowPos = uLightViewProj * vec4(wp, 1.0);
-  vActorRim = 0.0;
 }
 `;
 
@@ -299,7 +400,6 @@ out vec4 vColor;
 out vec3 vEmissive;
 out float vMat;
 out vec4 vShadowPos;
-out float vActorRim;
 
 void main() {
   ivec4 j = clamp(ivec4(aJoints + 0.5), ivec4(0), ivec4(15));
@@ -327,11 +427,19 @@ void main() {
   vEmissive = uEmissiveMat.rgb;
   vMat = uEmissiveMat.w;
   vShadowPos = uLightViewProj * wp;
-  vActorRim = 1.0;
 }
 `;
 
-const GLB3D_FS = `#version 300 es
+const DEFAULT_GLB_CUSTOM_HOOK = `
+bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, vec3 V, vec3 albedo, float alpha, vec3 emissive, float ao, float metallic, float roughness, float time, out vec4 result) {
+  result = vec4(0.0);
+  return false;
+}
+`;
+
+function buildGlbFs(customHook) {
+  const hook = typeof customHook === 'string' && customHook.trim() ? customHook : DEFAULT_GLB_CUSTOM_HOOK;
+  return `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
@@ -342,7 +450,6 @@ in vec4 vColor;
 in vec3 vEmissive;
 in float vMat;
 in vec4 vShadowPos;
-in float vActorRim;
 
 uniform vec4 uCamPosTime;
 uniform vec4 uKeyDirAmbient;
@@ -416,9 +523,7 @@ float sampleShadowPcf(vec4 shadowPos, vec3 N, vec3 L) {
   float edgeX = smoothstep(0.0, 0.06, proj.x) * (1.0 - smoothstep(0.94, 1.0, proj.x));
   float edgeY = smoothstep(0.0, 0.06, proj.y) * (1.0 - smoothstep(0.94, 1.0, proj.y));
   float edgeFade = edgeX * edgeY;
-  if (edgeFade <= 0.001 || proj.z > 0.999) {
-    return 1.0;
-  }
+  if (edgeFade <= 0.001 || proj.z > 0.999) return 1.0;
   float bias = max(uShadowParams.x * (1.0 - ndl) * 1.35, uShadowParams.x * 0.36);
   vec2 texel = vec2(1.0 / 2048.0);
   float lit = 0.0;
@@ -433,27 +538,22 @@ float sampleShadowPcf(vec4 shadowPos, vec3 N, vec3 L) {
 }
 
 vec3 envRadiance(vec3 d, float rough, vec3 keyDir, vec3 keyTint) {
-  vec3 abyss = vec3(0.010, 0.012, 0.018);
-  vec3 horizon = vec3(0.045, 0.056, 0.080);
-  vec3 zenith = vec3(0.095, 0.115, 0.16);
-  vec3 col = mix(abyss, horizon, smoothstep(-0.35, 0.15, d.y));
+  vec3 ground = vec3(0.014, 0.016, 0.022);
+  vec3 horizon = vec3(0.055, 0.068, 0.095);
+  vec3 zenith = vec3(0.11, 0.13, 0.18);
+  vec3 col = mix(ground, horizon, smoothstep(-0.35, 0.15, d.y));
   col = mix(col, zenith, smoothstep(0.20, 0.85, d.y));
   float r2 = rough * rough;
   float dk = max(dot(d, keyDir), 0.0);
-  col += keyTint * 0.48 * pow(dk, mix(36.0, 3.0, r2));
+  col += keyTint * 0.45 * pow(dk, mix(36.0, 3.0, r2));
   return col;
 }
 
-void main() {
-  int matId = int(floor(vMat + 0.5));
-  float time = uCamPosTime.w;
-  bool isHud = (matId == 6);
-  bool isDeepSkirt = (!isHud && vWorldPos.y < -0.50);
+${hook}
 
-  if (!isHud && vWorldPos.y < -1.85 && uMatPbr.w <= 0.0) {
-    fragColor = vec4(0.004, 0.005, 0.008, 1.0);
-    return;
-  }
+void main() {
+  int shadingId = int(floor(vMat + 0.5));
+  float time = uCamPosTime.w;
 
   vec4 baseTex = texture(uBaseMap, vUv);
   float alpha = baseTex.a * uBaseColor.a * vColor.a;
@@ -461,78 +561,31 @@ void main() {
 
   vec3 albedo = baseTex.rgb * uBaseColor.rgb * vColor.rgb;
   vec3 orm = texture(uMrMap, vUv).rgb;
-  float cavityAo = clamp(orm.r, 0.0, 1.0);
-  float inkCrevice = mix(0.14, 1.0, pow(cavityAo, 1.65));
+  float ao = clamp(orm.r, 0.0, 1.0);
   float metallic = clamp(uMatPbr.x * orm.b, 0.0, 1.0);
   float roughness = clamp(uMatPbr.y * orm.g, 0.08, 1.0);
 
   vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
   vec3 totalEmissive = matEmissive + vEmissive;
 
-  vec3 nGeo = normalize(vNormal);
-  float creaseEdge = isDeepSkirt ? 0.0 : length(fwidth(nGeo));
-  float inkContour = 1.0 - smoothstep(0.20, 0.62, creaseEdge) * 0.34;
-  vec3 N = nGeo;
+  vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
-  if (!isDeepSkirt && uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
+  if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
     N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
   }
   vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
   float ndv = max(dot(N, V), 0.0);
 
-  if (uMatPbr.z > 0.5 && matId != 4) {
-    vec3 keyDirG = length(uKeyDirAmbient.xyz) > 0.001 ? normalize(uKeyDirAmbient.xyz) : normalize(vec3(-0.48, 0.78, -0.38));
-    vec3 H1 = normalize(keyDirG + V);
-    float specSharp = pow(max(dot(N, H1), 0.0), 120.0);
-    float specBroad = pow(max(dot(N, H1), 0.0), 28.0) * 0.25;
-    float fres = pow(1.0 - ndv, 2.6);
-    vec3 glassCol = albedo * (0.20 + 0.35 * fres)
-      + vec3(1.15, 0.92, 0.90) * (specSharp * 2.2 + specBroad)
-      + vec3(0.75, 0.14, 0.14) * fres * 0.45;
-    float glassAlpha = clamp(0.14 + fres * 0.54 + specSharp * 0.80, 0.0, 0.85);
-    fragColor = vec4(glassCol, glassAlpha);
-    return;
+  if (shadingId >= 16) {
+    vec4 customOut;
+    if (evalCustomGlbShading(shadingId, vWorldPos, vLocalPos, N, V, albedo, alpha, totalEmissive, ao, metallic, roughness, time, customOut)) {
+      fragColor = customOut;
+      return;
+    }
   }
 
-  if (matId == 4) {
-    float hpRatio = clamp(vColor.a, 0.04, 1.0);
-    float pulseRate = mix(5.8, 2.2, smoothstep(0.15, 0.55, hpRatio));
-    float pulse = 0.88 + 0.12 * sin(time * pulseRate);
-    vec2 p = (vLocalPos.xz - vec2(-4.08, 0.0)) * 2.85;
-    float r = length(p);
-    float diamond = max(abs(p.x), abs(p.y)) * 0.72 + (abs(p.x) + abs(p.y)) * 0.38;
-    float ripple = sin(r * 10.0 - time * 3.0) * 0.5 + 0.5;
-    float swirl = sin(p.x * 6.5 + time * 1.6) * cos(p.y * 6.5 - time * 1.3) * 0.5 + 0.5;
-    float facet = pow(max(dot(N, normalize(vec3(-0.35, 0.86, 0.36))), 0.0), 34.0);
-    float edgeDark = smoothstep(0.95, 0.42, diamond);
-    float coreMask = smoothstep(0.88, 0.10, diamond);
-
-    vec3 deepBlood = vec3(0.055, 0.002, 0.004);
-    vec3 arterial = vec3(0.84, 0.018, 0.022);
-    vec3 hotCore = vec3(1.88, 0.11, 0.058);
-
-    float fillMask = smoothstep(0.0, 0.35, hpRatio);
-    vec3 liquid = mix(deepBlood, arterial, edgeDark * (0.45 + 0.55 * fillMask));
-    liquid += hotCore * (coreMask * (0.42 + 0.32 * ripple + 0.18 * swirl) * pulse * mix(0.32, 0.98, hpRatio));
-    liquid += matEmissive * vec3(0.92, 0.22, 0.18) * (0.40 + 0.45 * hpRatio) * pulse;
-    liquid += vec3(1.55, 0.56, 0.48) * facet * 0.75;
-    float rim = pow(1.0 - ndv, 3.2);
-    liquid += vec3(0.70, 0.04, 0.04) * rim * 0.30;
-    fragColor = vec4(liquid * inkContour, 1.0);
-    return;
-  }
-
-  if (matId == 7) {
-    float fres = pow(1.0 - ndv, 2.4);
-    vec3 keyDir = length(uKeyDirAmbient.xyz) > 0.001 ? normalize(uKeyDirAmbient.xyz) : normalize(vec3(-0.48, 0.78, -0.38));
-    float ndl = max(dot(N, keyDir), 0.0);
-    float wrapNdl = clamp(dot(N, keyDir) * 0.55 + 0.45, 0.0, 1.0);
-    float foldShade = mix(0.24, 1.0, wrapNdl * inkCrevice * inkContour);
-    vec3 ghostBody = mix(vec3(0.16, 0.21, 0.30), vec3(0.80, 0.86, 0.94), foldShade) * (0.42 + 0.68 * ndl);
-    vec3 eerieGlow = vec3(0.66, 0.80, 0.96) * (0.56 * fres) * smoothstep(0.06, 0.28, vLocalPos.y);
-    float puddleMask = smoothstep(0.01, 0.09, vLocalPos.y);
-    vec3 outCol = mix(vec3(0.006, 0.007, 0.010), ghostBody + eerieGlow, puddleMask);
-    fragColor = vec4(outCol + totalEmissive * 0.60, alpha);
+  if (shadingId == 1) {
+    fragColor = vec4(albedo + totalEmissive, alpha);
     return;
   }
 
@@ -540,17 +593,16 @@ void main() {
     ? normalize(uKeyDirAmbient.xyz)
     : normalize(vec3(-0.48, 0.78, -0.38));
 
-  if (matId == 3) {
-    float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
-    vec3 slate = mix(albedo, vec3(max(luma, 0.04)) * vec3(0.46, 0.58, 0.76), 0.70);
-    float ndl = max(dot(N, keyDir), 0.0);
-    float mignolaNdl = mix(ndl, smoothstep(0.02, 0.28, ndl), 0.32);
-    float rim = pow(1.0 - ndv, 2.6) * max(N.y * 0.5 + 0.5, 0.0);
-    float depthFade = smoothstep(-1.95, -0.05, vWorldPos.y);
-    vec3 lit = slate * inkCrevice * inkContour * (vec3(0.055, 0.075, 0.115) + vec3(0.24, 0.32, 0.46) * mignolaNdl)
-      + vec3(0.24, 0.34, 0.50) * rim * 0.36;
-    lit *= mix(0.08, 1.0, depthFade);
-    fragColor = vec4(lit + totalEmissive * 0.12, alpha);
+  if (uMatPbr.z > 0.5) {
+    vec3 H1 = normalize(keyDir + V);
+    float specSharp = pow(max(dot(N, H1), 0.0), 120.0);
+    float specBroad = pow(max(dot(N, H1), 0.0), 28.0) * 0.25;
+    float fres = pow(1.0 - ndv, 2.6);
+    vec3 glassCol = albedo * (0.20 + 0.35 * fres)
+      + vec3(1.10, 1.05, 1.02) * (specSharp * 2.0 + specBroad)
+      + totalEmissive;
+    float glassAlpha = clamp(0.16 + fres * 0.54 + specSharp * 0.75, 0.0, 0.88);
+    fragColor = vec4(glassCol, glassAlpha);
     return;
   }
 
@@ -561,87 +613,43 @@ void main() {
   float gvDenom = ndv * (1.0 - k) + k;
   vec3 f0 = mix(vec3(0.04), albedo, metallic);
   vec3 diffBase = (1.0 - metallic) * albedo * INV_PI;
-
   float ambStrength = uKeyDirAmbient.w > 0.001 ? uKeyDirAmbient.w : 0.08;
-  bool isDark = (matId == 2);
-  bool isCrimson = (matId == 1);
+  float shadow = sampleShadowPcf(vShadowPos, N, keyDir);
 
-  vec3 keyCol = isCrimson
-    ? vec3(1.18, 1.24, 1.36)
-    : isHud
-      ? vec3(1.08, 1.10, 1.16)
-      : vec3(1.34, 1.42, 1.56);
-  vec3 rimCol = isCrimson
-    ? vec3(0.68, 0.22, 0.24)
-    : isHud
-      ? vec3(0.86, 0.92, 1.02)
-      : vec3(0.88, 1.02, 1.24);
-
-  float shadow = (isHud || isDark || isDeepSkirt) ? (isDeepSkirt ? 0.25 : 1.0) : sampleShadowPcf(vShadowPos, N, keyDir);
-  vec3 total = vec3(0.0);
-
-  if (!isDark) {
-    float rawNdl = max(dot(N, keyDir), 0.0);
-    float termBoost = mix(1.0, smoothstep(0.02, 0.26, rawNdl) / max(rawNdl, 0.05), 0.25);
-    total += shadeGgx(keyDir, keyCol * shadow * clamp(termBoost, 0.35, 1.22), N, V, diffBase, f0, a2, k, gvDenom);
-    vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
-    vec3 bounceCol = isCrimson
-      ? vec3(0.14, 0.16, 0.22)
-      : vec3(0.16, 0.22, 0.32);
-    total += shadeGgx(bounceDir, bounceCol * mix(0.42, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
-  }
+  vec3 keyCol = vec3(1.38, 1.42, 1.50);
+  vec3 total = shadeGgx(keyDir, keyCol * shadow, N, V, diffBase, f0, a2, k, gvDenom);
+  vec3 bounceDir = normalize(vec3(0.58, 0.46, 0.62));
+  total += shadeGgx(bounceDir, vec3(0.18, 0.23, 0.32) * mix(0.42, 1.0, shadow), N, V, diffBase, f0, a2, k, gvDenom);
 
   for (int i = 0; i < 16; i++) {
     if (i >= uLightCount) break;
     vec4 posRad = uLightPosRad[i];
     vec4 colInt = uLightColInt[i];
     float rad = max(posRad.w, 0.001);
-    if (isDark && rad > 2.55) continue;
     vec3 toL = posRad.xyz - vWorldPos;
     float dist2 = dot(toL, toL);
-    float rad2 = rad * rad;
-    if (dist2 < rad2) {
+    if (dist2 < rad * rad) {
       float dist = sqrt(dist2);
       vec3 L = toL / max(dist, 0.0001);
       float ratio = dist / rad;
       float window = max(1.0 - ratio * ratio, 0.0);
       float atten = (window * window) / (1.0 + 0.55 * dist2);
-      float darkBoost = isDark ? 1.75 : 1.0;
-      vec3 radiance = colInt.rgb * (colInt.w * atten * 1.85 * darkBoost);
-      total += shadeGgx(L, radiance, N, V, diffBase, f0, a2, k, gvDenom);
+      total += shadeGgx(L, colInt.rgb * (colInt.w * atten * 1.85), N, V, diffBase, f0, a2, k, gvDenom);
     }
   }
 
-  float undersideFade = isHud ? 1.0 : mix(0.04, 1.0, smoothstep(-1.90, -0.04, vWorldPos.y));
-  vec3 hemiAmb = isDark
-    ? vec3(0.0025, 0.0032, 0.0052)
-    : isCrimson
-      ? mix(vec3(0.010, 0.012, 0.018), vec3(0.052, 0.058, 0.072), N.y * 0.5 + 0.5)
-      : mix(vec3(0.012, 0.016, 0.024), vec3(0.068, 0.088, 0.125), N.y * 0.5 + 0.5);
-
+  vec3 hemiAmb = mix(vec3(0.015, 0.018, 0.026), vec3(0.070, 0.088, 0.125), N.y * 0.5 + 0.5);
   vec3 refl = reflect(-V, N);
   vec3 fEnv = fresnelRough(ndv, f0, roughness);
   vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
-  vec3 specEnv = (isDark ? vec3(0.002) : envRadiance(refl, roughness, keyDir, keyCol * 0.45))
-    * fEnv * (1.0 - roughness * 0.55) * mix(0.30, 1.0, shadow);
-
-  float fresRim = pow(1.0 - ndv, isCrimson ? 4.2 : 3.2) * smoothstep(-0.25, 0.80, N.y) * (isDark ? 0.03 : 0.28);
-  vec3 rimLight = rimCol * fresRim * mix(0.30, 1.0, shadow) * cavityAo;
-  vec3 actorBoneRim = vec3(0.76, 0.86, 1.00) * pow(1.0 - ndv, 2.7) * smoothstep(-0.15, 0.85, N.y) * (0.42 * vActorRim) * (isDark ? 0.35 : 1.0);
-
-  vec3 ambient = kdEnv * albedo * hemiAmb * (isDark ? 1.0 : (ambStrength * 6.4));
-  vec3 lit = (ambient + total) * inkCrevice * inkContour * undersideFade + specEnv * undersideFade + (rimLight + actorBoneRim) * undersideFade;
-
-  float floorEmDamp = (!isHud && vWorldPos.y < 0.04 && N.y > 0.75) ? 0.80 : 1.0;
-  float emBoost = (isHud ? 1.24 : isDark ? 0.88 : 1.00) * floorEmDamp;
-  vec3 rawEm = matEmissive * emBoost + vEmissive;
-  float emPeak = max(rawEm.r, max(rawEm.g, rawEm.b));
-  vec3 softEm = emPeak > 0.82 ? rawEm * ((0.82 + (emPeak - 0.82) / (1.0 + (emPeak - 0.82) * 1.05)) / max(emPeak, 1e-4)) : rawEm;
-  lit += softEm;
+  vec3 specEnv = envRadiance(refl, roughness, keyDir, keyCol * 0.45) * fEnv * (1.0 - roughness * 0.55) * mix(0.32, 1.0, shadow);
+  vec3 ambient = kdEnv * albedo * hemiAmb * (ambStrength * 6.4);
+  vec3 lit = (ambient + total) * ao + specEnv + totalEmissive;
 
   fragColor = vec4(max(lit, vec3(0.0)), alpha);
 }
 `;
+}
 
 const FULLSCREEN_VS = `#version 300 es
 precision highp float;
@@ -845,7 +853,7 @@ function linkProgram(gl, vsSrc, fsSrc, name) {
     gl.deleteProgram(prog);
     throw new Error(`Program link failed (${name}): ${log}`);
   }
-  prog.__yendorName = name;
+  prog.__gotaName = name;
   return prog;
 }
 
@@ -861,10 +869,12 @@ function queryShadowUniforms(gl, prog) {
 }
 
 function queryLitUniforms(gl, prog) {
-  return {
+  const pass = {
     prog,
     uViewProj: gl.getUniformLocation(prog, 'uViewProj'),
     uModel: gl.getUniformLocation(prog, 'uModel'),
+    uLightViewProj: gl.getUniformLocation(prog, 'uLightViewProj'),
+    uShadowParams: gl.getUniformLocation(prog, 'uShadowParams'),
     uTint: gl.getUniformLocation(prog, 'uTint'),
     uEmissiveMat: gl.getUniformLocation(prog, 'uEmissiveMat'),
     uCamPosTime: gl.getUniformLocation(prog, 'uCamPosTime'),
@@ -874,20 +884,25 @@ function queryLitUniforms(gl, prog) {
     uLightColInt: gl.getUniformLocation(prog, 'uLightColInt'),
     camVersion: -1,
     lightVersion: -1,
+    shadowVersion: -1,
   };
+  const smLoc = gl.getUniformLocation(prog, 'uShadowMap');
+  if (smLoc !== null) {
+    gl.useProgram(prog);
+    gl.uniform1i(smLoc, 4);
+    gl.useProgram(null);
+  }
+  return pass;
 }
 
 function queryGlbUniforms(gl, prog) {
   const base = queryLitUniforms(gl, prog);
   base.uPartModel = gl.getUniformLocation(prog, 'uPartModel');
-  base.uLightViewProj = gl.getUniformLocation(prog, 'uLightViewProj');
-  base.uShadowParams = gl.getUniformLocation(prog, 'uShadowParams');
   base.uBaseColor = gl.getUniformLocation(prog, 'uBaseColor');
   base.uEmissiveFactor = gl.getUniformLocation(prog, 'uEmissiveFactor');
   base.uMatPbr = gl.getUniformLocation(prog, 'uMatPbr');
   base.uNormalInfo = gl.getUniformLocation(prog, 'uNormalInfo');
   base.uBones = gl.getUniformLocation(prog, 'uBones');
-  base.shadowVersion = -1;
   gl.useProgram(prog);
   gl.uniform1i(gl.getUniformLocation(prog, 'uBaseMap'), 0);
   gl.uniform1i(gl.getUniformLocation(prog, 'uMrMap'), 1);
@@ -898,17 +913,20 @@ function queryGlbUniforms(gl, prog) {
   return base;
 }
 
-export function createGpuShell(gl, canvas, audio = null) {
+export function createGpuShell(gl, canvas, audio = null, shaders = {}) {
   const hasHdrFbo = Boolean(gl.getExtension('EXT_color_buffer_float'));
 
   const shadowStatic = queryShadowUniforms(gl, linkProgram(gl, SHADOW_STATIC_VS, SHADOW_FS, 'shadowStatic'));
   const shadowInst = queryShadowUniforms(gl, linkProgram(gl, SHADOW_INST_VS, SHADOW_FS, 'shadowInst'));
   const shadowSkin = queryShadowUniforms(gl, linkProgram(gl, SHADOW_SKIN_VS, SHADOW_FS, 'shadowSkin'));
 
-  const world3d = queryLitUniforms(gl, linkProgram(gl, WORLD3D_VS, WORLD3D_FS, 'world3d'));
-  const glb3d = queryGlbUniforms(gl, linkProgram(gl, GLB3D_VS, GLB3D_FS, 'glb3d'));
-  const glbInst3d = queryGlbUniforms(gl, linkProgram(gl, GLB_INST3D_VS, GLB3D_FS, 'glbInst3d'));
-  const glbSkin3d = queryGlbUniforms(gl, linkProgram(gl, GLB_SKIN3D_VS, GLB3D_FS, 'glbSkin3d'));
+  const worldFs = buildWorldFs(shaders.worldCustomFs);
+  const glbFs = buildGlbFs(shaders.glbCustomFs);
+
+  const world3d = queryLitUniforms(gl, linkProgram(gl, WORLD3D_VS, worldFs, 'world3d'));
+  const glb3d = queryGlbUniforms(gl, linkProgram(gl, GLB3D_VS, glbFs, 'glb3d'));
+  const glbInst3d = queryGlbUniforms(gl, linkProgram(gl, GLB_INST3D_VS, glbFs, 'glbInst3d'));
+  const glbSkin3d = queryGlbUniforms(gl, linkProgram(gl, GLB_SKIN3D_VS, glbFs, 'glbSkin3d'));
 
   const bloomExtractProg = linkProgram(gl, FULLSCREEN_VS, BLOOM_EXTRACT_FS, 'bloomExtract');
   const bloomExtract = {
@@ -1606,15 +1624,30 @@ export function createGpuShell(gl, canvas, audio = null) {
         const flags = cmd[args + 1];
         const off = cmd[args + 2];
         const mesh = meshId < MAX_MESHES ? meshes[meshId] : null;
-        if (!inShadowPass && mesh && mesh.idxCount > 0 && off + 24 <= data.length) {
-          applyDrawFlags(flags);
-          setProg(world3d.prog);
-          syncLitUniforms(world3d);
-          gl.uniformMatrix4fv(world3d.uModel, false, data.subarray(off, off + 16));
-          gl.uniform4f(world3d.uTint, data[off + 16], data[off + 17], data[off + 18], data[off + 19]);
-          gl.uniform4f(world3d.uEmissiveMat, data[off + 20], data[off + 21], data[off + 22], data[off + 23]);
-          setVao(mesh.vao);
-          gl.drawElements(gl.TRIANGLES, mesh.idxCount, gl.UNSIGNED_INT, 0);
+        if (mesh && mesh.idxCount > 0 && off + 24 <= data.length) {
+          if (inShadowPass) {
+            if ((flags & 2) === 0 && (flags & 8) === 0) {
+              setDepthTest(true);
+              setDepthWrite(true);
+              setBlend(false);
+              setCull((flags & 4) === 0);
+              setProg(shadowStatic.prog);
+              syncShadowUniforms(shadowStatic);
+              gl.uniformMatrix4fv(shadowStatic.uModel, false, data.subarray(off, off + 16));
+              gl.uniformMatrix4fv(shadowStatic.uPartModel, false, IDENTITY_MAT4);
+              setVao(mesh.vao);
+              gl.drawElements(gl.TRIANGLES, mesh.idxCount, gl.UNSIGNED_INT, 0);
+            }
+          } else {
+            applyDrawFlags(flags);
+            setProg(world3d.prog);
+            syncLitUniforms(world3d);
+            gl.uniformMatrix4fv(world3d.uModel, false, data.subarray(off, off + 16));
+            gl.uniform4f(world3d.uTint, data[off + 16], data[off + 17], data[off + 18], data[off + 19]);
+            gl.uniform4f(world3d.uEmissiveMat, data[off + 20], data[off + 21], data[off + 22], data[off + 23]);
+            setVao(mesh.vao);
+            gl.drawElements(gl.TRIANGLES, mesh.idxCount, gl.UNSIGNED_INT, 0);
+          }
         }
       } else if (op === CMD_UI_QUADS && argCount >= 3) {
         if (usingSceneFbo) {

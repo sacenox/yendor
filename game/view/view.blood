@@ -11,18 +11,18 @@ priv fn build_shaft_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut 
     let r_top: f32 = 0.54
     let h: f32 = 1.0
     for i in 0u32..segs {
-        let a0 = TAU * i.to_f32() / segs.to_f32()
-        let a1 = TAU * (i + 1).to_f32() / segs.to_f32()
-        let c0 = cosf(a0)
-        let s0 = sinf(a0)
-        let c1 = cosf(a1)
-        let s1 = sinf(a1)
-        let n0 = vec3(c0, 0.0, s0)
-        let n1 = vec3(c1, 0.0, s1)
-        let v0 = mb.vert(mut w, mut data, vec3(c0 * r_bot, 0.0, s0 * r_bot), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
-        let v1 = mb.vert(mut w, mut data, vec3(c1 * r_bot, 0.0, s1 * r_bot), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
-        let v2 = mb.vert(mut w, mut data, vec3(c1 * r_top, h, s1 * r_top), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
-        let v3 = mb.vert(mut w, mut data, vec3(c0 * r_top, h, s0 * r_top), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let a0 = gota.math.TAU * i.to_f32() / segs.to_f32()
+        let a1 = gota.math.TAU * (i + 1).to_f32() / segs.to_f32()
+        let c0 = gota.math.cosf(a0)
+        let s0 = gota.math.sinf(a0)
+        let c1 = gota.math.cosf(a1)
+        let s1 = gota.math.sinf(a1)
+        let n0 = gota.math.vec3(c0, 0.0, s0)
+        let n1 = gota.math.vec3(c1, 0.0, s1)
+        let v0 = mb.vert(mut w, mut data, gota.math.vec3(c0 * r_bot, 0.0, s0 * r_bot), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v1 = mb.vert(mut w, mut data, gota.math.vec3(c1 * r_bot, 0.0, s1 * r_bot), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v2 = mb.vert(mut w, mut data, gota.math.vec3(c1 * r_top, h, s1 * r_top), n1, 1.0, 1.0, 1.0, MAT_SHAFT)
+        let v3 = mb.vert(mut w, mut data, gota.math.vec3(c0 * r_top, h, s0 * r_top), n0, 1.0, 1.0, 1.0, MAT_SHAFT)
         mb.tri(mut w, mut idx, v0, v1, v2)
         mb.tri(mut w, mut idx, v0, v2, v3)
     }
@@ -34,11 +34,11 @@ priv fn build_cursor_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], mut
     let o: f32 = 0.48
     let i_in: f32 = 0.41
     let y: f32 = 0.020
-    let up = vec3(0.0, 1.0, 0.0)
-    mb.quad(mut w, mut data, mut idx, vec3(-o, y, -o), vec3(-o, y, -i_in), vec3(o, y, -i_in), vec3(o, y, -o), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(-o, y, i_in), vec3(-o, y, o), vec3(o, y, o), vec3(o, y, i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(-o, y, -i_in), vec3(-o, y, i_in), vec3(-i_in, y, i_in), vec3(-i_in, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(i_in, y, -i_in), vec3(i_in, y, i_in), vec3(o, y, i_in), vec3(o, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-o, y, -o), gota.math.vec3(-o, y, -i_in), gota.math.vec3(o, y, -i_in), gota.math.vec3(o, y, -o), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-o, y, i_in), gota.math.vec3(-o, y, o), gota.math.vec3(o, y, o), gota.math.vec3(o, y, i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-o, y, -i_in), gota.math.vec3(-o, y, i_in), gota.math.vec3(-i_in, y, i_in), gota.math.vec3(-i_in, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(i_in, y, -i_in), gota.math.vec3(i_in, y, i_in), gota.math.vec3(o, y, i_in), gota.math.vec3(o, y, -i_in), up, 1.0, 1.0, 1.0, MAT_UNLIT)
     mb.finish(mut w, mut cmd, MESH_CURSOR)
 }
 
@@ -49,11 +49,11 @@ priv fn build_hud_key_glow_mesh(mut w: CmdWriter, mut cmd: [u32], mut data: [f32
     let oz: f32 = 0.50
     let iz: f32 = 0.43
     let y: f32 = 0.0
-    let up = vec3(0.0, 1.0, 0.0)
-    mb.quad(mut w, mut data, mut idx, vec3(-ox, y, -oz), vec3(-ox, y, -iz), vec3(ox, y, -iz), vec3(ox, y, -oz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(-ox, y, iz), vec3(-ox, y, oz), vec3(ox, y, oz), vec3(ox, y, iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(-ox, y, -iz), vec3(-ox, y, iz), vec3(-ix, y, iz), vec3(-ix, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
-    mb.quad(mut w, mut data, mut idx, vec3(ix, y, -iz), vec3(ix, y, iz), vec3(ox, y, iz), vec3(ox, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-ox, y, -oz), gota.math.vec3(-ox, y, -iz), gota.math.vec3(ox, y, -iz), gota.math.vec3(ox, y, -oz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-ox, y, iz), gota.math.vec3(-ox, y, oz), gota.math.vec3(ox, y, oz), gota.math.vec3(ox, y, iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(-ox, y, -iz), gota.math.vec3(-ox, y, iz), gota.math.vec3(-ix, y, iz), gota.math.vec3(-ix, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
+    mb.quad(mut w, mut data, mut idx, gota.math.vec3(ix, y, -iz), gota.math.vec3(ix, y, iz), gota.math.vec3(ox, y, iz), gota.math.vec3(ox, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
     mb.finish(mut w, mut cmd, MESH_HUD_KEY_GLOW)
 }
 
@@ -136,7 +136,7 @@ priv fn tile_has_revealed_trapdoor(sim: RogueSim, x: i32, y: i32) -> bool {
 priv fn doorway_yaw(sim: RogueSim, x: i32, y: i32) -> f32 {
     let lw = r_in_bounds(x - 1, y) && (sim.tiles[r_idx(x - 1, y)] == RT_WALL || sim.tiles[r_idx(x - 1, y)] == RT_SECRET_DOOR)
     let rw = r_in_bounds(x + 1, y) && (sim.tiles[r_idx(x + 1, y)] == RT_WALL || sim.tiles[r_idx(x + 1, y)] == RT_SECRET_DOOR)
-    if lw || rw { 0.0 } else { PI * 0.5 }
+    if lw || rw { 0.0 } else { gota.math.PI * 0.5 }
 }
 
 priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
@@ -336,11 +336,11 @@ priv fn emit_actors(
     shadow_only: bool,
 ) {
     let w_bones = eval_wanderer_rig(elapsed, move_blend, walk_phase, attack_t)
-    let lev_y: f32 = if (sim.pflags & PF_LEVIT) != 0 { 0.24 + 0.05 * sinf(elapsed * 4.2) } else { 0.0 }
-    let w_model = mat4_trs(vec3(wx, lev_y, wz), wyaw, vec3(1.08, 1.08, 1.08))
+    let lev_y: f32 = if (sim.pflags & PF_LEVIT) != 0 { 0.24 + 0.05 * gota.math.sinf(elapsed * 4.2) } else { 0.0 }
+    let w_model = gota.math.mat4_trs(gota.math.vec3(wx, lev_y, wz), wyaw, gota.math.vec3(1.08, 1.08, 1.08))
     let (w_mat, w_r, w_g, w_b) = tile_mat_mood(sim, sim.px, sim.py)
     let hit_em = if hit_t > 0.0 { hit_t * 2.2 } else if (sim.pflags & PF_LEVIT) != 0 { 0.28 } else { 0.0 }
-    let w_use_mat = if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }
+    let w_use_mat = (if w_mat == MAT_DARK { MAT_LIT_BONE } else { w_mat }) + MAT_ACTOR_OFFSET
     w.emit_draw_skinned_asset(
         mut cmd,
         mut data,
@@ -348,9 +348,9 @@ priv fn emit_actors(
         0xffffffff,
         0,
         w_model,
-        if shadow_only { 1.0 } else { maxf(w_r, 0.98) },
-        if shadow_only { 1.0 } else { maxf(w_g, 0.98) },
-        if shadow_only { 1.0 } else { maxf(w_b, 0.98) },
+        if shadow_only { 1.0 } else { gota.math.maxf(w_r, 0.98) },
+        if shadow_only { 1.0 } else { gota.math.maxf(w_g, 0.98) },
+        if shadow_only { 1.0 } else { gota.math.maxf(w_b, 0.98) },
         1.0,
         hit_em,
         hit_em * 0.14,
@@ -365,8 +365,8 @@ priv fn emit_actors(
         if m.active == 0 { continue }
         if !sim.can_see_monster(i) { continue }
         let (m_mat, tr, tg, tb) = tile_mat_mood(sim, m.x, m.y)
-        let pos = vec3(m.x.to_f32(), 0.0, m.y.to_f32())
-        let yaw = atan2f((sim.px - m.x).to_f32(), (sim.py - m.y).to_f32())
+        let pos = gota.math.vec3(m.x.to_f32(), 0.0, m.y.to_f32())
+        let yaw = gota.math.atan2f((sim.px - m.x).to_f32(), (sim.py - m.y).to_f32())
 
         if m.kind == RM_XEROC && m.disguise_kind != ITEM_NONE && (sim.pflags & PF_HALLU) == 0 {
             let fake = r_empty_item()
@@ -374,7 +374,7 @@ priv fn emit_actors(
             fake.kind = m.disguise_kind
             fake.which = m.disguise_which
             let (asset, sc, cr, cg, cb, em) = item_visual(sim, fake)
-            let mdl = mat4_trs(pos, 0.4, vec3(sc, sc, sc))
+            let mdl = gota.math.mat4_trs(pos, 0.4, gota.math.vec3(sc, sc, sc))
             w.emit_draw_asset(
                 mut cmd, mut data, asset, 0xffffffff, 0, mdl,
                 tr * cr, tg * cg, tb * cb, 1.0,
@@ -393,10 +393,10 @@ priv fn emit_actors(
         let bc = monster_bone_count(eff_kind)
         let bones = eval_monster_rig(eff_kind, elapsed + i.to_f32() * 0.61, 0.0)
         let sc: f32 = if eff_kind == RM_DRAGON { 1.12 } else if eff_kind == RM_XEROC { 1.06 } else { 1.0 }
-        let hallu_em = if (sim.pflags & PF_HALLU) != 0 { 0.25 + 0.15 * sinf(elapsed * 5.0 + i.to_f32()) } else { 0.0 }
-        let use_mat = if eff_kind == RM_PHANTOM { MAT_GHOST } else { m_mat }
+        let hallu_em = if (sim.pflags & PF_HALLU) != 0 { 0.25 + 0.15 * gota.math.sinf(elapsed * 5.0 + i.to_f32()) } else { 0.0 }
+        let use_mat = if eff_kind == RM_PHANTOM { MAT_GHOST } else { m_mat + MAT_ACTOR_OFFSET }
         let face_yaw = if sim.level == 99 { 0.0 } else { yaw }
-        let mdl = mat4_trs(pos, face_yaw, vec3(sc, sc, sc))
+        let mdl = gota.math.mat4_trs(pos, face_yaw, gota.math.vec3(sc, sc, sc))
         w.emit_draw_skinned_asset(
             mut cmd, mut data, asset, 0xffffffff, 0, mdl,
             if use_mat == MAT_GHOST { 1.0 } else { tr },
@@ -417,11 +417,11 @@ priv fn emit_floor_items_and_traps(mut w: CmdWriter, mut cmd: [u32], mut data: [
         let (asset, sc, cr, cg, cb, em) = item_visual(sim, it)
         let (mat, tr, tg, tb) = tile_mat_mood(sim, it.x, it.y)
         let yaw = (it.x * 7 + it.y * 13).to_f32() * 0.45
-        let hover_y = if it.kind == ITEM_AMULET { 0.10 + 0.05 * sinf(elapsed * 3.2) } else { 0.0 }
-        let mdl = mat4_trs(vec3(it.x.to_f32(), hover_y, it.y.to_f32()), yaw, vec3(sc, sc, sc))
+        let hover_y = if it.kind == ITEM_AMULET { 0.10 + 0.05 * gota.math.sinf(elapsed * 3.2) } else { 0.0 }
+        let mdl = gota.math.mat4_trs(gota.math.vec3(it.x.to_f32(), hover_y, it.y.to_f32()), yaw, gota.math.vec3(sc, sc, sc))
         w.emit_draw_asset(
             mut cmd, mut data, asset, 0xffffffff, 0, mdl,
-            maxf(tr, 0.94) * cr, maxf(tg, 0.94) * cg, maxf(tb, 0.94) * cb, 1.0,
+            gota.math.maxf(tr, 0.94) * cr, gota.math.maxf(tg, 0.94) * cg, gota.math.maxf(tb, 0.94) * cb, 1.0,
             em, em * 0.14, em * 0.12, mat,
         )
     }
@@ -438,10 +438,10 @@ priv fn emit_floor_items_and_traps(mut w: CmdWriter, mut cmd: [u32], mut data: [
             else if trp.kind == TRAP_TELEP { ASSET_TRAP_TELEPORT }
             else { ASSET_TRAP_DART }
         let (mat, tr, tg, tb) = tile_mat_mood(sim, trp.x, trp.y)
-        let mdl = mat4_trs(vec3(trp.x.to_f32(), 0.0, trp.y.to_f32()), 0.0, vec3(1.0, 1.0, 1.0))
+        let mdl = gota.math.mat4_trs(gota.math.vec3(trp.x.to_f32(), 0.0, trp.y.to_f32()), 0.0, gota.math.vec3(1.0, 1.0, 1.0))
         w.emit_draw_asset(
             mut cmd, mut data, asset, 0xffffffff, 0, mdl,
-            maxf(tr, 0.94), maxf(tg, 0.94), maxf(tb, 0.94), 1.0,
+            gota.math.maxf(tr, 0.94), gota.math.maxf(tg, 0.94), gota.math.maxf(tb, 0.94), 1.0,
             0.0, 0.0, 0.0, mat,
         )
     }
@@ -462,7 +462,7 @@ priv fn room_has_discovered_tile(sim: RogueSim, rid: u64) -> bool {
 
 priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim: RogueSim) {
     if (sim.pflags & PF_BLIND) != 0 { return }
-    let tilt = mat4_mul(mat4_rotation_z(0.50), mat4_rotation_x(-0.18))
+    let tilt = gota.math.mat4_mul(gota.math.mat4_rotation_z(0.50), gota.math.mat4_rotation_x(-0.18))
     let flags = FLAG_ADDITIVE | FLAG_DOUBLE_SIDED
 
     for r in 0u64..9u64 {
@@ -472,7 +472,7 @@ priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim
         let cx = rm.x.to_f32() + rm.w.to_f32() * 0.5 - 0.5
         let cz = rm.y.to_f32() + rm.h.to_f32() * 0.5 - 0.5
         let crim = room_is_crimson(sim, r.to_i32())
-        let m = mat4_mul(mat4_translation(cx, -0.05, cz), mat4_mul(tilt, mat4_scale(1.12, 18.5, 1.12)))
+        let m = gota.math.mat4_mul(gota.math.mat4_translation(cx, -0.05, cz), gota.math.mat4_mul(tilt, gota.math.mat4_scale(1.12, 18.5, 1.12)))
         if crim {
             w.emit_draw_mesh(mut cmd, mut data, MESH_SHAFT, flags, m, 0.96, 0.14, 0.13, 0.068, 0.0, 0.0, 0.0, MAT_SHAFT)
         } else {
@@ -481,51 +481,51 @@ priv fn emit_light_shafts(mut w: CmdWriter, mut cmd: [u32], mut data: [f32], sim
     }
 }
 
-priv fn rect_screen_box(vp: Mat4, r: HudRect, fw: f32, fh: f32) -> (f32, f32, f32, f32) {
-    let (ax, ay) = project_screen(vp, vec3(r.x0, r.y, r.z0), fw, fh)
-    let (bx, by) = project_screen(vp, vec3(r.x1, r.y, r.z0), fw, fh)
-    let (cx, cy) = project_screen(vp, vec3(r.x0, r.y, r.z1), fw, fh)
-    let (dx, dy) = project_screen(vp, vec3(r.x1, r.y, r.z1), fw, fh)
-    let min_x = minf(minf(ax, bx), minf(cx, dx))
-    let max_x = maxf(maxf(ax, bx), maxf(cx, dx))
-    let min_y = minf(minf(ay, by), minf(cy, dy))
-    let max_y = maxf(maxf(ay, by), maxf(cy, dy))
+priv fn rect_screen_box(vp: gota.math.Mat4, r: HudRect, fw: f32, fh: f32) -> (f32, f32, f32, f32) {
+    let (ax, ay) = gota.math.project_screen(vp, gota.math.vec3(r.x0, r.y, r.z0), fw, fh)
+    let (bx, by) = gota.math.project_screen(vp, gota.math.vec3(r.x1, r.y, r.z0), fw, fh)
+    let (cx, cy) = gota.math.project_screen(vp, gota.math.vec3(r.x0, r.y, r.z1), fw, fh)
+    let (dx, dy) = gota.math.project_screen(vp, gota.math.vec3(r.x1, r.y, r.z1), fw, fh)
+    let min_x = gota.math.minf(gota.math.minf(ax, bx), gota.math.minf(cx, dx))
+    let max_x = gota.math.maxf(gota.math.maxf(ax, bx), gota.math.maxf(cx, dx))
+    let min_y = gota.math.minf(gota.math.minf(ay, by), gota.math.minf(cy, dy))
+    let max_y = gota.math.maxf(gota.math.maxf(ay, by), gota.math.maxf(cy, dy))
     (min_x, min_y, max_x - min_x, max_y - min_y)
 }
 
-pub fn compute_hud_camera(aspect: f32) -> (Mat4, Vec3) {
-    let safe_aspect = maxf(aspect, 0.45)
-    let fovy = 38.0 * DEG_TO_RAD
-    let tan_half = tanf(fovy * 0.5)
-    let s = maxf(1.06, 5.26 / (7.95 * tan_half * safe_aspect))
-    let anchor = vec3(0.0, 0.0, 0.75)
-    let eye = anchor.add(vec3(0.0, 5.45 * s, 6.50 * s))
-    let target = anchor.add(vec3(0.0, 2.38 * s, -0.85 * s))
-    let proj = mat4_perspective(fovy, safe_aspect, 0.5, 60.0)
-    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
-    (mat4_mul(proj, view), eye)
+pub fn compute_hud_camera(aspect: f32) -> (gota.math.Mat4, gota.math.Vec3) {
+    let safe_aspect = gota.math.maxf(aspect, 0.45)
+    let fovy = 38.0 * gota.math.DEG_TO_RAD
+    let tan_half = gota.math.tanf(fovy * 0.5)
+    let s = gota.math.maxf(1.06, 5.26 / (7.95 * tan_half * safe_aspect))
+    let anchor = gota.math.vec3(0.0, 0.0, 0.75)
+    let eye = anchor.add(gota.math.vec3(0.0, 5.45 * s, 6.50 * s))
+    let target = anchor.add(gota.math.vec3(0.0, 2.38 * s, -0.85 * s))
+    let proj = gota.math.mat4_perspective(fovy, safe_aspect, 0.5, 60.0)
+    let view = gota.math.mat4_look_at(eye, target, gota.math.vec3(0.0, 1.0, 0.0))
+    (gota.math.mat4_mul(proj, view), eye)
 }
 
-pub fn compute_world_camera(cam_x: f32, cam_z: f32, zoom_t: f32, aspect: f32) -> (Mat4, Vec3, Vec3) {
-    let zt = clampf(zoom_t, 0.0, 1.0)
-    let close_off = vec3(-3.8, 6.2, 7.2)
-    let mid_off = vec3(-8.4, 14.8, 17.6)
-    let far_off = vec3(-16.0, 32.0, 34.0)
+pub fn compute_world_camera(cam_x: f32, cam_z: f32, zoom_t: f32, aspect: f32) -> (gota.math.Mat4, gota.math.Vec3, gota.math.Vec3) {
+    let zt = gota.math.clampf(zoom_t, 0.0, 1.0)
+    let close_off = gota.math.vec3(-3.8, 6.2, 7.2)
+    let mid_off = gota.math.vec3(-8.4, 14.8, 17.6)
+    let far_off = gota.math.vec3(-16.0, 32.0, 34.0)
     let off = if zt <= 0.40 {
-        close_off.lerp(mid_off, smoothstepf(zt / 0.40))
+        close_off.lerp(mid_off, gota.math.smoothstepf(zt / 0.40))
     } else {
-        mid_off.lerp(far_off, smoothstepf((zt - 0.40) / 0.60))
+        mid_off.lerp(far_off, gota.math.smoothstepf((zt - 0.40) / 0.60))
     }
-    let tgt_y = lerpf(0.06, -0.48, zt)
-    let overview_t = smoothstepf(clampf((zt - 0.55) / 0.45, 0.0, 1.0))
-    let tx = lerpf(cam_x, 39.5, overview_t * 0.65)
-    let tz = lerpf(cam_z, 10.5, overview_t * 0.65)
-    let target = vec3(tx, tgt_y, tz)
+    let tgt_y = gota.math.lerpf(0.06, -0.48, zt)
+    let overview_t = gota.math.smoothstepf(gota.math.clampf((zt - 0.55) / 0.45, 0.0, 1.0))
+    let tx = gota.math.lerpf(cam_x, 39.5, overview_t * 0.65)
+    let tz = gota.math.lerpf(cam_z, 10.5, overview_t * 0.65)
+    let target = gota.math.vec3(tx, tgt_y, tz)
     let eye = target.add(off)
-    let fovy = lerpf(31.5, 35.0, zt) * DEG_TO_RAD
-    let proj = mat4_perspective(fovy, aspect, 0.5, 190.0)
-    let view = mat4_look_at(eye, target, vec3(0.0, 1.0, 0.0))
-    (mat4_mul(proj, view), eye, target)
+    let fovy = gota.math.lerpf(31.5, 35.0, zt) * gota.math.DEG_TO_RAD
+    let proj = gota.math.mat4_perspective(fovy, aspect, 0.5, 190.0)
+    let view = gota.math.mat4_look_at(eye, target, gota.math.vec3(0.0, 1.0, 0.0))
+    (gota.math.mat4_mul(proj, view), eye, target)
 }
 
 priv fn hunger_label_for(sim: RogueSim) -> str {
@@ -579,7 +579,7 @@ priv fn emit_world_labels(
     mut data: [f32],
     sim: RogueSim,
     inp: InputState,
-    world_vp: Mat4,
+    world_vp: gota.math.Mat4,
     zoom_t: f32,
     fw: f32,
     fh: f32,
@@ -592,7 +592,7 @@ priv fn emit_world_labels(
         if m.active == 0 || !sim.can_see_monster(i) { continue }
         let hovered = inp.hover_tile_x == m.x && inp.hover_tile_y == m.y
         if !hovered && !show_all_badges { continue }
-        let (sx, sy) = project_screen(world_vp, vec3(m.x.to_f32(), 1.28, m.y.to_f32()), fw, fh)
+        let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(m.x.to_f32(), 1.28, m.y.to_f32()), fw, fh)
         if sx < 10.0 || sx > fw - 10.0 || sy < 10.0 || sy > fh - 120.0 { continue }
         let gl = sim.display_monster_glyph(i)
         let bbuf = [0u8; 80]
@@ -622,13 +622,13 @@ priv fn emit_world_labels(
         let fi = sim.floor_item_at(inp.hover_tile_x, inp.hover_tile_y)
         if fi >= 0 && sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) < 0 {
             let it = sim.floor_items[fi.to_u64()]
-            let (sx, sy) = project_screen(world_vp, vec3(it.x.to_f32(), 0.72, it.y.to_f32()), fw, fh)
+            let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(it.x.to_f32(), 0.72, it.y.to_f32()), fw, fh)
             if sx > 20.0 && sx < fw - 20.0 && sy > 20.0 && sy < fh - 120.0 {
                 let ibuf = [0u8; 80]
                 let ilen = sim.format_item_name(it, -1, mut ibuf)
                 let tw = text_width_bytes(ibuf, ilen, 11.5)
                 let bw = tw + 16.0
-                let bx = clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
+                let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
                 let by = sy - 22.0
                 q += w.push_solid_quad(mut data, bx, by, bw, 20.0, 0.05, 0.055, 0.075, 0.92)
                 q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.78, 0.74, 0.66, 0.88)
@@ -656,10 +656,10 @@ pub fn emit_rogue_frame(
     cam_x: f32,
     cam_z: f32,
     zoom_t: f32,
-    world_vp: Mat4,
-    world_eye: Vec3,
-    hud_vp: Mat4,
-    hud_eye: Vec3,
+    world_vp: gota.math.Mat4,
+    world_eye: gota.math.Vec3,
+    hud_vp: gota.math.Mat4,
+    hud_eye: gota.math.Vec3,
     mut cmd: [u32],
     mut data: [f32],
     mut idx: [u32],
@@ -679,28 +679,28 @@ pub fn emit_rogue_frame(
         return emit_rip_monolith_frame(mut w, mut cmd, mut data, sim, inp, elapsed, fw, fh)
     }
 
-    let key_dir = vec3(-0.52, 0.78, -0.34).normalize()
-    let s_span = lerpf(18.0, 42.0, smoothstepf(zoom_t))
-    let l_right = vec3(0.0, 1.0, 0.0).cross(key_dir).normalize()
+    let key_dir = gota.math.vec3(-0.52, 0.78, -0.34).normalize()
+    let s_span = gota.math.lerpf(18.0, 42.0, gota.math.smoothstepf(zoom_t))
+    let l_right = gota.math.vec3(0.0, 1.0, 0.0).cross(key_dir).normalize()
     let l_up = key_dir.cross(l_right)
     let texel_w = (2.0 * s_span) / 2048.0
     let texel_h = (2.0 * s_span * 0.72) / 2048.0
-    let raw_tgt = vec3(cam_x, 0.0, cam_z)
-    let rx = floorf(raw_tgt.dot(l_right) / texel_w + 0.5) * texel_w
-    let ry = floorf(raw_tgt.dot(l_up) / texel_h + 0.5) * texel_h
+    let raw_tgt = gota.math.vec3(cam_x, 0.0, cam_z)
+    let rx = gota.math.floorf(raw_tgt.dot(l_right) / texel_w + 0.5) * texel_w
+    let ry = gota.math.floorf(raw_tgt.dot(l_up) / texel_h + 0.5) * texel_h
     let rz = raw_tgt.dot(key_dir)
     let shadow_target = l_right.scale(rx).add(l_up.scale(ry)).add(key_dir.scale(rz))
     let shadow_eye = shadow_target.add(key_dir.scale(28.0))
-    let light_view = mat4_look_at(shadow_eye, shadow_target, vec3(0.0, 1.0, 0.0))
-    let light_proj = mat4_ortho(-s_span, s_span, -s_span * 0.72, s_span * 0.72, 4.0, 66.0)
-    let light_vp = mat4_mul(light_proj, light_view)
+    let light_view = gota.math.mat4_look_at(shadow_eye, shadow_target, gota.math.vec3(0.0, 1.0, 0.0))
+    let light_proj = gota.math.mat4_ortho(-s_span, s_span, -s_span * 0.72, s_span * 0.72, 4.0, 66.0)
+    let light_vp = gota.math.mat4_mul(light_proj, light_view)
 
     w.emit_shadow_pass(mut cmd, mut data, light_vp, 0.00085, 0.94)
     emit_dungeon_instances(mut w, mut cmd, mut data, sim)
     emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, true)
 
     w.emit_clear(mut cmd, mut data, 0.004, 0.005, 0.008, 1.0)
-    w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.080, 0.0, 0.0, 1.08)
+    w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.080, 0.0, 1.08)
 
     let l_off = w.data_len.to_u32()
     let l_cnt: u32 = 0
@@ -728,7 +728,7 @@ pub fn emit_rogue_frame(
     emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, false)
 
     if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
-        let cur_m = mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
+        let cur_m = gota.math.mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
         let is_mon = sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0
         w.emit_draw_mesh(
             mut cmd, mut data, MESH_CURSOR, FLAG_ALPHA_BLEND, cur_m,
@@ -746,8 +746,8 @@ pub fn emit_rogue_frame(
     emit_light_shafts(mut w, mut cmd, mut data, sim)
 
     w.emit_clear_depth(mut cmd)
-    let hud_key = vec3(-0.32, 0.82, 0.48).normalize()
-    w.emit_camera(mut cmd, mut data, hud_vp, hud_eye, elapsed, hud_key, 0.12, 0.0, 0.0, 1.05)
+    let hud_key = gota.math.vec3(-0.32, 0.82, 0.48).normalize()
+    w.emit_camera(mut cmd, mut data, hud_vp, hud_eye, elapsed, hud_key, 0.12, 0.0, 1.05)
 
     let hl_off = w.data_len.to_u32()
     let hl_cnt: u32 = 0
@@ -756,12 +756,12 @@ pub fn emit_rogue_frame(
     w.emit_lights(mut cmd, hl_cnt, hl_off)
 
     w.emit_draw_asset(
-        mut cmd, mut data, ASSET_HUD_CONSOLE, 0xffffffff, 0, mat4_identity(),
+        mut cmd, mut data, ASSET_HUD_CONSOLE, 0xffffffff, 0, gota.math.mat4_identity(),
         1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, MAT_HUD,
     )
-    let hp_ratio = clampf(sim.hp.to_f32() / maxf(sim.max_hp.to_f32(), 1.0), 0.04, 1.0)
+    let hp_ratio = gota.math.clampf(sim.hp.to_f32() / gota.math.maxf(sim.max_hp.to_f32(), 1.0), 0.04, 1.0)
     w.emit_draw_asset(
-        mut cmd, mut data, ASSET_HUD_RUBY_WELL, 0xffffffff, 0, mat4_identity(),
+        mut cmd, mut data, ASSET_HUD_RUBY_WELL, 0xffffffff, 0, gota.math.mat4_identity(),
         1.0, 1.0, 1.0, hp_ratio, 0.18, 0.02, 0.02, MAT_RUBY_WELL,
     )
 
@@ -778,7 +778,7 @@ pub fn emit_rogue_frame(
             let cz = (kr.z0 + 0.12) * 0.5
             let sx = (kr.x1 - kr.x0) * 0.94
             let sz = (0.12 - kr.z0) * 0.94
-            let km = mat4_mul(mat4_translation(cx, kr.y + 0.008, cz), mat4_scale(sx, 1.0, sz))
+            let km = gota.math.mat4_mul(gota.math.mat4_translation(cx, kr.y + 0.008, cz), gota.math.mat4_scale(sx, 1.0, sz))
             let cr: f32 = if flashing { 0.96 } else { 0.72 }
             let cg: f32 = if flashing { 0.18 } else { 0.68 }
             let cb: f32 = if flashing { 0.16 } else { 0.60 }
@@ -799,13 +799,13 @@ pub fn emit_rogue_frame(
     let q: u32 = 0
 
     let (hx, hy, hw, hh) = rect_screen_box(hud_vp, hud_hunger_rect(), fw, fh)
-    let pad = maxf(2.0, hh * 0.12)
+    let pad = gota.math.maxf(2.0, hh * 0.12)
     let inner_x = hx + pad
     let inner_y = hy + pad
     let inner_w = hw - pad * 2.0
     let inner_h = hh - pad * 2.0
-    let h_ratio = clampf((sim.food_left + 150).to_f32() / 1450.0, 0.06, 1.0)
-    let fill_w = maxf(8.0, inner_w * h_ratio)
+    let h_ratio = gota.math.clampf((sim.food_left + 150).to_f32() / 1450.0, 0.06, 1.0)
+    let fill_w = gota.math.maxf(8.0, inner_w * h_ratio)
     let hungry_warn = sim.hungry_state == HUNGER_HUNGRY
     let faint_warn = sim.hungry_state == HUNGER_WEAK || sim.hungry_state == HUNGER_FAINT
     let br: f32 = if faint_warn { 0.90 } else if hungry_warn { 0.88 } else { 0.82 }
@@ -814,8 +814,8 @@ pub fn emit_rogue_frame(
 
     q += w.push_solid_quad(mut data, inner_x, inner_y, inner_w, inner_h, 0.04, 0.04, 0.06, 0.94)
     q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, inner_h, br, bg, bb, 0.96)
-    q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, maxf(2.0, inner_h * 0.22), minf(1.0, br + 0.13), minf(1.0, bg + 0.13), minf(1.0, bb + 0.12), 0.85)
-    q += w.push_solid_quad(mut data, inner_x, inner_y + inner_h - maxf(2.0, inner_h * 0.18), fill_w, maxf(2.0, inner_h * 0.18), br * 0.52, bg * 0.50, bb * 0.48, 0.88)
+    q += w.push_solid_quad(mut data, inner_x, inner_y, fill_w, gota.math.maxf(2.0, inner_h * 0.22), gota.math.minf(1.0, br + 0.13), gota.math.minf(1.0, bg + 0.13), gota.math.minf(1.0, bb + 0.12), 0.85)
+    q += w.push_solid_quad(mut data, inner_x, inner_y + inner_h - gota.math.maxf(2.0, inner_h * 0.18), fill_w, gota.math.maxf(2.0, inner_h * 0.18), br * 0.52, bg * 0.50, bb * 0.48, 0.88)
 
     let c1x = inner_x + inner_w * 0.14
     let c2x = inner_x + inner_w * 0.82
@@ -836,7 +836,7 @@ pub fn emit_rogue_frame(
     }
 
     let h_lbl = hunger_label_for(sim)
-    let h_sz = clampf(hh * 0.54, 9.5, 17.0)
+    let h_sz = gota.math.clampf(hh * 0.54, 9.5, 17.0)
     let h_tw = text_width_str(h_lbl, h_sz)
     let h_tx = hx + (hw - h_tw) * 0.5
     let h_ty = hy + (hh - h_sz) * 0.5 + 1.0
@@ -876,9 +876,9 @@ pub fn emit_rogue_frame(
     slen = fmt_push_byte(mut sbuf, slen, 47)
     slen = fmt_push_i32(mut sbuf, slen, sim.exp_pts)
 
-    let stat_sz = clampf(sh * 0.54, 9.5, 15.0)
+    let stat_sz = gota.math.clampf(sh * 0.54, 9.5, 15.0)
     let stat_tw = text_width_bytes(sbuf, slen, stat_sz)
-    let stat_scale = if stat_tw > sw - 12.0 { (sw - 12.0) / maxf(stat_tw, 1.0) } else { 1.0 }
+    let stat_scale = if stat_tw > sw - 12.0 { (sw - 12.0) / gota.math.maxf(stat_tw, 1.0) } else { 1.0 }
     let eff_stat_sz = stat_sz * stat_scale
     let eff_stat_tw = text_width_bytes(sbuf, slen, eff_stat_sz)
     q += emit_text_bytes(
@@ -908,9 +908,9 @@ pub fn emit_rogue_frame(
             }
         }
     }
-    let msg_sz = clampf(mh * 0.52, 9.5, 14.5)
+    let msg_sz = gota.math.clampf(mh * 0.52, 9.5, 14.5)
     let msg_tw = text_width_bytes(mbuf, mlen, msg_sz)
-    let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / maxf(msg_tw, 1.0) } else { 1.0 }
+    let msg_scale = if msg_tw > mw - 14.0 { (mw - 14.0) / gota.math.maxf(msg_tw, 1.0) } else { 1.0 }
     let eff_msg_sz = msg_sz * msg_scale
     let eff_msg_tw = text_width_bytes(mbuf, mlen, eff_msg_sz)
     let msg_hot = hit_t > 0.0 || attack_t > 0.0 || inp.msg_more_offset > 0
@@ -931,9 +931,9 @@ pub fn emit_rogue_frame(
         let hovered = inp.hover_hud_btn == k.to_i32()
         let flashing = inp.btn_flash[k] > 0.0
         let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
-        let k_sz = clampf(lh * 0.56, 8.5, 13.0)
+        let k_sz = gota.math.clampf(lh * 0.56, 8.5, 13.0)
         let k_tw = text_width_str(lbl, k_sz)
-        let k_sc = if k_tw > lw - 2.0 { (lw - 2.0) / maxf(k_tw, 1.0) } else { 1.0 }
+        let k_sc = if k_tw > lw - 2.0 { (lw - 2.0) / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
         let ek_sz = k_sz * k_sc
         let ek_tw = text_width_str(lbl, ek_sz)
         q += emit_text(

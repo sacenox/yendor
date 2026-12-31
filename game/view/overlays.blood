@@ -164,7 +164,7 @@ priv fn emit_pack_overlay(
         let max_tw = rr.w - 48.0
         let fsz: f32 = 14.0
         let tw = text_width_bytes(lbuf, llen, fsz)
-        let eff_sz = if tw > max_tw { fsz * max_tw / maxf(tw, 1.0) } else { fsz }
+        let eff_sz = if tw > max_tw { fsz * max_tw / gota.math.maxf(tw, 1.0) } else { fsz }
         let tr: f32 = if is_sel { 0.98 } else { 0.88 }
         let tg: f32 = if is_sel { 0.94 } else { 0.85 }
         let tb: f32 = if is_sel { 0.88 } else { 0.79 }
@@ -197,7 +197,7 @@ priv fn emit_pack_overlay(
             let lbl = action_btn_label(acts[bi.to_u64()])
             let sz: f32 = 11.5
             let tw = text_width_str(lbl, sz)
-            let sc = if tw > br.w - 10.0 { (br.w - 10.0) / maxf(tw, 1.0) } else { 1.0 }
+            let sc = if tw > br.w - 10.0 { (br.w - 10.0) / gota.math.maxf(tw, 1.0) } else { 1.0 }
             let esz = sz * sc
             let etw = text_width_str(lbl, esz)
             q += emit_text(mut w, mut data, lbl, br.x + (br.w - etw) * 0.5, br.y + (br.h - esz) * 0.5, esz, 0.94, 0.91, 0.86, 0.98)

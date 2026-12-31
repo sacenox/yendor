@@ -27,15 +27,31 @@ pub const FLAG_ADDITIVE: u32 = 8
 
 pub const VERT_STRIDE: u64 = 10
 
-pub const MAT_LIT_BONE: f32 = 0.0
-pub const MAT_LIT_CRIMSON: f32 = 1.0
-pub const MAT_DARK: f32 = 2.0
-pub const MAT_EXPLORED: f32 = 3.0
-pub const MAT_RUBY_WELL: f32 = 4.0
-pub const MAT_SHAFT: f32 = 5.0
-pub const MAT_HUD: f32 = 6.0
-pub const MAT_GHOST: f32 = 7.0
-pub const MAT_UNLIT: f32 = 8.0
+pub const SHADING_PBR: f32 = 0.0
+pub const SHADING_UNLIT: f32 = 1.0
+pub const SHADING_CUSTOM_0: f32 = 16.0
+pub const SHADING_CUSTOM_1: f32 = 17.0
+pub const SHADING_CUSTOM_2: f32 = 18.0
+pub const SHADING_CUSTOM_3: f32 = 19.0
+pub const SHADING_CUSTOM_4: f32 = 20.0
+pub const SHADING_CUSTOM_5: f32 = 21.0
+pub const SHADING_CUSTOM_6: f32 = 22.0
+pub const SHADING_CUSTOM_7: f32 = 23.0
+
+pub fn shading_custom(slot: u32) -> f32 {
+    SHADING_CUSTOM_0 + slot.to_f32()
+}
+
+pub const MAT_LIT_BONE: f32 = SHADING_CUSTOM_0
+pub const MAT_LIT_CRIMSON: f32 = SHADING_CUSTOM_1
+pub const MAT_DARK: f32 = SHADING_CUSTOM_2
+pub const MAT_EXPLORED: f32 = SHADING_CUSTOM_3
+pub const MAT_RUBY_WELL: f32 = SHADING_CUSTOM_4
+pub const MAT_HUD: f32 = SHADING_CUSTOM_5
+pub const MAT_GHOST: f32 = SHADING_CUSTOM_6
+pub const MAT_SHAFT: f32 = SHADING_CUSTOM_0
+pub const MAT_UNLIT: f32 = SHADING_UNLIT
+pub const MAT_ACTOR_OFFSET: f32 = 8.0
 
 @derive(Copy)
 pub struct CmdWriter {
@@ -138,7 +154,7 @@ pub fn CmdWriter.emit_shadow_pass(
     mut w: CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
-    light_vp: Mat4,
+    light_vp: gota.math.Mat4,
     bias: f32,
     strength: f32,
 ) {
@@ -178,12 +194,11 @@ pub fn CmdWriter.emit_camera(
     mut w: CmdWriter,
     mut cmd: [u32],
     mut data: [f32],
-    vp: Mat4,
-    cam: Vec3,
+    vp: gota.math.Mat4,
+    cam: gota.math.Vec3,
     time_sec: f32,
-    key_dir: Vec3,
+    key_dir: gota.math.Vec3,
     ambient: f32,
-    hud_split_y: f32,
     fog_density: f32,
     exposure: f32,
 ) {
@@ -200,7 +215,7 @@ pub fn CmdWriter.emit_camera(
     data[w.data_len + 21] = key_dir.y
     data[w.data_len + 22] = key_dir.z
     data[w.data_len + 23] = ambient
-    data[w.data_len + 24] = hud_split_y
+    data[w.data_len + 24] = 0.0
     data[w.data_len + 25] = fog_density
     data[w.data_len + 26] = exposure
     data[w.data_len + 27] = 0.0
@@ -239,7 +254,7 @@ pub fn CmdWriter.emit_draw_mesh(
     mut data: [f32],
     mesh_id: u32,
     flags: u32,
-    model: Mat4,
+    model: gota.math.Mat4,
     tint_r: f32, tint_g: f32, tint_b: f32, tint_a: f32,
     em_r: f32, em_g: f32, em_b: f32,
     mat_override: f32,
@@ -295,7 +310,7 @@ pub fn CmdWriter.emit_draw_asset(
     asset_id: u32,
     part_mask: u32,
     flags: u32,
-    model: Mat4,
+    model: gota.math.Mat4,
     tint_r: f32, tint_g: f32, tint_b: f32, tint_a: f32,
     em_r: f32, em_g: f32, em_b: f32,
     mat_override: f32,
@@ -324,11 +339,11 @@ pub fn CmdWriter.emit_draw_skinned_asset(
     asset_id: u32,
     part_mask: u32,
     flags: u32,
-    model: Mat4,
+    model: gota.math.Mat4,
     tint_r: f32, tint_g: f32, tint_b: f32, tint_a: f32,
     em_r: f32, em_g: f32, em_b: f32,
     mat_override: f32,
-    bones: [Mat4],
+    bones: [gota.math.Mat4],
     bone_count: u32,
 ) {
     let bc = if bone_count > 16 { 16 } else { bone_count }
@@ -453,8 +468,8 @@ pub fn MeshBuilder.vert(
     mut mb: MeshBuilder,
     mut w: CmdWriter,
     mut data: [f32],
-    p: Vec3,
-    n: Vec3,
+    p: gota.math.Vec3,
+    n: gota.math.Vec3,
     r: f32, g: f32, b: f32,
     mat: f32,
 ) -> u32 {
@@ -490,8 +505,8 @@ pub fn MeshBuilder.quad(
     mut w: CmdWriter,
     mut data: [f32],
     mut idx: [u32],
-    p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3,
-    n: Vec3,
+    p0: gota.math.Vec3, p1: gota.math.Vec3, p2: gota.math.Vec3, p3: gota.math.Vec3,
+    n: gota.math.Vec3,
     r: f32, g: f32, b: f32,
     mat: f32,
 ) {
