@@ -12,24 +12,105 @@ pub fn ui_rect_hit(r: UiRect, mx: f32, my: f32) -> bool {
     mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
 }
 
+pub fn hud_quick_gear_rect(fw: f32, _fh: f32) -> UiRect {
+    let w = gota.math.clampf(fw * 0.185, 224.0, 256.0)
+    UiRect { x: 14.0, y: 12.0, w: w, h: 48.0 }
+}
+
 pub fn overlay_panel_rect(fw: f32, fh: f32) -> UiRect {
-    let pw = gota.math.clampf(fw * 0.64, gota.math.minf(fw - 32.0, 560.0), 820.0)
-    let ph = gota.math.clampf(fh * 0.67, gota.math.minf(fh - 64.0, 340.0), 496.0)
+    let pw = gota.math.clampf(fw * 0.66, gota.math.minf(fw - 32.0, 580.0), 860.0)
+    let ph = gota.math.clampf(fh * 0.68, gota.math.minf(fh - 64.0, 360.0), 508.0)
     let px = (fw - pw) * 0.5
-    let py = gota.math.clampf(fh * 0.045, 18.0, 38.0)
+    let py = gota.math.clampf(fh * 0.04, 16.0, 34.0)
     UiRect { x: px, y: py, w: pw, h: ph }
+}
+
+pub fn overlay_pack_panel_rect(fw: f32, fh: f32) -> UiRect {
+    let pw = gota.math.clampf(fw * 0.80, gota.math.minf(fw - 24.0, 740.0), 1040.0)
+    let ph = gota.math.clampf(fh * 0.72, gota.math.minf(fh - 54.0, 446.0), 544.0)
+    let px = (fw - pw) * 0.5
+    let py = gota.math.clampf(fh * 0.032, 14.0, 30.0)
+    UiRect { x: px, y: py, w: pw, h: ph }
+}
+
+pub fn pack_left_col_rect(panel: UiRect) -> UiRect {
+    let lw = gota.math.clampf(panel.w * 0.345, 240.0, 338.0)
+    UiRect { x: panel.x + 24.0, y: panel.y + 62.0, w: lw, h: panel.h - 86.0 }
+}
+
+pub fn pack_right_col_rect(panel: UiRect) -> UiRect {
+    let left = pack_left_col_rect(panel)
+    let rx = left.x + left.w + 16.0
+    let rw = (panel.x + panel.w - 24.0) - rx
+    UiRect { x: rx, y: panel.y + 62.0, w: rw, h: panel.h - 86.0 }
+}
+
+pub fn pack_equip_slot_rect(panel: UiRect, eq_idx: i32) -> UiRect {
+    let left = pack_left_col_rect(panel)
+    let sh = gota.math.clampf((left.h - 142.0) / 4.0, 48.0, 62.0)
+    let gap: f32 = 7.0
+    let sy = left.y + 22.0 + eq_idx.to_f32() * (sh + gap)
+    UiRect { x: left.x, y: sy, w: left.w, h: sh }
+}
+
+pub fn pack_hero_stats_rect(panel: UiRect) -> UiRect {
+    let left = pack_left_col_rect(panel)
+    let last_slot = pack_equip_slot_rect(panel, 3)
+    let sy = last_slot.y + last_slot.h + 10.0
+    let sh = gota.math.maxf(74.0, (left.y + left.h) - sy)
+    UiRect { x: left.x, y: sy, w: left.w, h: sh }
+}
+
+pub fn pack_filter_tab_rect(panel: UiRect, tab_idx: i32) -> UiRect {
+    let right = pack_right_col_rect(panel)
+    let gap: f32 = 6.0
+    let tw = (right.w - gap * 3.0) * 0.25
+    UiRect {
+        x: right.x + tab_idx.to_f32() * (tw + gap),
+        y: right.y,
+        w: tw,
+        h: 28.0,
+    }
+}
+
+pub fn pack_two_col_max_vis(panel: UiRect) -> i32 {
+    let right = pack_right_col_rect(panel)
+    let avail = right.h - 120.0
+    let rows = gota.math.floorf(avail / 33.0).to_i32()
+    if rows < 4 { 4 } else if rows > 10 { 10 } else { rows }
+}
+
+pub fn pack_two_col_row_rect(panel: UiRect, row_idx: i32) -> UiRect {
+    let right = pack_right_col_rect(panel)
+    UiRect {
+        x: right.x,
+        y: right.y + 36.0 + row_idx.to_f32() * 33.0,
+        w: right.w,
+        h: 30.0,
+    }
+}
+
+pub fn pack_two_col_action_btn_rect(panel: UiRect, btn_idx: i32, total: i32) -> UiRect {
+    let right = pack_right_col_rect(panel)
+    let count = if total < 1 { 1 } else { total }
+    let gap: f32 = 7.0
+    let bw = gota.math.minf(122.0, (right.w - gap * (count - 1).to_f32()) / count.to_f32())
+    let total_w = bw * count.to_f32() + gap * (count - 1).to_f32()
+    let sx = right.x + (right.w - total_w) * 0.5 + btn_idx.to_f32() * (bw + gap)
+    let sy = right.y + right.h - 34.0
+    UiRect { x: sx, y: sy, w: bw, h: 32.0 }
 }
 
 pub fn overlay_pack_max_vis(panel: UiRect) -> i32 {
     let avail = panel.h - 126.0
-    let rows = gota.math.floorf(avail / 30.0).to_i32()
+    let rows = gota.math.floorf(avail / 32.0).to_i32()
     if rows < 4 { 4 } else if rows > 11 { 11 } else { rows }
 }
 
 pub fn overlay_codex_max_vis(panel: UiRect) -> i32 {
-    let avail = panel.h - 110.0
-    let rows = gota.math.floorf(avail / 30.0).to_i32()
-    if rows < 4 { 4 } else if rows > 12 { 12 } else { rows }
+    let avail = panel.h - 124.0
+    let rows = gota.math.floorf(avail / 32.0).to_i32()
+    if rows < 4 { 4 } else if rows > 11 { 11 } else { rows }
 }
 
 pub fn clamp_scroll_offset(off: i32, total: i32, max_vis: i32) -> i32 {
@@ -38,14 +119,14 @@ pub fn clamp_scroll_offset(off: i32, total: i32, max_vis: i32) -> i32 {
 }
 
 pub fn overlay_close_rect(panel: UiRect) -> UiRect {
-    UiRect { x: panel.x + panel.w - 94.0, y: panel.y + 16.0, w: 74.0, h: 26.0 }
+    UiRect { x: panel.x + panel.w - 98.0, y: panel.y + 16.0, w: 74.0, h: 28.0 }
 }
 
 pub fn overlay_row_rect(panel: UiRect, row_idx: i32) -> UiRect {
-    let rx = panel.x + 26.0
-    let rw = panel.w - 52.0
-    let ry = panel.y + 68.0 + row_idx.to_f32() * 30.0
-    UiRect { x: rx, y: ry, w: rw, h: 27.0 }
+    let rx = panel.x + 28.0
+    let rw = panel.w - 56.0
+    let ry = panel.y + 72.0 + row_idx.to_f32() * 32.0
+    UiRect { x: rx, y: ry, w: rw, h: 29.0 }
 }
 
 pub fn overlay_action_btn_rect(panel: UiRect, btn_idx: i32, total: i32) -> UiRect {
@@ -64,9 +145,9 @@ pub fn rip_is_stacked(fw: f32, fh: f32) -> bool {
 }
 
 pub fn rip_restart_btn_rect(fw: f32, fh: f32) -> UiRect {
-    let bw = gota.math.clampf(fw * 0.25, 224.0, 310.0)
-    let bh: f32 = 38.0
-    UiRect { x: (fw - bw) * 0.5, y: fh - 50.0, w: bw, h: bh }
+    let bw = gota.math.clampf(fw * 0.27, 240.0, 330.0)
+    let bh: f32 = 40.0
+    UiRect { x: (fw - bw) * 0.5, y: fh - 52.0, w: bw, h: bh }
 }
 
 pub fn rip_pack_panel_rect(fw: f32, fh: f32) -> UiRect {

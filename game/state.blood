@@ -224,6 +224,10 @@ pub fn State.step(
 
     if s.attack_t > 0.0 { s.attack_t = gota.math.maxf(0.0, s.attack_t - cl_dt) }
     if s.hit_t > 0.0 { s.hit_t = gota.math.maxf(0.0, s.hit_t - cl_dt) }
+    if s.input.dbl_click_timer > 0.0 {
+        s.input.dbl_click_timer = gota.math.maxf(0.0, s.input.dbl_click_timer - cl_dt)
+        if s.input.dbl_click_timer <= 0.0 { s.input.dbl_click_row = -1 }
+    }
     for k in 0u64..4u64 {
         if s.input.btn_flash[k] > 0.0 {
             s.input.btn_flash[k] = gota.math.maxf(0.0, s.input.btn_flash[k] - cl_dt)

@@ -137,6 +137,20 @@ pub fn emit_rip_monolith_frame(
 
     w.emit_post_process(mut cmd, mut data, 0.78, 0.54, 0.36, 1.08)
 
+    let pack_r = rip_pack_panel_rect(fw, fh)
+    let score_r = rip_score_panel_rect(fw, fh)
+    let btn = rip_restart_btn_rect(fw, fh)
+    let hov = inp.hover_rip_restart != 0
+
+    let sp_off = w.data_len.to_u32()
+    let sp: u32 = 0
+    sp += push_stone_tablet_sprite(mut w, mut data, pack_r, 24.0, 1.02, 0.98, 1.00, 0.98)
+    sp += push_sprite_solid(mut w, mut data, pack_r.x + 18.0, pack_r.y + 48.0, pack_r.w - 36.0, 1.8, 0.74, 0.14, 0.16, 0.85)
+    sp += push_stone_tablet_sprite(mut w, mut data, score_r, 24.0, 1.02, 0.98, 1.00, 0.98)
+    sp += push_sprite_solid(mut w, mut data, score_r.x + 18.0, score_r.y + 48.0, score_r.w - 36.0, 1.8, 0.74, 0.14, 0.16, 0.85)
+    sp += push_stone_button_sprite(mut w, mut data, btn, hov, true)
+    w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, sp, sp_off)
+
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
 
@@ -189,9 +203,7 @@ pub fn emit_rip_monolith_frame(
     let yw = gota.font.text_width_str(FONT_ATLAS, yr, 13.5)
     q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, yr, mcx - yw * 0.5, mtop + mh * 0.82, gota.font.TextStyle.with_shadow(13.5, 0.78, 0.76, 0.72, 0.92))
 
-    let pack_r = rip_pack_panel_rect(fw, fh)
-    q += emit_stone_tablet(mut w, mut data, pack_r, true)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 20.0, pack_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.93, 0.90, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "UNMASKED FINAL PACK", pack_r.x + 22.0, pack_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.94, 0.90, 0.84, 0.98))
     let active_items: i32 = 0
     for i in 0u64..R_MAXPACK {
         if sim.pack[i].active != 0 { active_items += 1 }
@@ -218,9 +230,7 @@ pub fn emit_rip_monolith_frame(
         p_row += 1
     }
 
-    let score_r = rip_score_panel_rect(fw, fh)
-    q += emit_stone_tablet(mut w, mut data, score_r, true)
-    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 20.0, score_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.93, 0.90, 0.84, 0.98))
+    q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "TOP TEN ROGUEISTS", score_r.x + 22.0, score_r.y + 21.0, gota.font.TextStyle.with_shadow(14.5, 0.94, 0.90, 0.84, 0.98))
     let score_pitch = gota.math.minf(34.0, gota.math.maxf(18.0, (score_r.h - 78.0) / 10.0))
     let s_row: i32 = 0
     for i in 0u64..10u64 {
@@ -257,12 +267,6 @@ pub fn emit_rip_monolith_frame(
         s_row += 1
     }
 
-    let btn = rip_restart_btn_rect(fw, fh)
-    let hov = inp.hover_rip_restart != 0
-    q += w.push_solid_quad(mut data, btn.x - 3.0, btn.y - 3.0, btn.w + 6.0, btn.h + 6.0, 0.02, 0.02, 0.03, 0.95)
-    q += w.push_solid_quad(mut data, btn.x, btn.y, btn.w, btn.h, if hov { 0.46 } else { 0.28 }, if hov { 0.09 } else { 0.055 }, if hov { 0.11 } else { 0.07 }, 0.98)
-    q += w.push_solid_quad(mut data, btn.x, btn.y, btn.w, 2.0, 0.92, 0.18, 0.20, 0.98)
-    q += w.push_solid_quad(mut data, btn.x, btn.y + btn.h - 2.0, btn.w, 2.0, 0.45, 0.08, 0.10, 0.95)
     let blbl = "[ENTER / CLICK] DESCEND AGAIN"
     let btw = gota.font.text_width_str(FONT_ATLAS, blbl, 13.5)
     q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, blbl, btn.x + (btn.w - btw) * 0.5, btn.y + (btn.h - 13.5) * 0.5, gota.font.TextStyle.with_shadow(13.5, 0.98, 0.94, 0.88, 0.99))

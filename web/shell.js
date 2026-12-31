@@ -13,6 +13,27 @@ const SPECIAL_KEYS = {
   Backspace: 263,
 };
 
+const SCANCODE_BITS = {
+  KeyW: 1 << 0,
+  KeyA: 1 << 1,
+  KeyS: 1 << 2,
+  KeyD: 1 << 3,
+  ArrowUp: 1 << 4,
+  ArrowDown: 1 << 5,
+  ArrowLeft: 1 << 6,
+  ArrowRight: 1 << 7,
+  Space: 1 << 8,
+  ShiftLeft: 1 << 9,
+  ShiftRight: 1 << 9,
+  KeyE: 1 << 10,
+  KeyR: 1 << 11,
+  KeyQ: 1 << 12,
+  Tab: 1 << 13,
+  Escape: 1 << 14,
+  Enter: 1 << 15,
+  KeyM: 1 << 16,
+};
+
 const PREVENT_KEYS = new Set([
   'ArrowUp',
   'ArrowDown',
@@ -38,15 +59,30 @@ function keyMods(e) {
   return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0);
 }
 
+function normalizeTextures(textures) {
+  if (!textures) return [];
+  if (Array.isArray(textures)) return textures;
+  if (typeof textures === 'object') {
+    return Object.entries(textures).map(([key, val]) => {
+      const id = Number(key);
+      return typeof val === 'string' ? { id, url: val } : { id, ...val };
+    });
+  }
+  return [];
+}
+
 export async function bootGame(config) {
   const {
     wasmUrl,
     ffiPrefix = 'game',
     manifestUrl = null,
     fontUrl = null,
+    textures = null,
     audioCues = [],
     audioOptions = {},
     shaders = {},
+    pointerLock = false,
+    wantsPointerLock = null,
     onInit = null,
     assetOptions = null,
     onFrame = null,
@@ -111,6 +147,25 @@ export async function bootGame(config) {
     const fnResetGpu = optFn('reset_gpu_uploads');
     const fnInputKey = optFn('input_key');
     const fnInputPointer = optFn('input_pointer');
+    const fnInputScancode = optFn('input_scancode');
+    const fnInputLook = optFn('input_look');
+    const fnInputPointerLock = optFn('input_pointer_lock');
+    const fnInputGamepad = optFn('input_gamepad');
+    const fnWantsPointerLock = optFn('wants_pointer_lock');
+
+    function shouldLockPointer() {
+      if (typeof wantsPointerLock === 'function') {
+        return Boolean(wantsPointerLock(blood, statePtr));
+      }
+      if (!pointerLock) return false;
+      if (typeof blood.gota_wants_pointer_lock === 'function') {
+        return Boolean(blood.gota_wants_pointer_lock(statePtr));
+      }
+      if (fnWantsPointerLock) {
+        return Boolean(fnWantsPointerLock(statePtr));
+      }
+      return true;
+    }
 
     const stateBytes = fnStateBytes() >>> 0;
     const cmdCap = fnCmdCap() >>> 0;
@@ -139,43 +194,86 @@ export async function bootGame(config) {
     let gpu = createGpuShell(gl, canvas, audio, shaders);
     let contextLost = false;
 
+    const textureEntries = normalizeTextures(textures);
+
     async function loadAllAssets(targetGpu) {
+      const tasks = [];
       if (fontUrl) {
-        const fontResp = await fetch(fontUrl);
-        if (!fontResp.ok) throw new Error(`Loading ${fontUrl} failed (${fontResp.status}).`);
-        const fontBitmap = await createImageBitmap(await fontResp.blob(), {
-          imageOrientation: 'none',
-          colorSpaceConversion: 'none',
-        });
-        targetGpu.setTextureImage(0, fontBitmap, 3);
-        fontBitmap.close();
+        tasks.push((async () => {
+          const fontResp = await fetch(fontUrl);
+          if (!fontResp.ok) throw new Error(`Loading ${fontUrl} failed (${fontResp.status}).`);
+          const fontBitmap = await createImageBitmap(await fontResp.blob(), {
+            imageOrientation: 'none',
+            colorSpaceConversion: 'none',
+          });
+          targetGpu.setTextureImage(0, fontBitmap, 3);
+          fontBitmap.close();
+        })());
+      }
+      if (textureEntries.length > 0) {
+        tasks.push((async () => {
+          const failures = [];
+          await Promise.all(textureEntries.map(async entry => {
+            try {
+              const id = Number(entry?.id);
+              const url = entry?.url;
+              if (!Number.isInteger(id) || id < 1 || id >= 32) {
+                throw new Error(`Invalid texture id ${entry?.id} (expected integer 1..31).`);
+              }
+              if (typeof url !== 'string' || url.length === 0) {
+                throw new Error(`Texture ${id} requires a non-empty url.`);
+              }
+              const texResp = await fetch(url);
+              if (!texResp.ok) throw new Error(`HTTP ${texResp.status}`);
+              const bitmap = await createImageBitmap(await texResp.blob(), {
+                imageOrientation: 'none',
+                colorSpaceConversion: 'none',
+                premultiplyAlpha: 'none',
+              });
+              targetGpu.setTextureImage(id, bitmap, 2, {
+                filter: entry.filter,
+                wrap: entry.wrap,
+                srgb: entry.srgb,
+              });
+              bitmap.close();
+            } catch (err) {
+              failures.push(`${entry?.url ?? entry?.id}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }));
+          if (failures.length > 0) {
+            throw new Error(`Failed to load ${failures.length} texture(s): ${failures[0]}`);
+          }
+        })());
       }
       if (manifestUrl) {
-        const manifestResp = await fetch(manifestUrl);
-        if (!manifestResp.ok) throw new Error(`Loading ${manifestUrl} failed (${manifestResp.status}).`);
-        const manifest = await manifestResp.json();
-        const failures = [];
-        await Promise.all(manifest.map(async entry => {
-          try {
-            const loadOpts = typeof assetOptions === 'function'
-              ? assetOptions(entry)
-              : { doubleSided: entry.doubleSided ?? false };
-            const asset = await loadGlb(
-              gl,
-              entry.path,
-              targetGpu.fallbacks,
-              targetGpu.instanceVbo,
-              loadOpts,
-            );
-            targetGpu.setAsset(entry.id, asset);
-          } catch (err) {
-            failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
+        tasks.push((async () => {
+          const manifestResp = await fetch(manifestUrl);
+          if (!manifestResp.ok) throw new Error(`Loading ${manifestUrl} failed (${manifestResp.status}).`);
+          const manifest = await manifestResp.json();
+          const failures = [];
+          await Promise.all(manifest.map(async entry => {
+            try {
+              const loadOpts = typeof assetOptions === 'function'
+                ? assetOptions(entry)
+                : { doubleSided: entry.doubleSided ?? false };
+              const asset = await loadGlb(
+                gl,
+                entry.path,
+                targetGpu.fallbacks,
+                targetGpu.instanceVbo,
+                loadOpts,
+              );
+              targetGpu.setAsset(entry.id, asset);
+            } catch (err) {
+              failures.push(`${entry.path}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+          }));
+          if (failures.length > 0) {
+            throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
           }
-        }));
-        if (failures.length > 0) {
-          throw new Error(`Failed to load ${failures.length} asset(s): ${failures[0]}`);
-        }
+        })());
       }
+      await Promise.all(tasks);
     }
 
     await loadAllAssets(gpu);
@@ -191,7 +289,10 @@ export async function bootGame(config) {
         gpu = createGpuShell(gl, canvas, audio, shaders);
         await loadAllAssets(gpu);
         fnResetGpu?.(statePtr);
-        if (window[globalName]) window[globalName].assetsLoaded = gpu.getAssetCount();
+        if (window[globalName]) {
+          window[globalName].assetsLoaded = gpu.getAssetCount();
+          window[globalName].texturesLoaded = gpu.getTextureCount();
+        }
         contextLost = false;
         clearProblem();
       } catch (err) {
@@ -239,6 +340,11 @@ export async function bootGame(config) {
     window.addEventListener('keydown', e => {
       audio.unlock();
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const scanBit = SCANCODE_BITS[e.code] || 0;
+      if (scanBit) {
+        if (PREVENT_KEYS.has(e.key) || e.code === 'Space') e.preventDefault();
+        fnInputScancode?.(statePtr, scanBit, 1);
+      }
       const code = mapKeyCode(e.key);
       if (!code) return;
       if (PREVENT_KEYS.has(e.key)) e.preventDefault();
@@ -247,18 +353,40 @@ export async function bootGame(config) {
 
     window.addEventListener('keyup', e => {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const scanBit = SCANCODE_BITS[e.code] || 0;
+      if (scanBit) {
+        fnInputScancode?.(statePtr, scanBit, 0);
+      }
       const code = mapKeyCode(e.key);
       if (!code) return;
       fnInputKey?.(statePtr, code, keyMods(e), 0, 0);
     });
 
+    window.addEventListener('blur', () => {
+      fnInputScancode?.(statePtr, 0xffffffff, 0);
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === canvas;
+      fnInputPointerLock?.(statePtr, locked ? 1 : 0);
+    });
+
     canvas.addEventListener('pointermove', e => {
+      if (document.pointerLockElement === canvas) {
+        fnInputLook?.(statePtr, e.movementX || 0, e.movementY || 0);
+        return;
+      }
       const [x, y] = pointerCoords(e);
       fnInputPointer?.(statePtr, 1, x, y, e.button || 0, 0);
     });
 
     canvas.addEventListener('pointerdown', e => {
       audio.unlock();
+      if (shouldLockPointer() && document.pointerLockElement !== canvas) {
+        try {
+          canvas.requestPointerLock?.();
+        } catch {}
+      }
       try {
         canvas.setPointerCapture(e.pointerId);
       } catch {}
@@ -279,15 +407,67 @@ export async function bootGame(config) {
 
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+    let hadGamepad = false;
+    function pollGamepad() {
+      if (!fnInputGamepad || typeof navigator.getGamepads !== 'function') return;
+      const pads = navigator.getGamepads();
+      let gp = null;
+      if (pads) {
+        for (let i = 0; i < pads.length; i++) {
+          if (pads[i] && pads[i].connected) {
+            gp = pads[i];
+            break;
+          }
+        }
+      }
+      if (!gp) {
+        if (hadGamepad) {
+          hadGamepad = false;
+          fnInputGamepad(statePtr, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        return;
+      }
+      hadGamepad = true;
+      const ax = gp.axes || [];
+      const bt = gp.buttons || [];
+      const lx = ax[0] || 0;
+      const ly = ax[1] || 0;
+      const rx = ax[2] || 0;
+      const ry = ax[3] || 0;
+      const lt = bt[6]?.value || 0;
+      const rt = bt[7]?.value || 0;
+      const mask =
+        (bt[0]?.pressed ? 1 : 0) |
+        ((bt[2]?.pressed || bt[5]?.pressed) ? 2 : 0) |
+        (bt[3]?.pressed ? 4 : 0) |
+        (bt[9]?.pressed ? 8 : 0);
+      fnInputGamepad(statePtr, lx, ly, rx, ry, lt, rt, mask >>> 0, 1);
+    }
+
     const api = {
       ready: true,
       assetsLoaded: gpu.getAssetCount(),
+      texturesLoaded: gpu.getTextureCount(),
       audioStats: () => audio.stats(),
       key(code, mods = 0, down = 1, repeat = 0) {
         fnInputKey?.(statePtr, code >>> 0, mods >>> 0, down ? 1 : 0, repeat ? 1 : 0);
       },
+      scancode(mask, down = 1) {
+        fnInputScancode?.(statePtr, mask >>> 0, down ? 1 : 0);
+      },
+      look(dx, dy) {
+        fnInputLook?.(statePtr, dx, dy);
+      },
+      gamepad(lx, ly, rx, ry, lt, rt, buttons, connected = 1) {
+        fnInputGamepad?.(statePtr, lx, ly, rx, ry, lt, rt, buttons >>> 0, connected ? 1 : 0);
+      },
       pointer(kind, x, y, button = 0, wheel = 0) {
         fnInputPointer?.(statePtr, kind >>> 0, x, y, button >>> 0, wheel);
+      },
+      requestPointerLock() {
+        try {
+          canvas.requestPointerLock?.();
+        } catch {}
       },
     };
     if (typeof debugHooks === 'function') {
@@ -302,6 +482,7 @@ export async function bootGame(config) {
       lastTime = now;
       if (!contextLost) {
         resize();
+        pollGamepad();
         const written = Math.min(
           cmdCap,
           fnStep(
@@ -317,6 +498,11 @@ export async function bootGame(config) {
             idxCap,
           ) >>> 0,
         );
+        if (document.pointerLockElement === canvas && !shouldLockPointer()) {
+          try {
+            document.exitPointerLock?.();
+          } catch {}
+        }
         if (persistence && typeof persistence.isDirty === 'function' && persistence.isDirty(blood, statePtr)) {
           try {
             persistence.save?.(blood, statePtr);

@@ -28,6 +28,12 @@ priv fn make_state() -> State {
         selected_row: 0,
         hover_row: -1,
         hover_action_btn: -1,
+        hover_pack_tab: -1,
+        hover_equip_slot: -1,
+        pack_tab: PACK_TAB_ALL,
+        hover_quick_gear: 0,
+        dbl_click_row: -1,
+        dbl_click_timer: 0.0,
         scroll_offset: 0,
         call_len: 0,
         call_buf: [0; 24],
@@ -115,6 +121,8 @@ test "live procedural rogue frame emits shadow pass instanced dungeon hud overla
     assert count_op(cmd, n, gota.render.CMD_CLEAR) == 2
     assert count_op(cmd, n, gota.render.CMD_POST_PROCESS) == 1
     assert count_op(cmd, n, gota.render.CMD_DRAW_ASSET_INSTANCED) >= 6
+    assert count_op(cmd, n, gota.render.CMD_POINT_LIGHTS) == 2
+    assert count_op(cmd, n, gota.render.CMD_UI_SPRITES) == 1
     assert count_op(cmd, n, gota.render.CMD_UI_QUADS) == 1
 
     let pr = hud_key_pack_rect()
@@ -122,7 +130,7 @@ test "live procedural rogue frame emits shadow pass instanced dungeon hud overla
     s.handle_pointer(PTR_DOWN, kx, ky, 0, 0.0)
     assert s.input.ui_mode == UI_PACK
     let n_pack = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
-    assert n_pack > 0 && count_op(cmd, n_pack, gota.render.CMD_UI_QUADS) == 1
+    assert n_pack > 0 && count_op(cmd, n_pack, gota.render.CMD_UI_QUADS) == 2 && count_op(cmd, n_pack, gota.render.CMD_UI_SPRITES) == 2
 
     s.handle_key(KEY_ESCAPE, 0, 1, 0)
     assert s.input.ui_mode == UI_NONE
@@ -371,4 +379,99 @@ test "p1 scroll clamp more gate identify scroll no free cancel and score validat
     bad_scores[9] = 3
     s.sim.import_scores_i32(bad_scores, 50)
     assert s.sim.scores[0].active == 1 && s.sim.scores[0].score == 1234 && s.sim.scores[1].active == 0
+}
+
+test "pack filter tabs double click smart action paper doll clicks and quick gear bar" {
+    let s = make_state()
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0)
+    let _ = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+
+    let pot = s.sim.make_potion_item(P_STRENGTH)
+    let _ = s.sim.add_to_pack(pot)
+    let ring = s.sim.make_ring_item(R_PROTECT)
+    ring.flags = ring.flags & (0xffff ^ IFLG_CURSED)
+    let ring_slot = s.sim.add_to_pack(ring)
+    let wand = s.sim.make_stick_item(WS_LIGHT)
+    let _ = s.sim.add_to_pack(wand)
+
+    let qg = hud_quick_gear_rect(1280.0, 720.0)
+    s.handle_pointer(PTR_DOWN, qg.x + 20.0, qg.y + 20.0, 0, 0.0)
+    assert s.input.ui_mode == UI_PACK
+    assert s.input.pack_tab == PACK_TAB_ALL
+
+    let panel = overlay_pack_panel_rect(1280.0, 720.0)
+    let tab_gear = pack_filter_tab_rect(panel, 1)
+    s.handle_pointer(PTR_DOWN, tab_gear.x + 10.0, tab_gear.y + 10.0, 0, 0.0)
+    assert s.input.pack_tab == PACK_TAB_GEAR
+    let filt = [-1i32; 23]
+    let n_gear = collect_ui_pack_slots(s.sim, s.input, mut filt)
+    assert n_gear >= 2
+    for i in 0i32..n_gear {
+        let k = s.sim.pack[filt[i.to_u64()].to_u64()].kind
+        assert k == ITEM_WEAPON || k == ITEM_ARMOR || k == ITEM_AMULET
+    }
+
+    let tab_magic = pack_filter_tab_rect(panel, 3)
+    s.handle_pointer(PTR_DOWN, tab_magic.x + 10.0, tab_magic.y + 10.0, 0, 0.0)
+    assert s.input.pack_tab == PACK_TAB_MAGIC
+    let n_magic = collect_ui_pack_slots(s.sim, s.input, mut filt)
+    assert n_magic == 2
+    let ring_row: i32 = -1
+    for i in 0i32..n_magic {
+        if filt[i.to_u64()] == ring_slot { ring_row = i }
+    }
+    assert ring_row >= 0
+    let rr = pack_two_col_row_rect(panel, ring_row)
+    s.handle_pointer(PTR_DOWN, rr.x + 24.0, rr.y + 12.0, 0, 0.0)
+    assert s.input.ui_mode == UI_PACK && s.sim.ring_left < 0
+    s.handle_pointer(PTR_DOWN, rr.x + 24.0, rr.y + 12.0, 0, 0.0)
+    assert s.input.ui_mode == UI_NONE && s.sim.ring_left == ring_slot
+
+    s.handle_key(105, 0, 1, 0)
+    assert s.input.ui_mode == UI_PACK
+    let lr_rect = pack_equip_slot_rect(panel, 2)
+    s.handle_pointer(PTR_DOWN, lr_rect.x + 20.0, lr_rect.y + 20.0, 0, 0.0)
+    assert s.input.ui_mode == UI_NONE && s.sim.ring_left < 0
+
+    assert s.sim.armor_slot >= 0
+    let arm_slot = s.sim.armor_slot
+    s.handle_key(105, 0, 1, 0)
+    let arm_rect = pack_equip_slot_rect(panel, 1)
+    s.handle_pointer(PTR_DOWN, arm_rect.x + 20.0, arm_rect.y + 20.0, 0, 0.0)
+    assert s.sim.armor_slot < 0
+
+    s.handle_key(105, 0, 1, 0)
+    s.handle_key(50, 0, 1, 0)
+    assert s.input.pack_tab == PACK_TAB_GEAR
+    let n_g2 = collect_ui_pack_slots(s.sim, s.input, mut filt)
+    for i in 0i32..n_g2 {
+        if filt[i.to_u64()] == arm_slot { s.input.selected_row = i }
+    }
+    s.handle_key(KEY_ENTER, 0, 1, 0)
+    assert s.sim.armor_slot == arm_slot
+}
+
+test "doorway threshold mesh and dynamic point lights respect dark rooms" {
+    let s = make_state()
+    let cmd = Vec.filled<u32>(gota.render.CMD_CAPACITY.to_u64(), 0)
+    let data = Vec.filled<f32>(gota.render.DATA_CAPACITY.to_u64(), 0.0)
+    let idx = Vec.filled<u32>(gota.render.IDX_CAPACITY.to_u64(), 0)
+
+    s.apply_preset(1, 4207)
+    let lights = [gota.render.EMPTY_POINT_LIGHT; 16]
+    let lit_doors = collect_doorway_point_lights(s.sim, mut lights)
+    assert lit_doors > 0
+    assert lights[0].radius > 2.0 && lights[0].intensity > 1.0
+
+    let n = s.step(0.016, 1280, 720, mut cmd, mut data, mut idx)
+    assert count_op(cmd, n, gota.render.CMD_POINT_LIGHTS) == 2
+    assert count_op(cmd, n, gota.render.CMD_DRAW_MESH) >= lit_doors
+
+    for r in 0u64..R_MAXROOMS {
+        s.sim.rooms[r].flags = s.sim.rooms[r].flags | RF_DARK
+    }
+    let dark_lights = collect_doorway_point_lights(s.sim, mut lights)
+    assert dark_lights == 0
 }

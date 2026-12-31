@@ -1,0 +1,206 @@
+namespace yendor
+
+pub const UI_ATLAS_TEX_ID: u32 = 1
+
+@derive(Copy)
+pub struct UiUv {
+    pub u0: f32,
+    pub v0: f32,
+    pub u1: f32,
+    pub v1: f32,
+}
+
+pub const UV_STONE_TABLET: UiUv = UiUv { u0: 0.0, v0: 0.0, u1: 0.625, v1: 0.40625 }
+pub const UV_STONE_BUTTON: UiUv = UiUv { u0: 0.640625, v0: 0.0, u1: 1.0, v1: 0.125 }
+pub const UV_STONE_SLOT: UiUv = UiUv { u0: 0.640625, v0: 0.140625, u1: 0.890625, v1: 0.390625 }
+
+pub const UV_ICON_WEAPON: UiUv = UiUv { u0: 0.015625, v0: 0.4296875, u1: 0.19140625, v1: 0.60546875 }
+pub const UV_ICON_ARMOR: UiUv = UiUv { u0: 0.20703125, v0: 0.4296875, u1: 0.3828125, v1: 0.60546875 }
+pub const UV_ICON_POTION: UiUv = UiUv { u0: 0.3984375, v0: 0.4296875, u1: 0.57421875, v1: 0.60546875 }
+pub const UV_ICON_SCROLL: UiUv = UiUv { u0: 0.58984375, v0: 0.4296875, u1: 0.765625, v1: 0.60546875 }
+pub const UV_ICON_RING: UiUv = UiUv { u0: 0.78125, v0: 0.4296875, u1: 0.95703125, v1: 0.60546875 }
+pub const UV_ICON_WAND: UiUv = UiUv { u0: 0.015625, v0: 0.6171875, u1: 0.19140625, v1: 0.79296875 }
+pub const UV_ICON_FOOD: UiUv = UiUv { u0: 0.20703125, v0: 0.6171875, u1: 0.3828125, v1: 0.79296875 }
+pub const UV_ICON_GOLD: UiUv = UiUv { u0: 0.3984375, v0: 0.6171875, u1: 0.57421875, v1: 0.79296875 }
+pub const UV_ICON_AMULET: UiUv = UiUv { u0: 0.58984375, v0: 0.6171875, u1: 0.765625, v1: 0.79296875 }
+pub const UV_ICON_EQUIPPED: UiUv = UiUv { u0: 0.78125, v0: 0.6171875, u1: 0.95703125, v1: 0.79296875 }
+pub const UV_ICON_CURSED: UiUv = UiUv { u0: 0.015625, v0: 0.8046875, u1: 0.19140625, v1: 0.98046875 }
+pub const UV_ICON_DOOR: UiUv = UiUv { u0: 0.20703125, v0: 0.8046875, u1: 0.3828125, v1: 0.98046875 }
+
+pub fn item_icon_uv(kind: u8) -> UiUv {
+    if kind == ITEM_WEAPON { return UV_ICON_WEAPON }
+    if kind == ITEM_ARMOR { return UV_ICON_ARMOR }
+    if kind == ITEM_POTION { return UV_ICON_POTION }
+    if kind == ITEM_SCROLL { return UV_ICON_SCROLL }
+    if kind == ITEM_RING { return UV_ICON_RING }
+    if kind == ITEM_STICK { return UV_ICON_WAND }
+    if kind == ITEM_FOOD { return UV_ICON_FOOD }
+    if kind == ITEM_GOLD { return UV_ICON_GOLD }
+    if kind == ITEM_AMULET { return UV_ICON_AMULET }
+    UV_ICON_SCROLL
+}
+
+pub fn item_icon_tint(sim: RogueSim, it: RItem) -> (f32, f32, f32) {
+    if it.kind == ITEM_POTION {
+        let (pr, pg, pb) = potion_tint(sim.pot_color[(it.which % 14).to_u64()])
+        return (
+            gota.math.lerpf(0.68, pr, 0.76),
+            gota.math.lerpf(0.64, pg, 0.78),
+            gota.math.lerpf(0.66, pb, 0.78),
+        )
+    }
+    if it.kind == ITEM_RING {
+        let (rr, rg, rb) = potion_tint(sim.ring_stone[(it.which % 14).to_u64()])
+        return (
+            gota.math.lerpf(0.76, rr, 0.55),
+            gota.math.lerpf(0.74, rg, 0.55),
+            gota.math.lerpf(0.76, rb, 0.55),
+        )
+    }
+    (1.0, 1.0, 1.0)
+}
+
+pub fn push_sprite_solid(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    x: f32,
+    y: f32,
+    bw: f32,
+    bh: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) -> u32 {
+    if w.push_ui_quad_rot(mut data, x + bw * 0.5, y + bh * 0.5, bw, bh, 0.0, r, g, b, a) { 1 } else { 0 }
+}
+
+pub fn push_ui_icon(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    uv: UiUv,
+    x: f32,
+    y: f32,
+    size: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+) -> u32 {
+    if w.push_ui_sprite(mut data, x, y, size, size, uv.u0, uv.v0, uv.u1, uv.v1, r, g, b, a) { 1 } else { 0 }
+}
+
+pub fn push_stone_tablet_sprite(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    r: UiRect,
+    border_px: f32,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+    a: f32,
+) -> u32 {
+    let s: u32 = 0
+    s += push_sprite_solid(mut w, mut data, r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0, 0.01, 0.01, 0.015, 0.72 * a)
+    s += w.push_ui_nine_slice(
+        mut data,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        UV_STONE_TABLET.u0,
+        UV_STONE_TABLET.v0,
+        UV_STONE_TABLET.u1,
+        UV_STONE_TABLET.v1,
+        border_px,
+        0.0703125,
+        0.0703125,
+        tint_r,
+        tint_g,
+        tint_b,
+        a,
+    )
+    s
+}
+
+pub fn push_stone_button_sprite(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    r: UiRect,
+    hot: bool,
+    primary: bool,
+) -> u32 {
+    let bp = gota.math.clampf(r.h * 0.42, 8.0, 16.0)
+    let tr: f32 = if hot { 1.38 } else if primary { 1.16 } else { 0.88 }
+    let tg: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.88 }
+    let tb: f32 = if hot { 0.86 } else if primary { 0.82 } else { 0.94 }
+    w.push_ui_nine_slice(
+        mut data,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        UV_STONE_BUTTON.u0,
+        UV_STONE_BUTTON.v0,
+        UV_STONE_BUTTON.u1,
+        UV_STONE_BUTTON.v1,
+        bp,
+        0.0546875,
+        0.03515625,
+        tr,
+        tg,
+        tb,
+        0.98,
+    )
+}
+
+pub fn push_stone_slot_sprite(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    r: UiRect,
+    highlight: bool,
+    active: bool,
+) -> u32 {
+    let tr: f32 = if highlight { 1.34 } else if active { 1.06 } else { 0.78 }
+    let tg: f32 = if highlight { 0.92 } else if active { 0.96 } else { 0.80 }
+    let tb: f32 = if highlight { 0.92 } else if active { 0.98 } else { 0.86 }
+    if gota.math.absf(r.w - r.h) < 2.0 {
+        if w.push_ui_sprite(
+            mut data,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            UV_STONE_SLOT.u0,
+            UV_STONE_SLOT.v0,
+            UV_STONE_SLOT.u1,
+            UV_STONE_SLOT.v1,
+            tr,
+            tg,
+            tb,
+            0.98,
+        ) {
+            return 1
+        }
+        return 0
+    }
+    let bp = gota.math.clampf(gota.math.minf(r.w, r.h) * 0.28, 10.0, 16.0)
+    w.push_ui_nine_slice(
+        mut data,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        UV_STONE_SLOT.u0,
+        UV_STONE_SLOT.v0,
+        UV_STONE_SLOT.u1,
+        UV_STONE_SLOT.v1,
+        bp,
+        0.0625,
+        0.0625,
+        tr,
+        tg,
+        tb,
+        0.98,
+    )
+}

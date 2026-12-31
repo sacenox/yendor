@@ -14,6 +14,7 @@ export function createAudioShell(cueFiles = [], options = {}) {
   const buffers = new Array(cues.length).fill(null);
   const failedCues = new Set();
   const lastPlayed = new Float64Array(cues.length);
+  const activeLoops = new Map();
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -88,10 +89,43 @@ export function createAudioShell(cueFiles = [], options = {}) {
     if (!preloadPromise) preload();
   }
 
+  function stopLoopVoice(id, voice) {
+    if (!voice) return;
+    if (voice.stopTimer) {
+      clearTimeout(voice.stopTimer);
+      voice.stopTimer = null;
+    }
+    try {
+      voice.src.stop();
+    } catch {}
+    try {
+      voice.src.disconnect();
+      voice.gain.disconnect();
+      voice.panner?.disconnect();
+    } catch {}
+    activeLoops.delete(id);
+  }
+
+  function fadeOutLoop(id, voice) {
+    if (!voice || voice.stopping) return;
+    voice.stopping = true;
+    if (ctx) {
+      voice.gain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.025);
+    }
+    voice.stopTimer = setTimeout(() => {
+      if (voice.stopping) stopLoopVoice(id, voice);
+    }, 140);
+  }
+
   function setMuted(nextMuted) {
     muted = Boolean(nextMuted);
     if (!ctx || !masterGain) return;
     masterGain.gain.setTargetAtTime(muted ? 0 : masterLevel, ctx.currentTime, 0.02);
+    if (muted) {
+      for (const [id, voice] of activeLoops.entries()) {
+        fadeOutLoop(id, voice);
+      }
+    }
   }
 
   function play(id, vol = 0.8, pitch = 1.0, pan = 0.0) {
@@ -140,6 +174,75 @@ export function createAudioShell(cueFiles = [], options = {}) {
     }
   }
 
+  function updateLoops(float32Array, count, offset = 0) {
+    const seen = new Set();
+    if (!muted && unlocked && ctx && masterGain && float32Array && count > 0) {
+      const limit = Math.min(count, Math.floor((float32Array.length - offset) / 4));
+      const now = ctx.currentTime;
+      for (let k = 0; k < limit; k++) {
+        const s = offset + k * 4;
+        const idx = Math.round(float32Array[s]);
+        const rawGain = float32Array[s + 1];
+        const rawPitch = float32Array[s + 2];
+        const rawPan = float32Array[s + 3];
+        if (idx <= 0 || idx >= buffers.length) continue;
+        const buf = buffers[idx];
+        if (!buf) continue;
+        const gainVal = Math.max(0.0, Math.min(1.5, Number.isFinite(rawGain) ? rawGain : 0.0));
+        if (gainVal <= 0.001) continue;
+        const rateVal = Math.max(0.25, Math.min(4.0, Number.isFinite(rawPitch) ? rawPitch : 1.0));
+        const panVal = Math.max(-1.0, Math.min(1.0, Number.isFinite(rawPan) ? rawPan : 0.0));
+        seen.add(idx);
+
+        let voice = activeLoops.get(idx);
+        if (!voice) {
+          try {
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.playbackRate.value = rateVal;
+
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.setTargetAtTime(gainVal, now, 0.025);
+
+            let panner = null;
+            src.connect(gain);
+            if (ctx.createStereoPanner) {
+              panner = ctx.createStereoPanner();
+              panner.pan.value = panVal;
+              gain.connect(panner);
+              panner.connect(masterGain);
+            } else {
+              gain.connect(masterGain);
+            }
+            src.start();
+            voice = { src, gain, panner, stopping: false, stopTimer: null };
+            activeLoops.set(idx, voice);
+          } catch {}
+        } else {
+          if (voice.stopping) {
+            voice.stopping = false;
+            if (voice.stopTimer) {
+              clearTimeout(voice.stopTimer);
+              voice.stopTimer = null;
+            }
+          }
+          voice.gain.gain.setTargetAtTime(gainVal, now, 0.025);
+          voice.src.playbackRate.setTargetAtTime(rateVal, now, 0.025);
+          if (voice.panner) {
+            voice.panner.pan.setTargetAtTime(panVal, now, 0.025);
+          }
+        }
+      }
+    }
+    for (const [id, voice] of activeLoops.entries()) {
+      if (!seen.has(id)) {
+        fadeOutLoop(id, voice);
+      }
+    }
+  }
+
   function getFailedCues() {
     return Array.from(failedCues);
   }
@@ -154,10 +257,11 @@ export function createAudioShell(cueFiles = [], options = {}) {
       decodedCount,
       totalCues,
       playedCount,
+      activeLoops: activeLoops.size,
       muted,
       failedCues: getFailedCues(),
     };
   }
 
-  return { unlock, preload, setMuted, play, playEvents, getFailedCues, stats };
+  return { unlock, preload, setMuted, play, playEvents, updateLoops, getFailedCues, stats };
 }

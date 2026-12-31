@@ -30,6 +30,11 @@ pub const UI_PICK_ITEM: u8 = 4
 pub const UI_PICK_DIR: u8 = 5
 pub const UI_CALL_INPUT: u8 = 6
 
+pub const PACK_TAB_ALL: u8 = 0
+pub const PACK_TAB_GEAR: u8 = 1
+pub const PACK_TAB_USE: u8 = 2
+pub const PACK_TAB_MAGIC: u8 = 3
+
 pub const ACT_NONE: u8 = 0
 pub const ACT_EAT: u8 = 1
 pub const ACT_QUAFF: u8 = 2
@@ -91,6 +96,12 @@ pub struct InputState {
     pub selected_row: i32,
     pub hover_row: i32,
     pub hover_action_btn: i32,
+    pub hover_pack_tab: i32,
+    pub hover_equip_slot: i32,
+    pub pack_tab: u8,
+    pub hover_quick_gear: u8,
+    pub dbl_click_row: i32,
+    pub dbl_click_timer: f32,
     pub scroll_offset: i32,
     pub call_len: u8,
     pub call_buf: [u8; 24],
@@ -125,6 +136,12 @@ pub fn InputState.init(mut inp: InputState) {
     inp.selected_row = 0
     inp.hover_row = -1
     inp.hover_action_btn = -1
+    inp.hover_pack_tab = -1
+    inp.hover_equip_slot = -1
+    inp.pack_tab = PACK_TAB_ALL
+    inp.hover_quick_gear = 0
+    inp.dbl_click_row = -1
+    inp.dbl_click_timer = 0.0
     inp.scroll_offset = 0
     inp.call_len = 0
     inp.call_buf = [0; 24]
@@ -171,6 +188,9 @@ pub fn InputState.clear_hover_state(mut inp: InputState) {
     inp.hover_hud_btn = HUD_BTN_NONE
     inp.hover_row = -1
     inp.hover_action_btn = -1
+    inp.hover_pack_tab = -1
+    inp.hover_equip_slot = -1
+    inp.hover_quick_gear = 0
     inp.hover_rip_restart = 0
 }
 
@@ -181,6 +201,10 @@ pub fn InputState.close_overlay(mut inp: InputState) {
     inp.pending_scroll_slot = -1
     inp.hover_row = -1
     inp.hover_action_btn = -1
+    inp.hover_pack_tab = -1
+    inp.hover_equip_slot = -1
+    inp.dbl_click_row = -1
+    inp.dbl_click_timer = 0.0
     inp.scroll_offset = 0
     inp.call_len = 0
 }
@@ -222,12 +246,56 @@ pub fn collect_identify_slots(sim: RogueSim, scroll_which: u8, exclude_slot: i32
     n
 }
 
+pub fn item_matches_pack_tab(it: RItem, tab: u8) -> bool {
+    if it.active == 0 { return false }
+    if tab == PACK_TAB_ALL { return true }
+    if tab == PACK_TAB_GEAR {
+        return it.kind == ITEM_WEAPON || it.kind == ITEM_ARMOR || it.kind == ITEM_AMULET
+    }
+    if tab == PACK_TAB_USE {
+        return it.kind == ITEM_FOOD || it.kind == ITEM_POTION || it.kind == ITEM_SCROLL
+    }
+    if tab == PACK_TAB_MAGIC {
+        return it.kind == ITEM_RING || it.kind == ITEM_STICK || it.kind == ITEM_AMULET
+    }
+    true
+}
+
 pub fn collect_ui_pack_slots(sim: RogueSim, inp: InputState, mut out: [i32; 23]) -> i32 {
     if inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET {
         return collect_identify_slots(sim, inp.pending_slot.to_u8(), inp.pending_scroll_slot.to_i32(), mut out)
     }
-    let filter = if inp.ui_mode == UI_PICK_ITEM { inp.pending_action } else { ACT_NONE }
-    collect_pack_slots(sim, filter, mut out)
+    if inp.ui_mode == UI_PICK_ITEM {
+        return collect_pack_slots(sim, inp.pending_action, mut out)
+    }
+    let n: i32 = 0
+    for i in 0i32..R_MAXPACK.to_i32() {
+        if item_matches_pack_tab(sim.pack[i.to_u64()], inp.pack_tab) {
+            out[n.to_u64()] = i
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn primary_smart_action(sim: RogueSim, slot: i32) -> u8 {
+    if slot < 0 || slot >= R_MAXPACK.to_i32() { return ACT_NONE }
+    let it = sim.pack[slot.to_u64()]
+    if it.active == 0 { return ACT_NONE }
+    if it.kind == ITEM_FOOD { return ACT_EAT }
+    if it.kind == ITEM_POTION { return ACT_QUAFF }
+    if it.kind == ITEM_SCROLL { return ACT_READ }
+    if it.kind == ITEM_STICK { return ACT_ZAP }
+    if it.kind == ITEM_WEAPON {
+        return if slot != sim.weapon_slot { ACT_WIELD } else { ACT_NONE }
+    }
+    if it.kind == ITEM_ARMOR {
+        return if slot == sim.armor_slot { ACT_TAKE_OFF } else { ACT_WEAR }
+    }
+    if it.kind == ITEM_RING {
+        return if slot == sim.ring_left || slot == sim.ring_right { ACT_REMOVE_RING } else { ACT_PUT_ON }
+    }
+    ACT_NONE
 }
 
 pub fn count_codex_entries(sim: RogueSim) -> i32 {
@@ -320,7 +388,7 @@ pub fn action_btn_label(act: u8) -> str {
     else if act == ACT_ZAP { "[z] ZAP" }
     else if act == ACT_THROW { "[t] THROW" }
     else if act == ACT_DROP { "[d] DROP" }
-    else if act == ACT_CALL { "[c] CALL" }
+    else if act == ACT_CALL { "[c] NAME" }
     else { "[USE]" }
 }
 
@@ -474,7 +542,10 @@ pub fn trigger_hud_action(mut inp: InputState, mut sim: RogueSim, btn: i32) {
             inp.clear_hover_state()
             inp.ui_mode = UI_PACK
             inp.pending_action = ACT_NONE
+            inp.pack_tab = PACK_TAB_ALL
             inp.selected_row = 0
+            inp.dbl_click_row = -1
+            inp.dbl_click_timer = 0.0
             inp.scroll_offset = 0
         }
     } else if btn == HUD_BTN_CODEX {
@@ -634,8 +705,37 @@ pub fn handle_key_event(
         }
         let slots = [-1i32; 23]
         let cnt = collect_ui_pack_slots(sim, inp, mut slots)
-        let panel = overlay_panel_rect(width, height)
-        let max_vis = overlay_pack_max_vis(panel)
+        let panel = if inp.ui_mode == UI_PACK { overlay_pack_panel_rect(width, height) } else { overlay_panel_rect(width, height) }
+        let max_vis = if inp.ui_mode == UI_PACK { pack_two_col_max_vis(panel) } else { overlay_pack_max_vis(panel) }
+        if inp.ui_mode == UI_PACK {
+            if key_code == KEY_TAB || key_code == KEY_RIGHT {
+                inp.pack_tab = (inp.pack_tab + 1) % 4
+                inp.selected_row = 0
+                inp.scroll_offset = 0
+                inp.dbl_click_row = -1
+                inp.dbl_click_timer = 0.0
+                inp.push_sfx(SFX_UI, 0.45, 1.04)
+                return false
+            }
+            if key_code == KEY_LEFT {
+                inp.pack_tab = (inp.pack_tab + 3) % 4
+                inp.selected_row = 0
+                inp.scroll_offset = 0
+                inp.dbl_click_row = -1
+                inp.dbl_click_timer = 0.0
+                inp.push_sfx(SFX_UI, 0.45, 0.96)
+                return false
+            }
+            if key_code >= 49 && key_code <= 52 {
+                inp.pack_tab = (key_code - 49).to_u8()
+                inp.selected_row = 0
+                inp.scroll_offset = 0
+                inp.dbl_click_row = -1
+                inp.dbl_click_timer = 0.0
+                inp.push_sfx(SFX_UI, 0.45, 1.02)
+                return false
+            }
+        }
         inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
         if cnt > 0 {
             if inp.selected_row >= cnt { inp.selected_row = cnt - 1 }
@@ -659,9 +759,10 @@ pub fn handle_key_event(
                 if inp.ui_mode == UI_PICK_ITEM {
                     execute_item_action(mut inp, mut sim, inp.pending_action, sel_slot)
                 } else {
-                    let acts = [0u8; 6]
-                    let ac = pack_row_actions(sim, sel_slot, mut acts)
-                    if ac > 0 { execute_item_action(mut inp, mut sim, acts[0], sel_slot) }
+                    let smart = primary_smart_action(sim, sel_slot)
+                    if smart != ACT_NONE {
+                        execute_item_action(mut inp, mut sim, smart, sel_slot)
+                    }
                 }
                 return false
             }
@@ -881,8 +982,8 @@ pub fn handle_pointer_event(
             return false
         }
         if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
-            let panel = overlay_panel_rect(width, height)
-            let max_vis = overlay_pack_max_vis(panel)
+            let panel = if inp.ui_mode == UI_PACK { overlay_pack_panel_rect(width, height) } else { overlay_panel_rect(width, height) }
+            let max_vis = if inp.ui_mode == UI_PACK { pack_two_col_max_vis(panel) } else { overlay_pack_max_vis(panel) }
             let slots = [-1i32; 23]
             let cnt = collect_ui_pack_slots(sim, inp, mut slots)
             let step = if wheel > 0.0 { 1 } else { -1 }
@@ -902,11 +1003,13 @@ pub fn handle_pointer_event(
     }
 
     if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM || inp.ui_mode == UI_CODEX || inp.ui_mode == UI_HELP {
-        let panel = overlay_panel_rect(width, height)
+        let panel = if inp.ui_mode == UI_PACK { overlay_pack_panel_rect(width, height) } else { overlay_panel_rect(width, height) }
         let close_r = overlay_close_rect(panel)
         if !ui_rect_hit(panel, x, y) {
             inp.hover_row = -1
             inp.hover_action_btn = -1
+            inp.hover_pack_tab = -1
+            inp.hover_equip_slot = -1
             if kind == PTR_DOWN && button == 0 {
                 let was_id = inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET
                 let hud_hit = pick_hud_button(inv_hud_vp, x, y, width, height)
@@ -924,6 +1027,10 @@ pub fn handle_pointer_event(
             return false
         }
         if ui_rect_hit(close_r, x, y) {
+            inp.hover_row = -1
+            inp.hover_action_btn = -1
+            inp.hover_pack_tab = -1
+            inp.hover_equip_slot = -1
             if kind == PTR_DOWN && button == 0 {
                 let was_id = inp.ui_mode == UI_PICK_ITEM && inp.pending_action == ACT_IDENTIFY_TARGET
                 inp.close_overlay()
@@ -935,7 +1042,118 @@ pub fn handle_pointer_event(
             }
             return false
         }
-        if inp.ui_mode == UI_PACK || inp.ui_mode == UI_PICK_ITEM {
+        if inp.ui_mode == UI_PACK {
+            inp.hover_row = -1
+            inp.hover_action_btn = -1
+            inp.hover_pack_tab = -1
+            inp.hover_equip_slot = -1
+            for eq in 0i32..4i32 {
+                let er = pack_equip_slot_rect(panel, eq)
+                if ui_rect_hit(er, x, y) {
+                    inp.hover_equip_slot = eq
+                    if kind == PTR_DOWN && button == 0 {
+                        if eq == 0 {
+                            inp.pack_tab = PACK_TAB_GEAR
+                            inp.selected_row = 0
+                            inp.scroll_offset = 0
+                            inp.dbl_click_row = -1
+                            inp.dbl_click_timer = 0.0
+                            inp.push_sfx(SFX_UI, 0.50, 1.04)
+                        } else if eq == 1 {
+                            if sim.armor_slot >= 0 {
+                                execute_item_action(mut inp, mut sim, ACT_TAKE_OFF, sim.armor_slot)
+                            } else {
+                                inp.pack_tab = PACK_TAB_GEAR
+                                inp.selected_row = 0
+                                inp.scroll_offset = 0
+                                inp.push_sfx(SFX_UI, 0.50, 1.02)
+                            }
+                        } else if eq == 2 {
+                            if sim.ring_left >= 0 {
+                                execute_item_action(mut inp, mut sim, ACT_REMOVE_RING, sim.ring_left)
+                            } else {
+                                inp.pack_tab = PACK_TAB_MAGIC
+                                inp.selected_row = 0
+                                inp.scroll_offset = 0
+                                inp.push_sfx(SFX_UI, 0.50, 1.02)
+                            }
+                        } else if eq == 3 {
+                            if sim.ring_right >= 0 {
+                                execute_item_action(mut inp, mut sim, ACT_REMOVE_RING, sim.ring_right)
+                            } else {
+                                inp.pack_tab = PACK_TAB_MAGIC
+                                inp.selected_row = 0
+                                inp.scroll_offset = 0
+                                inp.push_sfx(SFX_UI, 0.50, 1.02)
+                            }
+                        }
+                    }
+                    return false
+                }
+            }
+            for t in 0i32..4i32 {
+                let tr = pack_filter_tab_rect(panel, t)
+                if ui_rect_hit(tr, x, y) {
+                    inp.hover_pack_tab = t
+                    if kind == PTR_DOWN && button == 0 {
+                        inp.pack_tab = t.to_u8()
+                        inp.selected_row = 0
+                        inp.scroll_offset = 0
+                        inp.dbl_click_row = -1
+                        inp.dbl_click_timer = 0.0
+                        inp.push_sfx(SFX_UI, 0.48, 1.04)
+                    }
+                    return false
+                }
+            }
+            let slots = [-1i32; 23]
+            let cnt = collect_ui_pack_slots(sim, inp, mut slots)
+            let max_vis = pack_two_col_max_vis(panel)
+            inp.scroll_offset = clamp_scroll_offset(inp.scroll_offset, cnt, max_vis)
+            for vr in 0i32..max_vis {
+                let idx = inp.scroll_offset + vr
+                if idx >= cnt { break }
+                let rr = pack_two_col_row_rect(panel, vr)
+                if ui_rect_hit(rr, x, y) {
+                    inp.hover_row = idx
+                    if kind == PTR_DOWN && button == 0 {
+                        if inp.selected_row == idx && inp.dbl_click_row == idx && inp.dbl_click_timer > 0.0 {
+                            let smart = primary_smart_action(sim, slots[idx.to_u64()])
+                            inp.dbl_click_row = -1
+                            inp.dbl_click_timer = 0.0
+                            if smart != ACT_NONE {
+                                execute_item_action(mut inp, mut sim, smart, slots[idx.to_u64()])
+                            }
+                        } else {
+                            inp.selected_row = idx
+                            inp.dbl_click_row = idx
+                            inp.dbl_click_timer = 0.42
+                            inp.push_sfx(SFX_UI, 0.44, 1.06)
+                        }
+                    }
+                    return false
+                }
+            }
+            if cnt > 0 {
+                if inp.selected_row >= cnt { inp.selected_row = cnt - 1 }
+                if inp.selected_row < 0 { inp.selected_row = 0 }
+                let sel_slot = slots[inp.selected_row.to_u64()]
+                let acts = [0u8; 6]
+                let ac = pack_row_actions(sim, sel_slot, mut acts)
+                for bi in 0i32..ac {
+                    let br = pack_two_col_action_btn_rect(panel, bi, ac)
+                    if ui_rect_hit(br, x, y) {
+                        inp.hover_action_btn = bi
+                        if kind == PTR_DOWN && button == 0 {
+                            execute_item_action(mut inp, mut sim, acts[bi.to_u64()], sel_slot)
+                        }
+                        return false
+                    }
+                }
+            }
+            return false
+        }
+        if inp.ui_mode == UI_PICK_ITEM {
             let slots = [-1i32; 23]
             let cnt = collect_ui_pack_slots(sim, inp, mut slots)
             let max_vis = overlay_pack_max_vis(panel)
@@ -949,34 +1167,27 @@ pub fn handle_pointer_event(
                 if ui_rect_hit(rr, x, y) {
                     inp.hover_row = idx
                     if kind == PTR_DOWN && button == 0 {
-                        if inp.ui_mode == UI_PICK_ITEM {
-                            execute_item_action(mut inp, mut sim, inp.pending_action, slots[idx.to_u64()])
-                        } else {
-                            inp.selected_row = idx
-                        }
+                        execute_item_action(mut inp, mut sim, inp.pending_action, slots[idx.to_u64()])
                     }
                     return false
-                }
-            }
-            if inp.ui_mode == UI_PACK && cnt > 0 {
-                if inp.selected_row >= cnt { inp.selected_row = cnt - 1 }
-                let sel_slot = slots[inp.selected_row.to_u64()]
-                let acts = [0u8; 6]
-                let ac = pack_row_actions(sim, sel_slot, mut acts)
-                for bi in 0i32..ac {
-                    let br = overlay_action_btn_rect(panel, bi, ac)
-                    if ui_rect_hit(br, x, y) {
-                        inp.hover_action_btn = bi
-                        if kind == PTR_DOWN && button == 0 {
-                            execute_item_action(mut inp, mut sim, acts[bi.to_u64()], sel_slot)
-                        }
-                        return false
-                    }
                 }
             }
         }
         return false
     }
+
+    let qg_rect = hud_quick_gear_rect(width, height)
+    if ui_rect_hit(qg_rect, x, y) {
+        inp.hover_quick_gear = 1
+        inp.hover_hud_btn = HUD_BTN_NONE
+        inp.hover_tile_x = -1
+        inp.hover_tile_y = -1
+        if kind == PTR_DOWN && button == 0 {
+            trigger_hud_action(mut inp, mut sim, HUD_BTN_PACK)
+        }
+        return false
+    }
+    inp.hover_quick_gear = 0
 
     let hud_hit = pick_hud_button(inv_hud_vp, x, y, width, height)
     inp.hover_hud_btn = hud_hit

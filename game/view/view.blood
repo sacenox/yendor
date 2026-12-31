@@ -3,6 +3,7 @@ namespace yendor
 pub const MESH_SHAFT: u32 = 1
 pub const MESH_CURSOR: u32 = 2
 pub const MESH_HUD_KEY_GLOW: u32 = 3
+pub const MESH_DOOR_THRESHOLD: u32 = 4
 
 pub const MAT_LIT_BONE: f32 = gota.render.SHADING_CUSTOM_0
 pub const MAT_LIT_CRIMSON: f32 = gota.render.SHADING_CUSTOM_1
@@ -65,6 +66,93 @@ priv fn build_hud_key_glow_mesh(mut w: gota.render.CmdWriter, mut cmd: [u32], mu
     mb.quad(mut w, mut data, mut idx, gota.math.vec3(-ox, y, -iz), gota.math.vec3(-ox, y, iz), gota.math.vec3(-ix, y, iz), gota.math.vec3(-ix, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
     mb.quad(mut w, mut data, mut idx, gota.math.vec3(ix, y, -iz), gota.math.vec3(ix, y, iz), gota.math.vec3(ox, y, iz), gota.math.vec3(ox, y, -iz), up, 1.0, 1.0, 1.0, MAT_UNLIT)
     mb.finish(mut w, mut cmd, MESH_HUD_KEY_GLOW)
+}
+
+priv fn build_door_threshold_mesh(mut w: gota.render.CmdWriter, mut cmd: [u32], mut data: [f32], mut idx: [u32]) {
+    let mb = gota.render.MeshBuilder.begin(w)
+    let up = gota.math.vec3(0.0, 1.0, 0.0)
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.30, 0.044, -0.49),
+        gota.math.vec3(-0.30, 0.044, 0.49),
+        gota.math.vec3(0.30, 0.044, 0.49),
+        gota.math.vec3(0.30, 0.044, -0.49),
+        up, 0.94, 0.88, 0.78, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.24, 0.046, -0.45),
+        gota.math.vec3(-0.24, 0.046, 0.45),
+        gota.math.vec3(0.24, 0.046, 0.45),
+        gota.math.vec3(0.24, 0.046, -0.45),
+        up, 0.09, 0.03, 0.04, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.20, 0.049, -0.42),
+        gota.math.vec3(-0.20, 0.049, 0.42),
+        gota.math.vec3(0.20, 0.049, 0.42),
+        gota.math.vec3(0.20, 0.049, -0.42),
+        up, 0.94, 0.17, 0.13, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.29, 0.052, -0.055),
+        gota.math.vec3(-0.29, 0.052, 0.055),
+        gota.math.vec3(0.29, 0.052, 0.055),
+        gota.math.vec3(0.29, 0.052, -0.055),
+        up, 0.96, 0.90, 0.80, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.08, 0.055, -0.09),
+        gota.math.vec3(-0.08, 0.055, 0.09),
+        gota.math.vec3(0.08, 0.055, 0.09),
+        gota.math.vec3(0.08, 0.055, -0.09),
+        up, 1.0, 0.24, 0.17, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.30, 0.050, -0.49),
+        gota.math.vec3(-0.30, 0.050, -0.43),
+        gota.math.vec3(0.30, 0.050, -0.43),
+        gota.math.vec3(0.30, 0.050, -0.49),
+        up, 0.95, 0.89, 0.78, MAT_UNLIT,
+    )
+    mb.quad(
+        mut w, mut data, mut idx,
+        gota.math.vec3(-0.30, 0.050, 0.43),
+        gota.math.vec3(-0.30, 0.050, 0.49),
+        gota.math.vec3(0.30, 0.050, 0.49),
+        gota.math.vec3(0.30, 0.050, 0.43),
+        up, 0.95, 0.89, 0.78, MAT_UNLIT,
+    )
+
+    for face in 0u64..2u64 {
+        let fz: f32 = if face == 0u64 { 0.506 } else { -0.506 }
+        let iz: f32 = if face == 0u64 { 0.510 } else { -0.510 }
+        let nz = gota.math.vec3(0.0, 0.0, if face == 0u64 { 1.0 } else { -1.0 })
+        for side in 0u64..2u64 {
+            let cx: f32 = if side == 0u64 { -0.395 } else { 0.395 }
+            mb.quad(
+                mut w, mut data, mut idx,
+                gota.math.vec3(cx - 0.038, 0.09, fz),
+                gota.math.vec3(cx + 0.038, 0.09, fz),
+                gota.math.vec3(cx + 0.038, 0.54, fz),
+                gota.math.vec3(cx - 0.038, 0.54, fz),
+                nz, 0.86, 0.78, 0.68, MAT_UNLIT,
+            )
+            mb.quad(
+                mut w, mut data, mut idx,
+                gota.math.vec3(cx - 0.018, 0.13, iz),
+                gota.math.vec3(cx + 0.018, 0.13, iz),
+                gota.math.vec3(cx + 0.018, 0.50, iz),
+                gota.math.vec3(cx - 0.018, 0.50, iz),
+                nz, 0.96, 0.18, 0.13, MAT_UNLIT,
+            )
+        }
+    }
+    mb.finish(mut w, mut cmd, MESH_DOOR_THRESHOLD)
 }
 
 priv fn room_is_crimson(sim: RogueSim, rid: i32) -> bool {
@@ -141,6 +229,119 @@ priv fn tile_has_revealed_trapdoor(sim: RogueSim, x: i32, y: i32) -> bool {
     if ti < 0 { return false }
     let tr = sim.traps[ti.to_u64()]
     tr.active != 0 && tr.revealed != 0 && tr.kind == TRAP_DOOR
+}
+
+pub fn doorway_is_in_dark_room(sim: RogueSim, x: i32, y: i32) -> bool {
+    let rid = sim.room_of[r_idx(x, y)].to_i32()
+    if rid >= 0 && (sim.rooms[rid.to_u64()].flags & RF_DARK) != 0 {
+        return true
+    }
+    let dx: [i32; 4] = [1, -1, 0, 0]
+    let dy: [i32; 4] = [0, 0, 1, -1]
+    for d in 0u64..4u64 {
+        let nx = x + dx[d]
+        let ny = y + dy[d]
+        if !r_in_bounds(nx, ny) { continue }
+        let nrid = sim.room_of[r_idx(nx, ny)].to_i32()
+        if nrid >= 0 && (sim.rooms[nrid.to_u64()].flags & RF_DARK) != 0 {
+            return true
+        }
+    }
+    false
+}
+
+pub fn collect_doorway_point_lights(sim: RogueSim, mut out: [gota.render.PointLight; 16]) -> u32 {
+    if (sim.pflags & PF_BLIND) != 0 { return 0 }
+    let dists = [0i32; 16]
+    let cnt: u32 = 0
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.tiles[idx] != RT_DOOR || sim.vis[idx] != RV_VISIBLE { continue }
+            if doorway_is_in_dark_room(sim, x, y) { continue }
+            let ddx = x - sim.px
+            let ddy = y - sim.py
+            let d2 = ddx * ddx + ddy * ddy
+            if d2 > 289 { continue }
+            let pl = gota.render.PointLight {
+                pos: gota.math.vec3(x.to_f32(), 0.88, y.to_f32()),
+                radius: 2.55,
+                r: 1.0,
+                g: 0.28,
+                b: 0.16,
+                intensity: 1.12,
+            }
+            if cnt < 16 {
+                out[cnt.to_u64()] = pl
+                dists[cnt.to_u64()] = d2
+                cnt += 1
+            } else {
+                let worst_i: u64 = 0
+                let worst_d = dists[0]
+                for k in 1u64..16u64 {
+                    if dists[k] > worst_d {
+                        worst_d = dists[k]
+                        worst_i = k
+                    }
+                }
+                if d2 < worst_d {
+                    out[worst_i] = pl
+                    dists[worst_i] = d2
+                }
+            }
+        }
+    }
+    cnt
+}
+
+priv fn emit_doorway_thresholds(
+    mut w: gota.render.CmdWriter,
+    mut cmd: [u32],
+    mut data: [f32],
+    sim: RogueSim,
+    elapsed: f32,
+) {
+    let blind = (sim.pflags & PF_BLIND) != 0
+    for y in 0i32..R_MAP_H {
+        for x in 0i32..R_MAP_W {
+            let idx = r_idx(x, y)
+            if sim.tiles[idx] != RT_DOOR { continue }
+            let vis = sim.vis[idx]
+            if vis == RV_UNEXPLORED { continue }
+            if blind {
+                let md = (if x > sim.px { x - sim.px } else { sim.px - x }) + (if y > sim.py { y - sim.py } else { sim.py - y })
+                if md > 1 { continue }
+            }
+            let yaw = doorway_yaw(sim, x, y)
+            let m = gota.math.mat4_trs(gota.math.vec3(x.to_f32(), 0.0, y.to_f32()), yaw, gota.math.vec3(1.0, 1.0, 1.0))
+            let dark = doorway_is_in_dark_room(sim, x, y)
+            if vis == RV_VISIBLE {
+                let pulse = 0.95 + 0.05 * gota.math.sinf(elapsed * 2.4 + (x + y).to_f32())
+                if dark {
+                    w.emit_draw_mesh(
+                        mut cmd, mut data, MESH_DOOR_THRESHOLD, gota.render.FLAG_DOUBLE_SIDED, m,
+                        0.72 * pulse, 0.68 * pulse, 0.65 * pulse, 1.0,
+                        0.20 * pulse, 0.05 * pulse, 0.04 * pulse,
+                        MAT_UNLIT,
+                    )
+                } else {
+                    w.emit_draw_mesh(
+                        mut cmd, mut data, MESH_DOOR_THRESHOLD, gota.render.FLAG_DOUBLE_SIDED, m,
+                        0.96 * pulse, 0.94 * pulse, 0.92 * pulse, 1.0,
+                        0.36 * pulse, 0.07 * pulse, 0.05 * pulse,
+                        MAT_UNLIT,
+                    )
+                }
+            } else {
+                w.emit_draw_mesh(
+                    mut cmd, mut data, MESH_DOOR_THRESHOLD, gota.render.FLAG_DOUBLE_SIDED, m,
+                    0.50, 0.42, 0.42, 1.0,
+                    0.10, 0.03, 0.03,
+                    MAT_UNLIT,
+                )
+            }
+        }
+    }
 }
 
 priv fn doorway_yaw(sim: RogueSim, x: i32, y: i32) -> f32 {
@@ -222,8 +423,23 @@ priv fn emit_dungeon_instances(mut w: gota.render.CmdWriter, mut cmd: [u32], mut
             if sim.vis[idx] == RV_UNEXPLORED || sim.tiles[idx] != RT_DOOR { continue }
             let (mat, tr, tg, tb) = tile_mat_mood(sim, x, y)
             let yaw = doorway_yaw(sim, x, y)
-            let sy: f32 = if wall_is_front_cutaway(sim, x, y) { 0.42 } else { 1.0 }
-            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), yaw, 1.0, sy, 1.0, mat, tr, tg, tb, 0.0) {
+            let sy: f32 = if wall_is_front_cutaway(sim, x, y) { 0.74 } else { 1.04 }
+            let vis = sim.vis[idx]
+            let dr = tr
+            let dg = tg
+            let db = tb
+            if mat != MAT_DARK {
+                if vis == RV_VISIBLE {
+                    dr = tr * 1.15
+                    dg = tg * 1.12
+                    db = tb * 1.10
+                } else {
+                    dr = tr * 1.08
+                    dg = tg * 1.08
+                    db = tb * 1.10
+                }
+            }
+            if w.push_instance(mut data, x.to_f32(), 0.0, y.to_f32(), yaw, 1.0, sy, 1.0, mat, dr, dg, db, 0.0) {
                 door_n += 1
             }
         }
@@ -270,7 +486,7 @@ priv fn emit_dungeon_instances(mut w: gota.render.CmdWriter, mut cmd: [u32], mut
     w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_OBELISK, ob_n, 0, ob_off)
 }
 
-priv fn potion_tint(color_id: u8) -> (f32, f32, f32) {
+pub fn potion_tint(color_id: u8) -> (f32, f32, f32) {
     let i = color_id % 14
     if i == 0 { return (1.0, 0.22, 0.24) }
     if i == 1 { return (1.0, 0.36, 0.20) }
@@ -545,10 +761,155 @@ priv fn hunger_label_for(sim: RogueSim) -> str {
     else { "VITAL" }
 }
 
-priv fn emit_status_badges(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32) -> u32 {
+priv fn emit_hud_quick_gear_sprites(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let s: u32 = 0
+    let qr = hud_quick_gear_rect(fw, fh)
+    let hov = inp.hover_quick_gear != 0
+    s += push_stone_tablet_sprite(
+        mut w, mut data, qr, 13.0,
+        if hov { 1.24 } else { 1.02 },
+        if hov { 0.94 } else { 0.96 },
+        if hov { 0.94 } else { 1.02 },
+        0.95,
+    )
+
+    let slot_sz: f32 = 34.0
+    let sy = qr.y + (qr.h - slot_sz) * 0.5
+    let sx0 = qr.x + 12.0
+    let gap: f32 = 5.0
+
+    let has_w = sim.weapon_slot >= 0 && sim.pack[sim.weapon_slot.to_u64()].active != 0
+    let has_a = sim.armor_slot >= 0 && sim.pack[sim.armor_slot.to_u64()].active != 0
+    let ring_cnt: i32 = (if sim.ring_left >= 0 { 1 } else { 0 }) + (if sim.ring_right >= 0 { 1 } else { 0 })
+
+    let r0 = UiRect { x: sx0, y: sy, w: slot_sz, h: slot_sz }
+    s += push_stone_slot_sprite(mut w, mut data, r0, hov && has_w, has_w)
+    s += push_ui_icon(mut w, mut data, UV_ICON_WEAPON, r0.x + 4.0, r0.y + 4.0, 26.0, if has_w { 1.26 } else { 0.40 }, if has_w { 1.22 } else { 0.42 }, if has_w { 1.18 } else { 0.48 }, if has_w { 1.0 } else { 0.55 })
+
+    let r1 = UiRect { x: sx0 + (slot_sz + gap), y: sy, w: slot_sz, h: slot_sz }
+    s += push_stone_slot_sprite(mut w, mut data, r1, hov && has_a, has_a)
+    s += push_ui_icon(mut w, mut data, UV_ICON_ARMOR, r1.x + 4.0, r1.y + 4.0, 26.0, if has_a { 1.26 } else { 0.40 }, if has_a { 1.22 } else { 0.42 }, if has_a { 1.18 } else { 0.48 }, if has_a { 1.0 } else { 0.55 })
+
+    let r2 = UiRect { x: sx0 + (slot_sz + gap) * 2.0, y: sy, w: slot_sz, h: slot_sz }
+    s += push_stone_slot_sprite(mut w, mut data, r2, hov && ring_cnt > 0, ring_cnt > 0)
+    s += push_ui_icon(mut w, mut data, UV_ICON_RING, r2.x + 4.0, r2.y + 4.0, 26.0, if ring_cnt > 0 { 1.22 } else { 0.38 }, if ring_cnt > 0 { 1.14 } else { 0.40 }, if ring_cnt > 0 { 1.12 } else { 0.46 }, if ring_cnt > 0 { 1.0 } else { 0.50 })
+
+    let gold_x = r2.x + slot_sz + 8.0
+    if sim.has_amulet != 0 {
+        let ra = UiRect { x: sx0 + (slot_sz + gap) * 3.0, y: sy, w: slot_sz, h: slot_sz }
+        s += push_stone_slot_sprite(mut w, mut data, ra, true, true)
+        s += push_ui_icon(mut w, mut data, UV_ICON_AMULET, ra.x + 4.0, ra.y + 4.0, 26.0, 1.20, 1.10, 1.04, 1.0)
+        gold_x = ra.x + slot_sz + 7.0
+    }
+
+    s += push_ui_icon(mut w, mut data, UV_ICON_GOLD, gold_x, qr.y + 12.0, 22.0, 1.12, 1.06, 0.96, 0.98)
+    s
+}
+
+priv fn emit_hud_quick_gear_text(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    fw: f32,
+    fh: f32,
+) -> u32 {
     let q: u32 = 0
-    let bx: f32 = 20.0
-    let by: f32 = 16.0
+    let qr = hud_quick_gear_rect(fw, fh)
+    let slot_sz: f32 = 34.0
+    let sx0 = qr.x + 12.0
+    let gap: f32 = 5.0
+    let ring_cnt: i32 = (if sim.ring_left >= 0 { 1 } else { 0 }) + (if sim.ring_right >= 0 { 1 } else { 0 })
+    if ring_cnt > 1 {
+        let rx = sx0 + (slot_sz + gap) * 2.0 + 22.0
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, "2", rx, qr.y + 28.0, gota.font.TextStyle.with_shadow(10.0, 1.0, 0.86, 0.42, 0.98))
+    }
+
+    let base_gold_x = sx0 + (slot_sz + gap) * (if sim.has_amulet != 0 { 4.0 } else { 3.0 }) + (if sim.has_amulet != 0 { 2.0 } else { 3.0 })
+    let text_x = base_gold_x + 25.0
+    let gbuf = [0u8; 80]
+    let glen = fmt_push_i32(mut gbuf, 0, sim.gold)
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, gbuf, glen, text_x, qr.y + 10.0, gota.font.TextStyle.with_shadow(12.5, 0.96, 0.86, 0.56, 0.98))
+
+    let abuf = [0u8; 80]
+    let alen = fmt_push_str(mut abuf, 0, "AC ")
+    alen = fmt_push_i32(mut abuf, alen, sim.display_arm())
+    alen = fmt_push_str(mut abuf, alen, " [i]")
+    q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, abuf, alen, text_x, qr.y + 25.0, gota.font.TextStyle.with_shadow(10.5, if inp.hover_quick_gear != 0 { 0.98 } else { 0.78 }, if inp.hover_quick_gear != 0 { 0.42 } else { 0.82 }, if inp.hover_quick_gear != 0 { 0.34 } else { 0.88 }, 0.95))
+    q
+}
+
+priv fn emit_hud_key_icons(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    inp: InputState,
+    hud_vp: gota.math.Mat4,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    let s: u32 = 0
+    let lbl_rects = [hud_key_pack_label_rect(), hud_key_codex_label_rect(), hud_key_search_label_rect(), hud_key_help_label_rect()]
+    for k in 0u64..4u64 {
+        let lbl = if k == 0 { "[i] PACK" } else if k == 1 { "[D] CODEX" } else if k == 2 { "[s] SEARCH" } else { "[?] HELP" }
+        let uv = if k == 0 { UV_ICON_WEAPON } else if k == 1 { UV_ICON_SCROLL } else if k == 2 { UV_ICON_DOOR } else { UV_ICON_WAND }
+        let hovered = inp.hover_hud_btn == k.to_i32()
+        let flashing = inp.btn_flash[k] > 0.0
+        let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
+        let icon_sz = gota.math.clampf(lh * 0.72, 12.0, 18.0)
+        let icon_gap: f32 = 4.0
+        let k_sz = gota.math.clampf(lh * 0.54, 8.5, 12.5)
+        let k_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz)
+        let max_text_w = gota.math.maxf(20.0, lw - icon_sz - icon_gap - 4.0)
+        let k_sc = if k_tw > max_text_w { max_text_w / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
+        let ek_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz * k_sc)
+        let total_w = icon_sz + icon_gap + ek_tw
+        let ix = lx + (lw - total_w) * 0.5
+        let iy = ly + (lh - icon_sz) * 0.5
+        let tint: f32 = if hovered || flashing { 1.38 } else { 1.24 }
+        s += push_ui_icon(mut w, mut data, uv, ix, iy, icon_sz, tint, if flashing { 0.88 } else { tint }, if flashing { 0.82 } else { tint }, 0.99)
+    }
+    s
+}
+
+priv fn emit_door_hover_icon(
+    mut w: gota.render.CmdWriter,
+    mut data: [f32],
+    sim: RogueSim,
+    inp: InputState,
+    world_vp: gota.math.Mat4,
+    fw: f32,
+    fh: f32,
+) -> u32 {
+    if inp.ui_mode != UI_NONE || inp.hover_tile_x < 0 || inp.hover_tile_y < 0 { return 0 }
+    if sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0 { return 0 }
+    if sim.floor_item_at(inp.hover_tile_x, inp.hover_tile_y) >= 0 { return 0 }
+    if sim.tiles[r_idx(inp.hover_tile_x, inp.hover_tile_y)] != RT_DOOR { return 0 }
+    let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(inp.hover_tile_x.to_f32(), 1.15, inp.hover_tile_y.to_f32()), fw, fh)
+    if sx <= 20.0 || sx >= fw - 20.0 || sy <= 24.0 || sy >= fh - 120.0 { return 0 }
+    let txt = "DOORWAY - CLICK TO MOVE THROUGH"
+    let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5)
+    let bw = tw + 38.0
+    let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
+    let by = sy - 24.0
+    let s: u32 = 0
+    s += push_sprite_solid(mut w, mut data, bx, by, bw, 22.0, 0.06, 0.03, 0.04, 0.92)
+    s += push_sprite_solid(mut w, mut data, bx, by, bw, 1.5, 0.92, 0.22, 0.18, 0.95)
+    s += push_ui_icon(mut w, mut data, UV_ICON_DOOR, bx + 6.0, by + 2.5, 17.0, 1.0, 0.92, 0.86, 0.98)
+    s
+}
+
+priv fn emit_status_badges(mut w: gota.render.CmdWriter, mut data: [f32], sim: RogueSim, inp: InputState, fw: f32, fh: f32) -> u32 {
+    let q: u32 = 0
+    let qr = hud_quick_gear_rect(fw, fh)
+    let bx: f32 = qr.x + qr.w + 12.0
+    let by: f32 = 22.0
     let badges = [0u8; 9]
     let n: u64 = 0
     if sim.has_amulet != 0 { badges[n] = 1; n += 1 }
@@ -644,6 +1005,16 @@ priv fn emit_world_labels(
                 q += w.push_solid_quad(mut data, bx, by, bw, 1.5, 0.78, 0.74, 0.66, 0.88)
                 q += gota.font.emit_text_bytes(FONT_ATLAS, mut w, mut data, ibuf, ilen, bx + 8.0, by + 4.0, gota.font.TextStyle.with_shadow(11.5, 0.94, 0.90, 0.82, 0.98))
             }
+        } else if sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) < 0 && sim.tiles[r_idx(inp.hover_tile_x, inp.hover_tile_y)] == RT_DOOR {
+            let (sx, sy) = gota.math.project_screen(world_vp, gota.math.vec3(inp.hover_tile_x.to_f32(), 1.15, inp.hover_tile_y.to_f32()), fw, fh)
+            if sx > 20.0 && sx < fw - 20.0 && sy > 24.0 && sy < fh - 120.0 {
+                let txt = "DOORWAY - CLICK TO MOVE THROUGH"
+                let tw = gota.font.text_width_str(FONT_ATLAS, txt, 11.5)
+                let bw = tw + 38.0
+                let bx = gota.math.clampf(sx - bw * 0.5, 12.0, fw - bw - 12.0)
+                let by = sy - 24.0
+                q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, txt, bx + 28.0, by + 5.0, gota.font.TextStyle.with_shadow(11.5, 0.98, 0.88, 0.78, 0.99))
+            }
         }
     }
     q
@@ -682,6 +1053,7 @@ pub fn emit_rogue_frame(
         build_shaft_mesh(mut w, mut cmd, mut data, mut idx)
         build_cursor_mesh(mut w, mut cmd, mut data, mut idx)
         build_hud_key_glow_mesh(mut w, mut cmd, mut data, mut idx)
+        build_door_threshold_mesh(mut w, mut cmd, mut data, mut idx)
         build_rip_eclipse_meshes(mut w, mut cmd, mut data, mut idx)
     }
 
@@ -729,23 +1101,28 @@ pub fn emit_rogue_frame(
         }
     }
     w.emit_lights(mut cmd, l_cnt, l_off)
+    let dyn_lights = [gota.render.EMPTY_POINT_LIGHT; 16]
+    let dyn_cnt = collect_doorway_point_lights(sim, mut dyn_lights)
+    w.emit_point_lights(mut cmd, mut data, dyn_lights, dyn_cnt)
 
     emit_dungeon_instances(mut w, mut cmd, mut data, sim)
+    emit_doorway_thresholds(mut w, mut cmd, mut data, sim, elapsed)
     emit_floor_items_and_traps(mut w, mut cmd, mut data, sim, elapsed)
     emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, false)
 
     if inp.hover_tile_x >= 0 && inp.hover_tile_y >= 0 && inp.ui_mode == UI_NONE {
         let cur_m = gota.math.mat4_translation(inp.hover_tile_x.to_f32(), 0.0, inp.hover_tile_y.to_f32())
         let is_mon = sim.monster_at(inp.hover_tile_x, inp.hover_tile_y) >= 0
+        let is_door = !is_mon && sim.tiles[r_idx(inp.hover_tile_x, inp.hover_tile_y)] == RT_DOOR
         w.emit_draw_mesh(
             mut cmd, mut data, MESH_CURSOR, gota.render.FLAG_ALPHA_BLEND, cur_m,
-            if is_mon { 0.95 } else { 0.88 },
-            if is_mon { 0.18 } else { 0.84 },
-            if is_mon { 0.16 } else { 0.76 },
-            0.85,
-            if is_mon { 0.85 } else { 0.28 },
-            if is_mon { 0.10 } else { 0.24 },
-            if is_mon { 0.08 } else { 0.20 },
+            if is_mon { 0.95 } else if is_door { 1.0 } else { 0.88 },
+            if is_mon { 0.18 } else if is_door { 0.44 } else { 0.84 },
+            if is_mon { 0.16 } else if is_door { 0.24 } else { 0.76 },
+            0.88,
+            if is_mon { 0.85 } else if is_door { 0.88 } else { 0.28 },
+            if is_mon { 0.10 } else if is_door { 0.24 } else { 0.24 },
+            if is_mon { 0.08 } else if is_door { 0.12 } else { 0.20 },
             MAT_UNLIT,
         )
     }
@@ -761,6 +1138,7 @@ pub fn emit_rogue_frame(
     if w.push_light(mut data, -4.08, 1.15, 0.15, 2.8, 1.0, 0.16, 0.12, 2.4) { hl_cnt += 1 }
     if w.push_light(mut data, 0.5, 2.8, 2.2, 10.0, 0.82, 0.88, 0.98, 1.35) { hl_cnt += 1 }
     w.emit_lights(mut cmd, hl_cnt, hl_off)
+    w.emit_point_lights(mut cmd, mut data, dyn_lights, 0)
 
     w.emit_draw_asset(
         mut cmd, mut data, ASSET_HUD_CONSOLE, 0xffffffff, 0, gota.math.mat4_identity(),
@@ -801,6 +1179,13 @@ pub fn emit_rogue_frame(
     }
 
     w.emit_post_process(mut cmd, mut data, 0.94, 0.34, 0.28, 1.06)
+
+    let hud_sp_off = w.data_len.to_u32()
+    let hud_sp: u32 = 0
+    hud_sp += emit_hud_quick_gear_sprites(mut w, mut data, sim, inp, fw, fh)
+    hud_sp += emit_hud_key_icons(mut w, mut data, inp, hud_vp, fw, fh)
+    hud_sp += emit_door_hover_icon(mut w, mut data, sim, inp, world_vp, fw, fh)
+    w.emit_ui_sprites(mut cmd, UI_ATLAS_TEX_ID, gota.render.UI_FLAG_NONE, hud_sp, hud_sp_off)
 
     let ui_off = w.data_len.to_u32()
     let q: u32 = 0
@@ -917,21 +1302,27 @@ pub fn emit_rogue_frame(
         let hovered = inp.hover_hud_btn == k.to_i32()
         let flashing = inp.btn_flash[k] > 0.0
         let (lx, ly, lw, lh) = rect_screen_box(hud_vp, lbl_rects[k], fw, fh)
-        let k_sz = gota.math.clampf(lh * 0.56, 8.5, 13.0)
+        let icon_sz = gota.math.clampf(lh * 0.72, 12.0, 18.0)
+        let icon_gap: f32 = 4.0
+        let k_sz = gota.math.clampf(lh * 0.54, 8.5, 12.5)
         let k_tw = gota.font.text_width_str(FONT_ATLAS, lbl, k_sz)
-        let k_sc = if k_tw > lw - 2.0 { (lw - 2.0) / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
+        let max_text_w = gota.math.maxf(20.0, lw - icon_sz - icon_gap - 4.0)
+        let k_sc = if k_tw > max_text_w { max_text_w / gota.math.maxf(k_tw, 1.0) } else { 1.0 }
         let ek_sz = k_sz * k_sc
         let ek_tw = gota.font.text_width_str(FONT_ATLAS, lbl, ek_sz)
-        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, lx + (lw - ek_tw) * 0.5, ly + (lh - ek_sz) * 0.5, gota.font.TextStyle.with_shadow(ek_sz, if hovered || flashing { 0.98 } else { 0.82 }, if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 }, if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 }, 0.96))
+        let total_w = icon_sz + icon_gap + ek_tw
+        let tx = lx + (lw - total_w) * 0.5 + icon_sz + icon_gap
+        q += gota.font.emit_text(FONT_ATLAS, mut w, mut data, lbl, tx, ly + (lh - ek_sz) * 0.5, gota.font.TextStyle.with_shadow(ek_sz, if hovered || flashing { 0.98 } else { 0.82 }, if flashing { 0.34 } else if hovered { 0.95 } else { 0.79 }, if flashing { 0.30 } else if hovered { 0.88 } else { 0.73 }, 0.96))
     }
 
-    q += emit_status_badges(mut w, mut data, sim, inp, fw)
+    q += emit_hud_quick_gear_text(mut w, mut data, sim, inp, fw, fh)
+    q += emit_status_badges(mut w, mut data, sim, inp, fw, fh)
     if inp.ui_mode == UI_NONE {
         q += emit_world_labels(mut w, mut data, sim, inp, world_vp, zoom_t, fw, fh)
     }
-    q += emit_active_overlay(mut w, mut data, sim, inp, fw, fh)
 
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
+    emit_active_overlay(mut w, mut cmd, mut data, sim, inp, fw, fh)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut inp.audio)
     w.cmd_len.to_u32()
 }

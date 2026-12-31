@@ -208,6 +208,27 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
     }
   }
 
+  if (!isHud && !isDark) {
+    for (int i = 0; i < 16; i++) {
+      if (i >= uDynLightCount) break;
+      vec4 posRad = uDynLightPosRad[i];
+      vec4 colInt = uDynLightColInt[i];
+      float rad = max(posRad.w, 0.001);
+      vec3 toL = posRad.xyz - worldPos;
+      float dist2 = dot(toL, toL);
+      float rad2 = rad * rad;
+      if (dist2 < rad2) {
+        float dist = sqrt(dist2);
+        vec3 L = toL / max(dist, 0.0001);
+        float ratio = dist / rad;
+        float window = max(1.0 - ratio * ratio, 0.0);
+        float atten = (window * window) / (1.0 + 0.55 * dist2);
+        vec3 radiance = colInt.rgb * (colInt.w * atten * 1.85);
+        total += shadeGgx(L, radiance, effN, V, diffBase, f0, a2, k, gvDenom);
+      }
+    }
+  }
+
   float undersideFade = isHud ? 1.0 : mix(0.04, 1.0, smoothstep(-1.90, -0.04, worldPos.y));
   vec3 hemiAmb = isDark
     ? vec3(0.0025, 0.0032, 0.0052)
@@ -230,7 +251,7 @@ bool evalCustomGlbShading(int shadingId, vec3 worldPos, vec3 localPos, vec3 N, v
 
   float floorEmDamp = (!isHud && worldPos.y < 0.04 && effN.y > 0.75) ? 0.80 : 1.0;
   float emBoost = (isHud ? 1.24 : isDark ? 0.88 : 1.00) * floorEmDamp;
-  vec3 rawEm = matEmissive * emBoost + vEmissive;
+  vec3 rawEm = matEmissive * emBoost + vEmissive * undersideFade;
   float emPeak = max(rawEm.r, max(rawEm.g, rawEm.b));
   vec3 softEm = emPeak > 0.82 ? rawEm * ((0.82 + (emPeak - 0.82) / (1.0 + (emPeak - 0.82) * 1.05)) / max(emPeak, 1e-4)) : rawEm;
   lit += softEm;
@@ -254,6 +275,7 @@ bootGame({
   ffiPrefix: 'yendor',
   manifestUrl: 'models/manifest.json',
   fontUrl: 'textures/font-sdf.png',
+  textures: [{ id: 1, url: 'textures/ui-atlas.png', filter: 'linear', wrap: 'clamp' }],
   globalName: '__yendor',
   audioCues: AUDIO_CUES,
   audioOptions: { debounceMs: 0 },
