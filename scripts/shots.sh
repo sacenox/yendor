@@ -35,23 +35,16 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 tab set viewport 1280 720 >/dev/null
-tab open "${BASE_URL}/?shot=1&seed=4207" >/dev/null
-sleep 1.8
-tab screenshot "build/gate4w1-gameplay.png" >/dev/null
-echo "gate4w1-gameplay: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
+tab open "${BASE_URL}/?shot=7&seed=4207" >/dev/null
+sleep 2.2
+tab screenshot "build/gate4w2-bestiary.png" >/dev/null
+echo "gate4w2-bestiary: $(tab eval 'document.getElementById("problem").textContent || "ok"')"
 tab errors
 
-tab eval 'window.__yendor.preset(6, 4207); "traps-amulet"' >/dev/null
+tab eval 'window.__yendor.preset(1, 4207); "gameplay"' >/dev/null
 sleep 0.9
-tab screenshot "build/gate4w1-traps-amulet.png" >/dev/null
-echo "gate4w1-traps-amulet: ok"
-
-tab eval 'window.__yendor.preset(5, 4207); "rip"' >/dev/null
-sleep 0.9
-tab screenshot "build/gate4w1-rip.png" >/dev/null
-echo "gate4w1-rip: ok"
+tab screenshot "build/gate4w2-gameplay.png" >/dev/null
+echo "gate4w2-gameplay: ok"
 tab errors
 
-tab eval 'window.__yendor.preset(1, 4207); "bench"' >/dev/null
-sleep 0.6
 echo "live scene fps: $(tab eval 'new Promise(done => { let frames = 0; const start = performance.now(); const count = () => { frames++; performance.now() - start < 2000 ? requestAnimationFrame(count) : done((frames / 2).toFixed(1)); }; count(); })')"

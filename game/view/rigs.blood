@@ -135,3 +135,64 @@ pub fn eval_xeroc_rig(time: f32, attack_t: f32) -> [Mat4; 16] {
     }
     eval_rig_fk(xeroc_parents(), xeroc_rest_heads(), poses, XEROC_BONE_COUNT)
 }
+
+pub fn eval_monster_rig(kind: u8, time: f32, attack_t: f32) -> [Mat4; 16] {
+    if kind == RM_DRAGON { return eval_dragon_rig(time, attack_t) }
+    if kind == RM_PHANTOM { return eval_phantom_rig(time) }
+    if kind == RM_XEROC { return eval_xeroc_rig(time, attack_t) }
+
+    let bc = monster_bone_count(kind)
+    let parents = monster_parents(kind)
+    let heads = monster_rest_heads(kind)
+    let poses = [joint_pose_rest(); 16]
+
+    let breath = sinf(time * 2.4)
+    let sway = sinf(time * 1.6)
+    let fast = sinf(time * 4.2)
+
+    let is_flier = kind == RM_KESTREL || kind == RM_BAT || kind == RM_GRIFFIN
+    let is_serpent = kind == RM_SNAKE || kind == RM_RATTLESNAKE
+    let is_floater = kind == RM_NYMPH || kind == RM_WRAITH || kind == RM_VAMPIRE
+
+    if is_flier {
+        poses[1].ty = breath * 0.024
+        poses[1].rx = breath * 0.04
+        if bc > 2 { poses[2].ry = sway * 0.10 }
+        if bc > 3 { poses[3].rz = -0.06 + fast * 0.22 }
+        if bc > 4 { poses[4].rz = fast * 0.18 }
+        if bc > 5 { poses[5].rz = 0.06 - fast * 0.22 }
+        if bc > 6 { poses[6].rz = -fast * 0.18 }
+    } else if is_serpent {
+        poses[1].ry = sway * 0.10
+        if bc > 2 { poses[2].ry = sinf(time * 2.2 - 0.6) * 0.14; poses[2].rx = breath * 0.05 }
+        if bc > 3 { poses[3].rx = breath * 0.08; poses[3].ry = sinf(time * 2.2 - 1.1) * 0.14 }
+        if bc > 4 { poses[4].rx = 0.04 + maxf(0.0, breath) * 0.10 }
+        if bc > 5 { poses[5].rz = fast * 0.14 }
+    } else if is_floater {
+        poses[1].ty = sinf(time * 2.1) * 0.036
+        poses[1].rx = sway * 0.04
+        if bc > 2 { poses[2].ry = sway * 0.09 }
+        if bc > 3 { poses[3].rx = -0.06 + breath * 0.10 }
+        if bc > 4 { poses[4].rx = -0.06 - breath * 0.10 }
+    } else if kind == RM_FLYTRAP {
+        poses[1].rx = breath * 0.06
+        if bc > 2 { poses[2].ry = sway * 0.12 }
+        if bc > 3 { poses[3].rx = -0.08 - maxf(0.0, breath) * 0.16 }
+        if bc > 4 { poses[4].rx = 0.08 + maxf(0.0, breath) * 0.16 }
+    } else {
+        poses[1].ty = breath * 0.012
+        poses[1].rx = breath * 0.035
+        if bc > 2 { poses[2].rx = breath * 0.03; poses[2].ry = sway * 0.06 }
+        if bc > 3 { poses[3].ry = sway * 0.08 }
+        if bc > 4 { poses[4].rx = -0.05 + breath * 0.08 }
+        if bc > 5 { poses[5].rx = 0.05 - breath * 0.08 }
+    }
+
+    if attack_t > 0.0 {
+        let p = sinf(clampf(attack_t / 0.40, 0.0, 1.0) * PI)
+        poses[1].tz += 0.10 * p
+        poses[1].rx += 0.18 * p
+        if bc > 4 { poses[4].rx -= 0.45 * p }
+    }
+    eval_rig_fk(parents, heads, poses, bc)
+}

@@ -86,11 +86,17 @@ pub fn State.apply_preset(mut s: State, preset: u32, seed: u32) {
         s.input.ui_mode = UI_CODEX
     } else if preset == 6 {
         s.input.zoom_target = 0.14
+    } else if preset == 7 {
+        s.input.zoom_target = 0.34
     } else {
         s.input.zoom_target = 0.40
     }
     s.zoom_t = s.input.zoom_target
     s.snap_to_hero()
+    if preset == 7 {
+        s.cam_x = 16.0
+        s.cam_z = 9.0
+    }
 }
 
 pub fn State.handle_key(mut s: State, key_code: u32, mods: u32, down: u32, _repeat: u32) {
@@ -263,7 +269,10 @@ pub fn State.step(
     let target_cam_x = s.wx
     let target_cam_z = s.wz
     let rid = s.sim.room_of[r_idx(s.sim.px, s.sim.py)].to_i32()
-    if rid >= 0 {
+    if s.sim.level == 99 {
+        target_cam_x = 16.0
+        target_cam_z = 9.0
+    } else if rid >= 0 {
         let rm = s.sim.rooms[rid.to_u64()]
         if (rm.flags & RF_GONE) == 0 {
             let rcx = rm.x.to_f32() + rm.w.to_f32() * 0.5 - 0.5

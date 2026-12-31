@@ -15,6 +15,45 @@ priv struct MonstersRigFile {
 }
 
 @derive(std.Json)
+priv struct MonstersEarlyRigFile {
+    pub kestrel: RigSpec
+    pub emu: RigSpec
+    pub bat: RigSpec
+    pub snake: RigSpec
+    pub hobgoblin: RigSpec
+    pub ice: RigSpec
+}
+
+@derive(std.Json)
+priv struct MonstersMidRigFile {
+    pub rattlesnake: RigSpec
+    pub orc: RigSpec
+    pub zombie: RigSpec
+    pub leprechaun: RigSpec
+    pub centaur: RigSpec
+    pub quagga: RigSpec
+}
+
+@derive(std.Json)
+priv struct MonstersLateRigFile {
+    pub aquator: RigSpec
+    pub nymph: RigSpec
+    pub yeti: RigSpec
+    pub flytrap: RigSpec
+    pub troll: RigSpec
+    pub wraith: RigSpec
+}
+
+@derive(std.Json)
+priv struct MonstersDeepRigFile {
+    pub urvile: RigSpec
+    pub medusa: RigSpec
+    pub vampire: RigSpec
+    pub griffin: RigSpec
+    pub jabberwock: RigSpec
+}
+
+@derive(std.Json)
 priv struct HudZone {
     pub bounds: Vec<f64>
     pub center: Vec<f64>
@@ -125,11 +164,19 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let w_text = std.sys.Fs.read_text("art/wanderer/rig.json")?
         let m_text = std.sys.Fs.read_text("art/monsters/rigs.json")?
+        let me_text = std.sys.Fs.read_text("art/monsters-early/rigs.json")?
+        let mm_text = std.sys.Fs.read_text("art/monsters-mid/rigs.json")?
+        let ml_text = std.sys.Fs.read_text("art/monsters-late/rigs.json")?
+        let md_text = std.sys.Fs.read_text("art/monsters-deep/rigs.json")?
         let h_text = std.sys.Fs.read_text("art/hud/layout.json")?
         let r_text = std.sys.Fs.read_text("art/rip/layout.json")?
 
         let wanderer = std.json.decode<RigSpec>(w_text)?
         let monsters = std.json.decode<MonstersRigFile>(m_text)?
+        let m_early = std.json.decode<MonstersEarlyRigFile>(me_text)?
+        let m_mid = std.json.decode<MonstersMidRigFile>(mm_text)?
+        let m_late = std.json.decode<MonstersLateRigFile>(ml_text)?
+        let m_deep = std.json.decode<MonstersDeepRigFile>(md_text)?
         let hud = std.json.decode<HudLayoutFile>(h_text)?
         let rip = std.json.decode<RipLayoutFile>(r_text)?
 
@@ -162,7 +209,30 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         manifest.push("  {\"id\": 25, \"name\": \"traps-beartrap\", \"path\": \"models/traps-beartrap.glb\"},\n")
         manifest.push("  {\"id\": 26, \"name\": \"traps-teleport\", \"path\": \"models/traps-teleport.glb\"},\n")
         manifest.push("  {\"id\": 27, \"name\": \"traps-dart\", \"path\": \"models/traps-dart.glb\"},\n")
-        manifest.push("  {\"id\": 28, \"name\": \"rip-monolith\", \"path\": \"models/rip-monolith.glb\"}\n")
+        manifest.push("  {\"id\": 28, \"name\": \"rip-monolith\", \"path\": \"models/rip-monolith.glb\"},\n")
+        manifest.push("  {\"id\": 29, \"name\": \"monsters-early-kestrel\", \"path\": \"models/monsters-early-kestrel.glb\"},\n")
+        manifest.push("  {\"id\": 30, \"name\": \"monsters-early-emu\", \"path\": \"models/monsters-early-emu.glb\"},\n")
+        manifest.push("  {\"id\": 31, \"name\": \"monsters-early-bat\", \"path\": \"models/monsters-early-bat.glb\"},\n")
+        manifest.push("  {\"id\": 32, \"name\": \"monsters-early-snake\", \"path\": \"models/monsters-early-snake.glb\"},\n")
+        manifest.push("  {\"id\": 33, \"name\": \"monsters-early-hobgoblin\", \"path\": \"models/monsters-early-hobgoblin.glb\"},\n")
+        manifest.push("  {\"id\": 34, \"name\": \"monsters-early-ice\", \"path\": \"models/monsters-early-ice.glb\"},\n")
+        manifest.push("  {\"id\": 35, \"name\": \"monsters-mid-rattlesnake\", \"path\": \"models/monsters-mid-rattlesnake.glb\"},\n")
+        manifest.push("  {\"id\": 36, \"name\": \"monsters-mid-orc\", \"path\": \"models/monsters-mid-orc.glb\"},\n")
+        manifest.push("  {\"id\": 37, \"name\": \"monsters-mid-zombie\", \"path\": \"models/monsters-mid-zombie.glb\"},\n")
+        manifest.push("  {\"id\": 38, \"name\": \"monsters-mid-leprechaun\", \"path\": \"models/monsters-mid-leprechaun.glb\"},\n")
+        manifest.push("  {\"id\": 39, \"name\": \"monsters-mid-centaur\", \"path\": \"models/monsters-mid-centaur.glb\"},\n")
+        manifest.push("  {\"id\": 40, \"name\": \"monsters-mid-quagga\", \"path\": \"models/monsters-mid-quagga.glb\"},\n")
+        manifest.push("  {\"id\": 41, \"name\": \"monsters-late-aquator\", \"path\": \"models/monsters-late-aquator.glb\"},\n")
+        manifest.push("  {\"id\": 42, \"name\": \"monsters-late-nymph\", \"path\": \"models/monsters-late-nymph.glb\"},\n")
+        manifest.push("  {\"id\": 43, \"name\": \"monsters-late-yeti\", \"path\": \"models/monsters-late-yeti.glb\"},\n")
+        manifest.push("  {\"id\": 44, \"name\": \"monsters-late-flytrap\", \"path\": \"models/monsters-late-flytrap.glb\"},\n")
+        manifest.push("  {\"id\": 45, \"name\": \"monsters-late-troll\", \"path\": \"models/monsters-late-troll.glb\"},\n")
+        manifest.push("  {\"id\": 46, \"name\": \"monsters-late-wraith\", \"path\": \"models/monsters-late-wraith.glb\"},\n")
+        manifest.push("  {\"id\": 47, \"name\": \"monsters-deep-urvile\", \"path\": \"models/monsters-deep-urvile.glb\"},\n")
+        manifest.push("  {\"id\": 48, \"name\": \"monsters-deep-medusa\", \"path\": \"models/monsters-deep-medusa.glb\"},\n")
+        manifest.push("  {\"id\": 49, \"name\": \"monsters-deep-vampire\", \"path\": \"models/monsters-deep-vampire.glb\"},\n")
+        manifest.push("  {\"id\": 50, \"name\": \"monsters-deep-griffin\", \"path\": \"models/monsters-deep-griffin.glb\"},\n")
+        manifest.push("  {\"id\": 51, \"name\": \"monsters-deep-jabberwock\", \"path\": \"models/monsters-deep-jabberwock.glb\"}\n")
         manifest.push("]\n")
         std.sys.write_text("web/models/manifest.json", manifest)?
 
@@ -195,7 +265,30 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("pub const ASSET_TRAP_BEARTRAP: u32 = 25\n")
         out.push("pub const ASSET_TRAP_TELEPORT: u32 = 26\n")
         out.push("pub const ASSET_TRAP_DART: u32 = 27\n")
-        out.push("pub const ASSET_RIP_MONOLITH: u32 = 28\n\n")
+        out.push("pub const ASSET_RIP_MONOLITH: u32 = 28\n")
+        out.push("pub const ASSET_MONSTER_KESTREL: u32 = 29\n")
+        out.push("pub const ASSET_MONSTER_EMU: u32 = 30\n")
+        out.push("pub const ASSET_MONSTER_BAT: u32 = 31\n")
+        out.push("pub const ASSET_MONSTER_SNAKE: u32 = 32\n")
+        out.push("pub const ASSET_MONSTER_HOBGOBLIN: u32 = 33\n")
+        out.push("pub const ASSET_MONSTER_ICE: u32 = 34\n")
+        out.push("pub const ASSET_MONSTER_RATTLESNAKE: u32 = 35\n")
+        out.push("pub const ASSET_MONSTER_ORC: u32 = 36\n")
+        out.push("pub const ASSET_MONSTER_ZOMBIE: u32 = 37\n")
+        out.push("pub const ASSET_MONSTER_LEPRECHAUN: u32 = 38\n")
+        out.push("pub const ASSET_MONSTER_CENTAUR: u32 = 39\n")
+        out.push("pub const ASSET_MONSTER_QUAGGA: u32 = 40\n")
+        out.push("pub const ASSET_MONSTER_AQUATOR: u32 = 41\n")
+        out.push("pub const ASSET_MONSTER_NYMPH: u32 = 42\n")
+        out.push("pub const ASSET_MONSTER_YETI: u32 = 43\n")
+        out.push("pub const ASSET_MONSTER_FLYTRAP: u32 = 44\n")
+        out.push("pub const ASSET_MONSTER_TROLL: u32 = 45\n")
+        out.push("pub const ASSET_MONSTER_WRAITH: u32 = 46\n")
+        out.push("pub const ASSET_MONSTER_URVILE: u32 = 47\n")
+        out.push("pub const ASSET_MONSTER_MEDUSA: u32 = 48\n")
+        out.push("pub const ASSET_MONSTER_VAMPIRE: u32 = 49\n")
+        out.push("pub const ASSET_MONSTER_GRIFFIN: u32 = 50\n")
+        out.push("pub const ASSET_MONSTER_JABBERWOCK: u32 = 51\n\n")
 
         out.push("@derive(Copy)\n")
         out.push("pub struct HudRect {\n")
@@ -219,6 +312,145 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         emit_rig(mut out, "DRAGON", "dragon", monsters.dragon)
         emit_rig(mut out, "PHANTOM", "phantom", monsters.phantom)
         emit_rig(mut out, "XEROC", "xeroc", monsters.xeroc)
+        emit_rig(mut out, "KESTREL", "kestrel", m_early.kestrel)
+        emit_rig(mut out, "EMU", "emu", m_early.emu)
+        emit_rig(mut out, "BAT", "bat", m_early.bat)
+        emit_rig(mut out, "SNAKE", "snake", m_early.snake)
+        emit_rig(mut out, "HOBGOBLIN", "hobgoblin", m_early.hobgoblin)
+        emit_rig(mut out, "ICE", "ice", m_early.ice)
+        emit_rig(mut out, "RATTLESNAKE", "rattlesnake", m_mid.rattlesnake)
+        emit_rig(mut out, "ORC", "orc", m_mid.orc)
+        emit_rig(mut out, "ZOMBIE", "zombie", m_mid.zombie)
+        emit_rig(mut out, "LEPRECHAUN", "leprechaun", m_mid.leprechaun)
+        emit_rig(mut out, "CENTAUR", "centaur", m_mid.centaur)
+        emit_rig(mut out, "QUAGGA", "quagga", m_mid.quagga)
+        emit_rig(mut out, "AQUATOR", "aquator", m_late.aquator)
+        emit_rig(mut out, "NYMPH", "nymph", m_late.nymph)
+        emit_rig(mut out, "YETI", "yeti", m_late.yeti)
+        emit_rig(mut out, "FLYTRAP", "flytrap", m_late.flytrap)
+        emit_rig(mut out, "TROLL", "troll", m_late.troll)
+        emit_rig(mut out, "WRAITH", "wraith", m_late.wraith)
+        emit_rig(mut out, "URVILE", "urvile", m_deep.urvile)
+        emit_rig(mut out, "MEDUSA", "medusa", m_deep.medusa)
+        emit_rig(mut out, "VAMPIRE", "vampire", m_deep.vampire)
+        emit_rig(mut out, "GRIFFIN", "griffin", m_deep.griffin)
+        emit_rig(mut out, "JABBERWOCK", "jabberwock", m_deep.jabberwock)
+
+        out.push("pub fn monster_asset_id(kind: u8) -> u32 {\n")
+        out.push("    if kind == RM_AQUATOR { ASSET_MONSTER_AQUATOR }\n")
+        out.push("    else if kind == RM_BAT { ASSET_MONSTER_BAT }\n")
+        out.push("    else if kind == RM_CENTAUR { ASSET_MONSTER_CENTAUR }\n")
+        out.push("    else if kind == RM_DRAGON { ASSET_MONSTER_DRAGON }\n")
+        out.push("    else if kind == RM_EMU { ASSET_MONSTER_EMU }\n")
+        out.push("    else if kind == RM_FLYTRAP { ASSET_MONSTER_FLYTRAP }\n")
+        out.push("    else if kind == RM_GRIFFIN { ASSET_MONSTER_GRIFFIN }\n")
+        out.push("    else if kind == RM_HOBGOBLIN { ASSET_MONSTER_HOBGOBLIN }\n")
+        out.push("    else if kind == RM_ICE { ASSET_MONSTER_ICE }\n")
+        out.push("    else if kind == RM_JABBERWOCK { ASSET_MONSTER_JABBERWOCK }\n")
+        out.push("    else if kind == RM_KESTREL { ASSET_MONSTER_KESTREL }\n")
+        out.push("    else if kind == RM_LEPRECHAUN { ASSET_MONSTER_LEPRECHAUN }\n")
+        out.push("    else if kind == RM_MEDUSA { ASSET_MONSTER_MEDUSA }\n")
+        out.push("    else if kind == RM_NYMPH { ASSET_MONSTER_NYMPH }\n")
+        out.push("    else if kind == RM_ORC { ASSET_MONSTER_ORC }\n")
+        out.push("    else if kind == RM_PHANTOM { ASSET_MONSTER_PHANTOM }\n")
+        out.push("    else if kind == RM_QUAGGA { ASSET_MONSTER_QUAGGA }\n")
+        out.push("    else if kind == RM_RATTLESNAKE { ASSET_MONSTER_RATTLESNAKE }\n")
+        out.push("    else if kind == RM_SNAKE { ASSET_MONSTER_SNAKE }\n")
+        out.push("    else if kind == RM_TROLL { ASSET_MONSTER_TROLL }\n")
+        out.push("    else if kind == RM_URVILE { ASSET_MONSTER_URVILE }\n")
+        out.push("    else if kind == RM_VAMPIRE { ASSET_MONSTER_VAMPIRE }\n")
+        out.push("    else if kind == RM_WRAITH { ASSET_MONSTER_WRAITH }\n")
+        out.push("    else if kind == RM_XEROC { ASSET_MONSTER_XEROC }\n")
+        out.push("    else if kind == RM_YETI { ASSET_MONSTER_YETI }\n")
+        out.push("    else { ASSET_MONSTER_ZOMBIE }\n")
+        out.push("}\n\n")
+
+        out.push("pub fn monster_bone_count(kind: u8) -> u32 {\n")
+        out.push("    if kind == RM_AQUATOR { AQUATOR_BONE_COUNT }\n")
+        out.push("    else if kind == RM_BAT { BAT_BONE_COUNT }\n")
+        out.push("    else if kind == RM_CENTAUR { CENTAUR_BONE_COUNT }\n")
+        out.push("    else if kind == RM_DRAGON { DRAGON_BONE_COUNT }\n")
+        out.push("    else if kind == RM_EMU { EMU_BONE_COUNT }\n")
+        out.push("    else if kind == RM_FLYTRAP { FLYTRAP_BONE_COUNT }\n")
+        out.push("    else if kind == RM_GRIFFIN { GRIFFIN_BONE_COUNT }\n")
+        out.push("    else if kind == RM_HOBGOBLIN { HOBGOBLIN_BONE_COUNT }\n")
+        out.push("    else if kind == RM_ICE { ICE_BONE_COUNT }\n")
+        out.push("    else if kind == RM_JABBERWOCK { JABBERWOCK_BONE_COUNT }\n")
+        out.push("    else if kind == RM_KESTREL { KESTREL_BONE_COUNT }\n")
+        out.push("    else if kind == RM_LEPRECHAUN { LEPRECHAUN_BONE_COUNT }\n")
+        out.push("    else if kind == RM_MEDUSA { MEDUSA_BONE_COUNT }\n")
+        out.push("    else if kind == RM_NYMPH { NYMPH_BONE_COUNT }\n")
+        out.push("    else if kind == RM_ORC { ORC_BONE_COUNT }\n")
+        out.push("    else if kind == RM_PHANTOM { PHANTOM_BONE_COUNT }\n")
+        out.push("    else if kind == RM_QUAGGA { QUAGGA_BONE_COUNT }\n")
+        out.push("    else if kind == RM_RATTLESNAKE { RATTLESNAKE_BONE_COUNT }\n")
+        out.push("    else if kind == RM_SNAKE { SNAKE_BONE_COUNT }\n")
+        out.push("    else if kind == RM_TROLL { TROLL_BONE_COUNT }\n")
+        out.push("    else if kind == RM_URVILE { URVILE_BONE_COUNT }\n")
+        out.push("    else if kind == RM_VAMPIRE { VAMPIRE_BONE_COUNT }\n")
+        out.push("    else if kind == RM_WRAITH { WRAITH_BONE_COUNT }\n")
+        out.push("    else if kind == RM_XEROC { XEROC_BONE_COUNT }\n")
+        out.push("    else if kind == RM_YETI { YETI_BONE_COUNT }\n")
+        out.push("    else { ZOMBIE_BONE_COUNT }\n")
+        out.push("}\n\n")
+
+        out.push("pub fn monster_parents(kind: u8) -> [i32; 16] {\n")
+        out.push("    if kind == RM_AQUATOR { aquator_parents() }\n")
+        out.push("    else if kind == RM_BAT { bat_parents() }\n")
+        out.push("    else if kind == RM_CENTAUR { centaur_parents() }\n")
+        out.push("    else if kind == RM_DRAGON { dragon_parents() }\n")
+        out.push("    else if kind == RM_EMU { emu_parents() }\n")
+        out.push("    else if kind == RM_FLYTRAP { flytrap_parents() }\n")
+        out.push("    else if kind == RM_GRIFFIN { griffin_parents() }\n")
+        out.push("    else if kind == RM_HOBGOBLIN { hobgoblin_parents() }\n")
+        out.push("    else if kind == RM_ICE { ice_parents() }\n")
+        out.push("    else if kind == RM_JABBERWOCK { jabberwock_parents() }\n")
+        out.push("    else if kind == RM_KESTREL { kestrel_parents() }\n")
+        out.push("    else if kind == RM_LEPRECHAUN { leprechaun_parents() }\n")
+        out.push("    else if kind == RM_MEDUSA { medusa_parents() }\n")
+        out.push("    else if kind == RM_NYMPH { nymph_parents() }\n")
+        out.push("    else if kind == RM_ORC { orc_parents() }\n")
+        out.push("    else if kind == RM_PHANTOM { phantom_parents() }\n")
+        out.push("    else if kind == RM_QUAGGA { quagga_parents() }\n")
+        out.push("    else if kind == RM_RATTLESNAKE { rattlesnake_parents() }\n")
+        out.push("    else if kind == RM_SNAKE { snake_parents() }\n")
+        out.push("    else if kind == RM_TROLL { troll_parents() }\n")
+        out.push("    else if kind == RM_URVILE { urvile_parents() }\n")
+        out.push("    else if kind == RM_VAMPIRE { vampire_parents() }\n")
+        out.push("    else if kind == RM_WRAITH { wraith_parents() }\n")
+        out.push("    else if kind == RM_XEROC { xeroc_parents() }\n")
+        out.push("    else if kind == RM_YETI { yeti_parents() }\n")
+        out.push("    else { zombie_parents() }\n")
+        out.push("}\n\n")
+
+        out.push("pub fn monster_rest_heads(kind: u8) -> [Vec3; 16] {\n")
+        out.push("    if kind == RM_AQUATOR { aquator_rest_heads() }\n")
+        out.push("    else if kind == RM_BAT { bat_rest_heads() }\n")
+        out.push("    else if kind == RM_CENTAUR { centaur_rest_heads() }\n")
+        out.push("    else if kind == RM_DRAGON { dragon_rest_heads() }\n")
+        out.push("    else if kind == RM_EMU { emu_rest_heads() }\n")
+        out.push("    else if kind == RM_FLYTRAP { flytrap_rest_heads() }\n")
+        out.push("    else if kind == RM_GRIFFIN { griffin_rest_heads() }\n")
+        out.push("    else if kind == RM_HOBGOBLIN { hobgoblin_rest_heads() }\n")
+        out.push("    else if kind == RM_ICE { ice_rest_heads() }\n")
+        out.push("    else if kind == RM_JABBERWOCK { jabberwock_rest_heads() }\n")
+        out.push("    else if kind == RM_KESTREL { kestrel_rest_heads() }\n")
+        out.push("    else if kind == RM_LEPRECHAUN { leprechaun_rest_heads() }\n")
+        out.push("    else if kind == RM_MEDUSA { medusa_rest_heads() }\n")
+        out.push("    else if kind == RM_NYMPH { nymph_rest_heads() }\n")
+        out.push("    else if kind == RM_ORC { orc_rest_heads() }\n")
+        out.push("    else if kind == RM_PHANTOM { phantom_rest_heads() }\n")
+        out.push("    else if kind == RM_QUAGGA { quagga_rest_heads() }\n")
+        out.push("    else if kind == RM_RATTLESNAKE { rattlesnake_rest_heads() }\n")
+        out.push("    else if kind == RM_SNAKE { snake_rest_heads() }\n")
+        out.push("    else if kind == RM_TROLL { troll_rest_heads() }\n")
+        out.push("    else if kind == RM_URVILE { urvile_rest_heads() }\n")
+        out.push("    else if kind == RM_VAMPIRE { vampire_rest_heads() }\n")
+        out.push("    else if kind == RM_WRAITH { wraith_rest_heads() }\n")
+        out.push("    else if kind == RM_XEROC { xeroc_rest_heads() }\n")
+        out.push("    else if kind == RM_YETI { yeti_rest_heads() }\n")
+        out.push("    else { zombie_rest_heads() }\n")
+        out.push("}\n\n")
 
         out.push("pub const HUD_MIN_X: f32 = ${fmt_f(hud.console_bounds.min[0])}\n")
         out.push("pub const HUD_MAX_X: f32 = ${fmt_f(hud.console_bounds.max[0])}\n")
@@ -257,7 +489,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         out.push("}\n")
 
         std.sys.write_text("game/generated_bindings.blood", out)?
-        std.sys.Stdio.write_out("Generated web/models/manifest.json and game/generated_bindings.blood\n")?
+        std.sys.Stdio.write_out("Generated 52-asset web/models/manifest.json and 26-monster game/generated_bindings.blood\n")?
         0
     }
 }

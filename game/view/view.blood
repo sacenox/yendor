@@ -248,37 +248,6 @@ priv fn emit_dungeon_instances(mut w: CmdWriter, mut cmd: [u32], mut data: [f32]
     w.emit_draw_asset_instanced(mut cmd, ASSET_DUNGEON_OBELISK, ob_n, 0, ob_off)
 }
 
-priv fn monster_visual_profile(kind: u8) -> (u32, f32, f32, f32, f32, f32) {
-    if kind == RM_DRAGON { return (ASSET_MONSTER_DRAGON, 1.16, 1.0, 1.0, 1.0, 0.25) }
-    if kind == RM_GRIFFIN { return (ASSET_MONSTER_DRAGON, 1.08, 0.96, 0.88, 0.72, 0.14) }
-    if kind == RM_JABBERWOCK { return (ASSET_MONSTER_DRAGON, 1.10, 0.88, 0.62, 0.68, 0.18) }
-    if kind == RM_TROLL { return (ASSET_MONSTER_DRAGON, 0.96, 0.74, 0.84, 0.72, 0.06) }
-    if kind == RM_YETI { return (ASSET_MONSTER_DRAGON, 0.92, 0.92, 0.95, 1.00, 0.06) }
-    if kind == RM_URVILE { return (ASSET_MONSTER_DRAGON, 0.95, 0.68, 0.42, 0.48, 0.16) }
-    if kind == RM_CENTAUR { return (ASSET_MONSTER_DRAGON, 0.86, 0.86, 0.78, 0.70, 0.04) }
-    if kind == RM_QUAGGA { return (ASSET_MONSTER_DRAGON, 0.82, 0.86, 0.82, 0.78, 0.04) }
-    if kind == RM_BAT { return (ASSET_MONSTER_DRAGON, 0.56, 0.66, 0.64, 0.74, 0.05) }
-    if kind == RM_KESTREL { return (ASSET_MONSTER_DRAGON, 0.58, 0.88, 0.78, 0.68, 0.05) }
-    if kind == RM_EMU { return (ASSET_MONSTER_DRAGON, 0.62, 0.78, 0.76, 0.72, 0.04) }
-
-    if kind == RM_PHANTOM { return (ASSET_MONSTER_PHANTOM, 1.06, 1.0, 1.0, 1.0, 0.0) }
-    if kind == RM_WRAITH { return (ASSET_MONSTER_PHANTOM, 1.02, 0.78, 0.82, 0.94, 0.0) }
-    if kind == RM_VAMPIRE { return (ASSET_MONSTER_PHANTOM, 1.08, 0.98, 0.48, 0.52, 0.18) }
-    if kind == RM_MEDUSA { return (ASSET_MONSTER_PHANTOM, 1.00, 0.76, 0.90, 0.78, 0.12) }
-    if kind == RM_NYMPH { return (ASSET_MONSTER_PHANTOM, 0.90, 0.82, 0.90, 1.0, 0.08) }
-    if kind == RM_ICE { return (ASSET_MONSTER_PHANTOM, 0.94, 0.68, 0.88, 1.0, 0.14) }
-    if kind == RM_ZOMBIE { return (ASSET_MONSTER_PHANTOM, 0.88, 0.76, 0.78, 0.68, 0.02) }
-    if kind == RM_HOBGOBLIN { return (ASSET_MONSTER_PHANTOM, 0.86, 0.84, 0.72, 0.64, 0.02) }
-    if kind == RM_ORC { return (ASSET_MONSTER_PHANTOM, 0.88, 0.72, 0.82, 0.68, 0.02) }
-    if kind == RM_LEPRECHAUN { return (ASSET_MONSTER_PHANTOM, 0.72, 0.70, 0.92, 0.68, 0.08) }
-
-    if kind == RM_XEROC { return (ASSET_MONSTER_XEROC, 1.06, 1.0, 1.0, 1.0, 0.12) }
-    if kind == RM_FLYTRAP { return (ASSET_MONSTER_XEROC, 1.02, 0.88, 0.46, 0.48, 0.16) }
-    if kind == RM_AQUATOR { return (ASSET_MONSTER_XEROC, 0.92, 0.56, 0.76, 0.92, 0.12) }
-    if kind == RM_RATTLESNAKE { return (ASSET_MONSTER_XEROC, 0.74, 0.90, 0.74, 0.52, 0.08) }
-    (ASSET_MONSTER_XEROC, 0.66, 0.68, 0.84, 0.60, 0.04)
-}
-
 priv fn potion_tint(color_id: u8) -> (f32, f32, f32) {
     let i = color_id % 14
     if i == 0 { return (1.0, 0.22, 0.24) }
@@ -408,38 +377,21 @@ priv fn emit_actors(
         } else {
             m.kind
         }
-        let (asset, sc, cr, cg, cb, em) = monster_visual_profile(eff_kind)
+        let asset = monster_asset_id(eff_kind)
+        let bc = monster_bone_count(eff_kind)
+        let bones = eval_monster_rig(eff_kind, elapsed + i.to_f32() * 0.61, 0.0)
+        let sc: f32 = if eff_kind == RM_DRAGON { 1.12 } else if eff_kind == RM_XEROC { 1.06 } else { 1.0 }
         let hallu_em = if (sim.pflags & PF_HALLU) != 0 { 0.25 + 0.15 * sinf(elapsed * 5.0 + i.to_f32()) } else { 0.0 }
-        let tot_em = em + hallu_em
-
-        if asset == ASSET_MONSTER_DRAGON {
-            let bones = eval_dragon_rig(elapsed + i.to_f32() * 0.7, 0.0)
-            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
-            w.emit_draw_skinned_asset(
-                mut cmd, mut data, ASSET_MONSTER_DRAGON, 0xffffffff, 0, mdl,
-                tr * cr, tg * cg, tb * cb, 1.0,
-                tot_em, tot_em * 0.16, tot_em * 0.12, m_mat, bones, DRAGON_BONE_COUNT,
-            )
-        } else if asset == ASSET_MONSTER_PHANTOM {
-            let bones = eval_phantom_rig(elapsed + i.to_f32() * 0.9)
-            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
-            let use_mat = if eff_kind == RM_PHANTOM || eff_kind == RM_WRAITH || eff_kind == RM_ICE || eff_kind == RM_NYMPH { MAT_GHOST } else { m_mat }
-            w.emit_draw_skinned_asset(
-                mut cmd, mut data, ASSET_MONSTER_PHANTOM, 0xffffffff, 0, mdl,
-                if use_mat == MAT_GHOST { cr } else { tr * cr },
-                if use_mat == MAT_GHOST { cg } else { tg * cg },
-                if use_mat == MAT_GHOST { cb } else { tb * cb },
-                1.0, tot_em, tot_em * 0.20, tot_em * 0.22, use_mat, bones, PHANTOM_BONE_COUNT,
-            )
-        } else {
-            let bones = eval_xeroc_rig(elapsed + i.to_f32() * 0.5, 0.0)
-            let mdl = mat4_trs(pos, yaw, vec3(sc, sc, sc))
-            w.emit_draw_skinned_asset(
-                mut cmd, mut data, ASSET_MONSTER_XEROC, 0xffffffff, 0, mdl,
-                tr * cr, tg * cg, tb * cb, 1.0,
-                tot_em, tot_em * 0.15, tot_em * 0.12, m_mat, bones, XEROC_BONE_COUNT,
-            )
-        }
+        let use_mat = if eff_kind == RM_PHANTOM { MAT_GHOST } else { m_mat }
+        let face_yaw = if sim.level == 99 { 0.0 } else { yaw }
+        let mdl = mat4_trs(pos, face_yaw, vec3(sc, sc, sc))
+        w.emit_draw_skinned_asset(
+            mut cmd, mut data, asset, 0xffffffff, 0, mdl,
+            if use_mat == MAT_GHOST { 1.0 } else { tr },
+            if use_mat == MAT_GHOST { 1.0 } else { tg },
+            if use_mat == MAT_GHOST { 1.0 } else { tb },
+            1.0, hallu_em, hallu_em * 0.16, hallu_em * 0.12, use_mat, bones, bc,
+        )
     }
 }
 
@@ -617,7 +569,7 @@ priv fn emit_world_labels(
     fh: f32,
 ) -> u32 {
     let q: u32 = 0
-    let show_all_badges = zoom_t >= 0.52
+    let show_all_badges = zoom_t >= 0.52 || sim.level == 99
 
     for i in 0u64..R_MAXMONS {
         let m = sim.monsters[i]

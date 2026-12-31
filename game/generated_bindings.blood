@@ -29,6 +29,29 @@ pub const ASSET_TRAP_BEARTRAP: u32 = 25
 pub const ASSET_TRAP_TELEPORT: u32 = 26
 pub const ASSET_TRAP_DART: u32 = 27
 pub const ASSET_RIP_MONOLITH: u32 = 28
+pub const ASSET_MONSTER_KESTREL: u32 = 29
+pub const ASSET_MONSTER_EMU: u32 = 30
+pub const ASSET_MONSTER_BAT: u32 = 31
+pub const ASSET_MONSTER_SNAKE: u32 = 32
+pub const ASSET_MONSTER_HOBGOBLIN: u32 = 33
+pub const ASSET_MONSTER_ICE: u32 = 34
+pub const ASSET_MONSTER_RATTLESNAKE: u32 = 35
+pub const ASSET_MONSTER_ORC: u32 = 36
+pub const ASSET_MONSTER_ZOMBIE: u32 = 37
+pub const ASSET_MONSTER_LEPRECHAUN: u32 = 38
+pub const ASSET_MONSTER_CENTAUR: u32 = 39
+pub const ASSET_MONSTER_QUAGGA: u32 = 40
+pub const ASSET_MONSTER_AQUATOR: u32 = 41
+pub const ASSET_MONSTER_NYMPH: u32 = 42
+pub const ASSET_MONSTER_YETI: u32 = 43
+pub const ASSET_MONSTER_FLYTRAP: u32 = 44
+pub const ASSET_MONSTER_TROLL: u32 = 45
+pub const ASSET_MONSTER_WRAITH: u32 = 46
+pub const ASSET_MONSTER_URVILE: u32 = 47
+pub const ASSET_MONSTER_MEDUSA: u32 = 48
+pub const ASSET_MONSTER_VAMPIRE: u32 = 49
+pub const ASSET_MONSTER_GRIFFIN: u32 = 50
+pub const ASSET_MONSTER_JABBERWOCK: u32 = 51
 
 @derive(Copy)
 pub struct HudRect {
@@ -146,6 +169,697 @@ pub fn xeroc_rest_heads() -> [Vec3; 16] {
         vec3(0.00000, 0.00000, 0.00000),
         vec3(0.00000, 0.00000, 0.00000),
     ]
+}
+
+pub const KESTREL_BONE_COUNT: u32 = 9
+pub fn kestrel_parents() -> [i32; 16] {
+    [-1, 0, 1, 1, 3, 1, 5, 1, 1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn kestrel_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.36000, 0.02000),
+        vec3(0.00000, 0.47000, 0.14000),
+        vec3(-0.07200, 0.44000, 0.04000),
+        vec3(-0.25500, 0.59000, 0.01000),
+        vec3(0.07200, 0.44000, 0.04000),
+        vec3(0.25500, 0.59000, 0.01000),
+        vec3(0.00000, 0.30500, -0.09500),
+        vec3(0.00000, 0.31000, 0.02000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const EMU_BONE_COUNT: u32 = 8
+pub fn emu_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn emu_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.44000, 0.00000),
+        vec3(0.00000, 0.51000, 0.12000),
+        vec3(0.00000, 0.72000, 0.21000),
+        vec3(0.00000, 0.70200, 0.26000),
+        vec3(0.00000, 0.41500, -0.18500),
+        vec3(-0.09200, 0.40500, -0.02000),
+        vec3(0.09200, 0.40500, -0.02000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const BAT_BONE_COUNT: u32 = 8
+pub fn bat_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 1, 4, 1, 6, -1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn bat_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.35500, 0.00000),
+        vec3(0.00000, 0.47000, 0.04000),
+        vec3(0.00000, 0.44500, 0.05500),
+        vec3(-0.06800, 0.44000, 0.01000),
+        vec3(-0.27000, 0.65500, 0.01000),
+        vec3(0.06800, 0.44000, 0.01000),
+        vec3(0.27000, 0.65500, 0.01000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const SNAKE_BONE_COUNT: u32 = 8
+pub fn snake_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 4, 4, 0, -1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn snake_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.16000, 0.00000),
+        vec3(0.00000, 0.27000, -0.12000),
+        vec3(0.00000, 0.42000, -0.05000),
+        vec3(0.00000, 0.52500, 0.07000),
+        vec3(0.00000, 0.48500, 0.08000),
+        vec3(0.00000, 0.48400, 0.20000),
+        vec3(0.20000, 0.04800, -0.10000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const HOBGOBLIN_BONE_COUNT: u32 = 10
+pub fn hobgoblin_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn hobgoblin_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.37500, 0.00000),
+        vec3(0.00000, 0.48000, 0.00500),
+        vec3(0.00000, 0.68000, 0.03500),
+        vec3(-0.21500, 0.60500, 0.01000),
+        vec3(-0.26500, 0.46500, 0.05500),
+        vec3(0.21000, 0.60500, 0.01000),
+        vec3(0.11500, 0.48800, 0.19500),
+        vec3(-0.11500, 0.36000, -0.01000),
+        vec3(0.11500, 0.36000, -0.01000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const ICE_BONE_COUNT: u32 = 10
+pub fn ice_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn ice_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.40000, 0.00000),
+        vec3(0.00000, 0.52000, 0.00500),
+        vec3(0.00000, 0.74500, 0.04500),
+        vec3(-0.26500, 0.66500, 0.01000),
+        vec3(-0.34500, 0.49500, -0.03000),
+        vec3(0.26500, 0.66500, 0.01000),
+        vec3(0.34500, 0.49500, -0.03000),
+        vec3(-0.14500, 0.39000, -0.01000),
+        vec3(0.14500, 0.39000, -0.01000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const RATTLESNAKE_BONE_COUNT: u32 = 8
+pub fn rattlesnake_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 4, 0, 6, -1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn rattlesnake_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.17500, 0.00000),
+        vec3(0.00000, 0.30500, -0.14000),
+        vec3(0.00000, 0.47000, -0.08500),
+        vec3(0.00000, 0.61500, 0.07000),
+        vec3(0.00000, 0.56000, 0.08500),
+        vec3(0.19500, 0.09500, -0.15500),
+        vec3(0.23600, 0.33500, -0.19600),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const ORC_BONE_COUNT: u32 = 10
+pub fn orc_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn orc_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.36500, 0.00000),
+        vec3(0.00000, 0.47000, 0.01000),
+        vec3(0.00000, 0.69000, 0.04500),
+        vec3(-0.22000, 0.61000, 0.01500),
+        vec3(-0.27500, 0.46800, 0.16500),
+        vec3(0.22000, 0.61000, 0.01500),
+        vec3(0.25500, 0.46000, 0.11500),
+        vec3(-0.11800, 0.35500, -0.01000),
+        vec3(0.11800, 0.35500, -0.01000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const ZOMBIE_BONE_COUNT: u32 = 10
+pub fn zombie_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn zombie_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.37500, 0.00000),
+        vec3(0.00000, 0.48500, 0.01500),
+        vec3(0.01400, 0.69800, 0.08800),
+        vec3(-0.17800, 0.63800, 0.04800),
+        vec3(-0.19000, 0.49200, 0.29800),
+        vec3(0.18200, 0.66500, 0.03800),
+        vec3(0.19800, 0.53800, 0.28500),
+        vec3(-0.10500, 0.37000, 0.01500),
+        vec3(0.10500, 0.37000, -0.02000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const LEPRECHAUN_BONE_COUNT: u32 = 10
+pub fn leprechaun_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 2, 2, 2, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn leprechaun_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.25500, 0.00000),
+        vec3(0.00000, 0.34000, 0.02500),
+        vec3(0.00000, 0.45500, 0.08800),
+        vec3(0.00800, 0.54200, 0.08800),
+        vec3(-0.14500, 0.42500, 0.03000),
+        vec3(0.14500, 0.42500, 0.03000),
+        vec3(0.07000, 0.23500, 0.19200),
+        vec3(-0.09500, 0.24500, -0.01500),
+        vec3(0.09500, 0.24500, -0.01500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const CENTAUR_BONE_COUNT: u32 = 12
+pub fn centaur_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1]
+}
+pub fn centaur_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.45500, 0.00000),
+        vec3(0.00000, 0.51500, 0.12000),
+        vec3(0.00000, 0.77500, 0.12800),
+        vec3(-0.18500, 0.72000, 0.12800),
+        vec3(-0.23200, 0.60800, 0.18800),
+        vec3(0.18500, 0.72000, 0.12800),
+        vec3(-0.12000, 0.41500, 0.15500),
+        vec3(0.12000, 0.41500, 0.14500),
+        vec3(-0.11800, 0.43500, -0.21500),
+        vec3(0.11800, 0.43500, -0.20500),
+        vec3(0.00000, 0.47800, -0.29800),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const QUAGGA_BONE_COUNT: u32 = 10
+pub fn quagga_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn quagga_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.41000, 0.00000),
+        vec3(0.00000, 0.41500, 0.20500),
+        vec3(0.00000, 0.59800, 0.28500),
+        vec3(0.00000, 0.53500, 0.31500),
+        vec3(-0.10200, 0.35500, 0.17800),
+        vec3(0.10200, 0.35500, 0.17800),
+        vec3(-0.10800, 0.42500, -0.20500),
+        vec3(0.10800, 0.42500, -0.20500),
+        vec3(0.00000, 0.46500, -0.29500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const AQUATOR_BONE_COUNT: u32 = 10
+pub fn aquator_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn aquator_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.36500, -0.01000),
+        vec3(0.00000, 0.48500, 0.01000),
+        vec3(0.00000, 0.68000, 0.14000),
+        vec3(-0.25800, 0.62500, 0.01800),
+        vec3(-0.33500, 0.44200, 0.06800),
+        vec3(0.25800, 0.62500, 0.01800),
+        vec3(0.33500, 0.44200, 0.06800),
+        vec3(-0.13200, 0.35000, -0.02200),
+        vec3(0.13200, 0.35000, -0.02200),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const NYMPH_BONE_COUNT: u32 = 8
+pub fn nymph_parents() -> [i32; 16] {
+    [-1, 0, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn nymph_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.49000, 0.00000),
+        vec3(0.00000, 0.75000, 0.02500),
+        vec3(-0.11800, 0.66500, 0.01200),
+        vec3(0.11800, 0.66500, 0.01200),
+        vec3(-0.11000, 0.71000, -0.02500),
+        vec3(0.11000, 0.71000, -0.02500),
+        vec3(0.00000, 0.36000, -0.03000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const YETI_BONE_COUNT: u32 = 10
+pub fn yeti_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn yeti_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.39500, -0.01000),
+        vec3(0.00000, 0.52000, 0.01000),
+        vec3(0.00000, 0.77500, 0.11500),
+        vec3(-0.26500, 0.71500, 0.00500),
+        vec3(-0.36000, 0.49500, -0.01500),
+        vec3(0.26500, 0.71500, 0.00500),
+        vec3(0.36000, 0.49500, -0.01500),
+        vec3(-0.14500, 0.39000, -0.01800),
+        vec3(0.14500, 0.39000, -0.01800),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const FLYTRAP_BONE_COUNT: u32 = 9
+pub fn flytrap_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 3, 3, 1, 1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn flytrap_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.12000, -0.02000),
+        vec3(0.00000, 0.34000, -0.11500),
+        vec3(0.00000, 0.56800, -0.00500),
+        vec3(0.00000, 0.62500, 0.02000),
+        vec3(0.00000, 0.53000, 0.02000),
+        vec3(0.00000, 0.57500, 0.07500),
+        vec3(-0.06000, 0.14800, -0.01500),
+        vec3(0.06000, 0.14800, -0.01500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const TROLL_BONE_COUNT: u32 = 10
+pub fn troll_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn troll_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.44000, -0.01000),
+        vec3(0.00000, 0.56000, 0.01000),
+        vec3(0.00000, 0.85500, 0.10500),
+        vec3(-0.27500, 0.79500, 0.01000),
+        vec3(-0.35500, 0.60500, 0.04800),
+        vec3(0.27500, 0.79500, 0.01000),
+        vec3(0.36000, 0.59500, 0.03200),
+        vec3(-0.15200, 0.43000, -0.01500),
+        vec3(0.15200, 0.43000, -0.01500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const WRAITH_BONE_COUNT: u32 = 9
+pub fn wraith_parents() -> [i32; 16] {
+    [-1, 0, 1, 1, 3, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn wraith_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.54000, 0.00000),
+        vec3(0.00000, 0.78500, 0.02000),
+        vec3(-0.17500, 0.70500, 0.01200),
+        vec3(-0.25200, 0.54500, 0.22800),
+        vec3(0.17500, 0.70500, 0.01200),
+        vec3(0.00000, 0.34000, 0.08500),
+        vec3(0.00000, 0.32000, -0.11500),
+        vec3(0.00000, 0.59500, 0.13500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const URVILE_BONE_COUNT: u32 = 10
+pub fn urvile_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn urvile_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.46500, -0.00800),
+        vec3(0.00000, 0.56500, 0.01000),
+        vec3(0.00000, 0.85500, 0.01800),
+        vec3(-0.23500, 0.78500, 0.00800),
+        vec3(-0.30500, 0.63500, 0.07200),
+        vec3(0.23500, 0.78500, 0.00800),
+        vec3(0.30500, 0.62500, 0.05800),
+        vec3(-0.12800, 0.44500, -0.01200),
+        vec3(0.12800, 0.44500, -0.01200),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const MEDUSA_BONE_COUNT: u32 = 10
+pub fn medusa_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 2, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1]
+}
+pub fn medusa_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.48500, 0.00000),
+        vec3(0.00000, 0.74800, 0.02200),
+        vec3(-0.07500, 0.82500, -0.00800),
+        vec3(0.00000, 0.87500, -0.00200),
+        vec3(0.07500, 0.82500, -0.00800),
+        vec3(-0.13500, 0.66500, 0.00800),
+        vec3(0.13500, 0.66500, 0.00800),
+        vec3(0.00000, 0.28500, 0.08500),
+        vec3(0.00000, 0.28500, -0.09500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const VAMPIRE_BONE_COUNT: u32 = 9
+pub fn vampire_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 2, 2, 1, 1, -1, -1, -1, -1, -1, -1, -1]
+}
+pub fn vampire_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.45000, 0.00000),
+        vec3(0.00000, 0.68000, 0.00500),
+        vec3(0.00000, 0.83500, 0.02500),
+        vec3(0.00000, 0.80500, -0.04500),
+        vec3(-0.14500, 0.77500, 0.01000),
+        vec3(0.14500, 0.77500, 0.01000),
+        vec3(0.00000, 0.25000, 0.09000),
+        vec3(0.00000, 0.25000, -0.09500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const GRIFFIN_BONE_COUNT: u32 = 11
+pub fn griffin_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 2, 4, 2, 6, 2, 2, 1, -1, -1, -1, -1, -1]
+}
+pub fn griffin_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.38500, -0.14000),
+        vec3(0.00000, 0.48500, 0.12500),
+        vec3(0.00000, 0.68500, 0.23500),
+        vec3(-0.12500, 0.54500, 0.05500),
+        vec3(-0.32500, 0.88500, -0.03500),
+        vec3(0.12500, 0.54500, 0.05500),
+        vec3(0.32500, 0.88500, -0.03500),
+        vec3(-0.13800, 0.44500, 0.15500),
+        vec3(0.13800, 0.44500, 0.15500),
+        vec3(0.00000, 0.36500, -0.27500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub const JABBERWOCK_BONE_COUNT: u32 = 11
+pub fn jabberwock_parents() -> [i32; 16] {
+    [-1, 0, 1, 2, 3, 2, 5, 2, 7, 1, 9, -1, -1, -1, -1, -1]
+}
+pub fn jabberwock_rest_heads() -> [Vec3; 16] {
+    [
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.44500, -0.02500),
+        vec3(0.00000, 0.56500, 0.01500),
+        vec3(0.00000, 0.85500, 0.14500),
+        vec3(0.00000, 0.79500, 0.18500),
+        vec3(-0.27800, 0.80500, 0.04500),
+        vec3(-0.36500, 0.59500, 0.09500),
+        vec3(0.27800, 0.80500, 0.04500),
+        vec3(0.36500, 0.59500, 0.09500),
+        vec3(0.00000, 0.39500, -0.13500),
+        vec3(0.21500, 0.25500, -0.35500),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+        vec3(0.00000, 0.00000, 0.00000),
+    ]
+}
+
+pub fn monster_asset_id(kind: u8) -> u32 {
+    if kind == RM_AQUATOR { ASSET_MONSTER_AQUATOR }
+    else if kind == RM_BAT { ASSET_MONSTER_BAT }
+    else if kind == RM_CENTAUR { ASSET_MONSTER_CENTAUR }
+    else if kind == RM_DRAGON { ASSET_MONSTER_DRAGON }
+    else if kind == RM_EMU { ASSET_MONSTER_EMU }
+    else if kind == RM_FLYTRAP { ASSET_MONSTER_FLYTRAP }
+    else if kind == RM_GRIFFIN { ASSET_MONSTER_GRIFFIN }
+    else if kind == RM_HOBGOBLIN { ASSET_MONSTER_HOBGOBLIN }
+    else if kind == RM_ICE { ASSET_MONSTER_ICE }
+    else if kind == RM_JABBERWOCK { ASSET_MONSTER_JABBERWOCK }
+    else if kind == RM_KESTREL { ASSET_MONSTER_KESTREL }
+    else if kind == RM_LEPRECHAUN { ASSET_MONSTER_LEPRECHAUN }
+    else if kind == RM_MEDUSA { ASSET_MONSTER_MEDUSA }
+    else if kind == RM_NYMPH { ASSET_MONSTER_NYMPH }
+    else if kind == RM_ORC { ASSET_MONSTER_ORC }
+    else if kind == RM_PHANTOM { ASSET_MONSTER_PHANTOM }
+    else if kind == RM_QUAGGA { ASSET_MONSTER_QUAGGA }
+    else if kind == RM_RATTLESNAKE { ASSET_MONSTER_RATTLESNAKE }
+    else if kind == RM_SNAKE { ASSET_MONSTER_SNAKE }
+    else if kind == RM_TROLL { ASSET_MONSTER_TROLL }
+    else if kind == RM_URVILE { ASSET_MONSTER_URVILE }
+    else if kind == RM_VAMPIRE { ASSET_MONSTER_VAMPIRE }
+    else if kind == RM_WRAITH { ASSET_MONSTER_WRAITH }
+    else if kind == RM_XEROC { ASSET_MONSTER_XEROC }
+    else if kind == RM_YETI { ASSET_MONSTER_YETI }
+    else { ASSET_MONSTER_ZOMBIE }
+}
+
+pub fn monster_bone_count(kind: u8) -> u32 {
+    if kind == RM_AQUATOR { AQUATOR_BONE_COUNT }
+    else if kind == RM_BAT { BAT_BONE_COUNT }
+    else if kind == RM_CENTAUR { CENTAUR_BONE_COUNT }
+    else if kind == RM_DRAGON { DRAGON_BONE_COUNT }
+    else if kind == RM_EMU { EMU_BONE_COUNT }
+    else if kind == RM_FLYTRAP { FLYTRAP_BONE_COUNT }
+    else if kind == RM_GRIFFIN { GRIFFIN_BONE_COUNT }
+    else if kind == RM_HOBGOBLIN { HOBGOBLIN_BONE_COUNT }
+    else if kind == RM_ICE { ICE_BONE_COUNT }
+    else if kind == RM_JABBERWOCK { JABBERWOCK_BONE_COUNT }
+    else if kind == RM_KESTREL { KESTREL_BONE_COUNT }
+    else if kind == RM_LEPRECHAUN { LEPRECHAUN_BONE_COUNT }
+    else if kind == RM_MEDUSA { MEDUSA_BONE_COUNT }
+    else if kind == RM_NYMPH { NYMPH_BONE_COUNT }
+    else if kind == RM_ORC { ORC_BONE_COUNT }
+    else if kind == RM_PHANTOM { PHANTOM_BONE_COUNT }
+    else if kind == RM_QUAGGA { QUAGGA_BONE_COUNT }
+    else if kind == RM_RATTLESNAKE { RATTLESNAKE_BONE_COUNT }
+    else if kind == RM_SNAKE { SNAKE_BONE_COUNT }
+    else if kind == RM_TROLL { TROLL_BONE_COUNT }
+    else if kind == RM_URVILE { URVILE_BONE_COUNT }
+    else if kind == RM_VAMPIRE { VAMPIRE_BONE_COUNT }
+    else if kind == RM_WRAITH { WRAITH_BONE_COUNT }
+    else if kind == RM_XEROC { XEROC_BONE_COUNT }
+    else if kind == RM_YETI { YETI_BONE_COUNT }
+    else { ZOMBIE_BONE_COUNT }
+}
+
+pub fn monster_parents(kind: u8) -> [i32; 16] {
+    if kind == RM_AQUATOR { aquator_parents() }
+    else if kind == RM_BAT { bat_parents() }
+    else if kind == RM_CENTAUR { centaur_parents() }
+    else if kind == RM_DRAGON { dragon_parents() }
+    else if kind == RM_EMU { emu_parents() }
+    else if kind == RM_FLYTRAP { flytrap_parents() }
+    else if kind == RM_GRIFFIN { griffin_parents() }
+    else if kind == RM_HOBGOBLIN { hobgoblin_parents() }
+    else if kind == RM_ICE { ice_parents() }
+    else if kind == RM_JABBERWOCK { jabberwock_parents() }
+    else if kind == RM_KESTREL { kestrel_parents() }
+    else if kind == RM_LEPRECHAUN { leprechaun_parents() }
+    else if kind == RM_MEDUSA { medusa_parents() }
+    else if kind == RM_NYMPH { nymph_parents() }
+    else if kind == RM_ORC { orc_parents() }
+    else if kind == RM_PHANTOM { phantom_parents() }
+    else if kind == RM_QUAGGA { quagga_parents() }
+    else if kind == RM_RATTLESNAKE { rattlesnake_parents() }
+    else if kind == RM_SNAKE { snake_parents() }
+    else if kind == RM_TROLL { troll_parents() }
+    else if kind == RM_URVILE { urvile_parents() }
+    else if kind == RM_VAMPIRE { vampire_parents() }
+    else if kind == RM_WRAITH { wraith_parents() }
+    else if kind == RM_XEROC { xeroc_parents() }
+    else if kind == RM_YETI { yeti_parents() }
+    else { zombie_parents() }
+}
+
+pub fn monster_rest_heads(kind: u8) -> [Vec3; 16] {
+    if kind == RM_AQUATOR { aquator_rest_heads() }
+    else if kind == RM_BAT { bat_rest_heads() }
+    else if kind == RM_CENTAUR { centaur_rest_heads() }
+    else if kind == RM_DRAGON { dragon_rest_heads() }
+    else if kind == RM_EMU { emu_rest_heads() }
+    else if kind == RM_FLYTRAP { flytrap_rest_heads() }
+    else if kind == RM_GRIFFIN { griffin_rest_heads() }
+    else if kind == RM_HOBGOBLIN { hobgoblin_rest_heads() }
+    else if kind == RM_ICE { ice_rest_heads() }
+    else if kind == RM_JABBERWOCK { jabberwock_rest_heads() }
+    else if kind == RM_KESTREL { kestrel_rest_heads() }
+    else if kind == RM_LEPRECHAUN { leprechaun_rest_heads() }
+    else if kind == RM_MEDUSA { medusa_rest_heads() }
+    else if kind == RM_NYMPH { nymph_rest_heads() }
+    else if kind == RM_ORC { orc_rest_heads() }
+    else if kind == RM_PHANTOM { phantom_rest_heads() }
+    else if kind == RM_QUAGGA { quagga_rest_heads() }
+    else if kind == RM_RATTLESNAKE { rattlesnake_rest_heads() }
+    else if kind == RM_SNAKE { snake_rest_heads() }
+    else if kind == RM_TROLL { troll_rest_heads() }
+    else if kind == RM_URVILE { urvile_rest_heads() }
+    else if kind == RM_VAMPIRE { vampire_rest_heads() }
+    else if kind == RM_WRAITH { wraith_rest_heads() }
+    else if kind == RM_XEROC { xeroc_rest_heads() }
+    else if kind == RM_YETI { yeti_rest_heads() }
+    else { zombie_rest_heads() }
 }
 
 pub const HUD_MIN_X: f32 = -5.00000

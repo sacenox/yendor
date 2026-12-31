@@ -462,6 +462,21 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
             if r_in_bounds(kx, ky) && (kx != g.px || ky != g.py) && g.monster_at(kx, ky) < 0 {
                 let _ = g.spawn_monster(RM_BAT, kx, ky)
             }
+            let ex = rm.x + 1
+            let ey = rm.y + 1
+            if r_in_bounds(ex, ey) && (ex != g.px || ey != g.py) && g.monster_at(ex, ey) < 0 {
+                let _ = g.spawn_monster(RM_KESTREL, ex, ey)
+            }
+            let sx = rm.x + rm.w - 3
+            let sy = rm.y + rm.h - 2
+            if r_in_bounds(sx, sy) && (sx != g.px || sy != g.py) && g.monster_at(sx, sy) < 0 {
+                let _ = g.spawn_monster(RM_SNAKE, sx, sy)
+            }
+            let ux = rm.x + rm.w / 2 + 2
+            let uy = rm.y + 1
+            if r_in_bounds(ux, uy) && (ux != g.px || uy != g.py) && g.monster_at(ux, uy) < 0 {
+                let _ = g.spawn_monster(RM_EMU, ux, uy)
+            }
             let px2 = rm.x + rm.w / 2 + 1
             let py2 = rm.y + rm.h - 2
             if r_in_bounds(px2, py2) && g.floor_item_at(px2, py2) < 0 {
@@ -683,5 +698,54 @@ pub fn RogueSim.setup_shot_preset(mut g: RogueSim, preset: u32, seed: u32) {
 
         g.update_fov()
         g.push_msg("DEPTH 26 SANCTUM: THE AMULET OF YENDOR AND ALL SIX TRAPS.")
+        return
+    }
+
+    if preset == 7 {
+        g.init(s)
+        g.scores = saved_scores
+        for i in 0u64..R_MAP_SIZE {
+            g.tiles[i] = RT_VOID
+            g.vis[i] = RV_UNEXPLORED
+            g.room_of[i] = -1
+        }
+        for i in 0u64..9u64 { g.rooms[i].flags = RF_GONE }
+        for i in 0u64..R_MAXITEMS { g.floor_items[i] = r_empty_item() }
+        for i in 0u64..R_MAXMONS { g.monsters[i] = r_empty_monster() }
+        g.trap_count = 0
+
+        let rx: i32 = 8
+        let ry: i32 = 5
+        let rw: i32 = 17
+        let rh: i32 = 9
+        g.rooms[0] = RRoom { x: rx, y: ry, w: rw, h: rh, flags: 0, pad0: 0, pad1: 0, pad2: 0 }
+        for y in ry..(ry + rh) {
+            for x in rx..(rx + rw) {
+                let idx = r_idx(x, y)
+                let border = x == rx || x == rx + rw - 1 || y == ry || y == ry + rh - 1
+                g.tiles[idx] = if border { RT_WALL } else { RT_FLOOR }
+                g.room_of[idx] = 0
+                g.vis[idx] = RV_VISIBLE
+            }
+        }
+        g.px = rx + 1
+        g.py = ry + 4
+        g.level = 99
+        g.max_level = 26
+        g.gold = 2600
+        g.pflags = g.pflags | PF_SEEINVIS
+
+        for k in 0i32..26i32 {
+            let row = k / 13
+            let col = k % 13
+            let mx = rx + 2 + col
+            let my = ry + 2 + row * 3
+            let mi = g.spawn_monster(k.to_u8(), mx, my)
+            if mi >= 0 {
+                g.monsters[mi.to_u64()].disguise_kind = ITEM_NONE
+            }
+        }
+        g.update_fov()
+        g.push_msg("BLOOD-MOON BESTIARY: ALL 26 ROGUE v5.4 MONSTERS (A-Z).")
     }
 }
