@@ -1172,7 +1172,7 @@ pub fn emit_rogue_frame(
     emit_actors(mut w, mut cmd, mut data, sim, elapsed, wx, wz, wyaw, move_blend, walk_phase, attack_t, hit_t, true)
 
     w.emit_clear(mut cmd, mut data, 0.004, 0.005, 0.008, 1.0)
-    w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.080, 0.0, 1.08)
+    w.emit_camera(mut cmd, mut data, world_vp, world_eye, elapsed, key_dir, 0.080, 0.0, 1.0)
 
     let l_off = w.data_len.to_u32()
     let l_cnt: u32 = 0
@@ -1224,7 +1224,7 @@ pub fn emit_rogue_frame(
 
     w.emit_clear_depth(mut cmd)
     let hud_key = gota.math.vec3(-0.32, 0.82, 0.48).normalize()
-    w.emit_camera(mut cmd, mut data, hud_vp, hud_eye, elapsed, hud_key, 0.12, 0.0, 1.05)
+    w.emit_camera(mut cmd, mut data, hud_vp, hud_eye, elapsed, hud_key, 0.12, 0.0, 1.0)
 
     let hl_off = w.data_len.to_u32()
     let hl_cnt: u32 = 0
@@ -1438,6 +1438,7 @@ pub fn emit_rogue_frame(
 
     w.emit_ui_quads(mut cmd, gota.font.FONT_TEX_ID, q, ui_off)
     emit_active_overlay(mut w, mut cmd, mut data, sim, inp, fw, fh)
+    w.emit_audio_mute(mut cmd, inp.audio.muted)
     let _ = w.emit_sound_queue(mut cmd, mut data, mut inp.audio)
     w.cmd_len.to_u32()
 }

@@ -290,14 +290,14 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) 
       ? true
       : doubleSidedMode === 'gltf'
         ? Boolean(mat.doubleSided)
-        : Boolean(mat.doubleSided && (transmission > 0.1 || mat.alphaMode === 'BLEND'));
+        : Boolean(mat.doubleSided && (transmission > 0.001 || mat.alphaMode === 'BLEND'));
     return {
       name: mat.name ?? '',
       baseColor: pbr.baseColorFactor ?? [1, 1, 1, 1],
       metallic: pbr.metallicFactor ?? 1.0,
       roughness: pbr.roughnessFactor ?? 1.0,
       emissive: emissiveFactor.map(v => v * emissiveStrength),
-      alphaMode: transmission > 0.1 ? 'BLEND' : (mat.alphaMode ?? 'OPAQUE'),
+      alphaMode: transmission > 0.001 ? 'BLEND' : (mat.alphaMode ?? 'OPAQUE'),
       alphaCutoff: mat.alphaCutoff ?? 0.5,
       transmission,
       doubleSided,

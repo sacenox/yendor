@@ -118,7 +118,9 @@ export function createAudioShell(cueFiles = [], options = {}) {
   }
 
   function setMuted(nextMuted) {
-    muted = Boolean(nextMuted);
+    const next = Boolean(nextMuted);
+    if (next === muted) return;
+    muted = next;
     if (!ctx || !masterGain) return;
     masterGain.gain.setTargetAtTime(muted ? 0 : masterLevel, ctx.currentTime, 0.02);
     if (muted) {
