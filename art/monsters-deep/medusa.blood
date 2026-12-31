@@ -1,0 +1,292 @@
+use baku;
+
+const ME_BODY: u32 = 1u32;
+const ME_HEAD: u32 = 2u32;
+const ME_SNAKE_R: u32 = 3u32;
+const ME_SNAKE_C: u32 = 4u32;
+const ME_SNAKE_L: u32 = 5u32;
+const ME_ARM_R: u32 = 6u32;
+const ME_ARM_L: u32 = 7u32;
+const ME_HEM_F: u32 = 8u32;
+const ME_HEM_B: u32 = 9u32;
+
+struct MedusaMats {
+    pub basalt_drape: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub crimson: LookMat
+    pub gold: LookMat
+    pub ink: LookMat
+    pub eye: LookMat
+}
+
+fn create_medusa_mats(s: baku.Scene) -> MedusaMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt_drape = make_look_mat(s, LookMatSpec {
+        name: "MedusaBasaltDrape",
+        base_col: col_basalt_dark(),
+        var_col: col_slate_dark(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.06,
+        rough_min: 0.56,
+        rough_max: 0.84,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.011,
+        edge_strength: 0.52,
+        noise_scale: 18.0,
+        bump_strength: 0.24,
+        bump_dist: 0.004,
+        coat: 0.04,
+        fold_contrast: 0.36,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let obsidian = make_obsidian_mat(s, "MedusaObsidianViper")?
+    let bone = make_bone_mat(s, "MedusaBoneMask")?
+    let crimson = make_crimson_gloss_mat(s, "MedusaScarletScale", 0.28)?
+    let gold = make_gold_mat(s, "MedusaGold")?
+    let ink = make_ink_void_mat(s, "MedusaInkVoid")?
+    let eye = make_crimson_eye_mat(s, "MedusaCrimsonEye", 1.75)?
+    MedusaMats { basalt_drape, obsidian, bone, crimson, gold, ink, eye }
+}
+
+fn build_medusa_gown(s: baku.Scene, m: MedusaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let ns = 12u64
+    let z_lvls: [f32; 7] = [0.000, 0.135, 0.285, 0.455, 0.575, 0.685, 0.728]
+    let rx_lvls: [f32; 7] = [0.228, 0.182, 0.145, 0.098, 0.118, 0.148, 0.082]
+    let ry_lvls: [f32; 7] = [0.195, 0.155, 0.122, 0.086, 0.098, 0.104, 0.072]
+    let y_off: [f32; 7] = [0.028, 0.022, 0.014, 0.004, -0.006, -0.012, -0.014]
+    let pleat: [f32; 7] = [0.032, 0.024, 0.016, 0.009, 0.010, 0.008, 0.004]
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..7u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..ns {
+            let a = tau * k.to_f32() / ns.to_f32()
+            let fl = pleat[r] * std.f32.sin(a * 6.0 + 0.25)
+            ring.push([
+                std.f32.cos(a) * (rx_lvls[r] + fl),
+                y_off[r] + std.f32.sin(a) * (ry_lvls[r] + fl),
+                z_lvls[r],
+            ])
+        }
+        rings.push(ring)
+    }
+    parts.push(build_loft(s, "MeBasaltGown", m.basalt_drape.mat, rings, true, true, ME_BODY, 20.0)?)
+
+    parts.push(build_blade_strip(s, "MeFrontStole", m.obsidian.mat, [0.0, -0.096, 0.515], [0.0, -0.155, 0.065], 0.064, 0.016, ME_HEM_F)?)
+    parts.push(build_blade_strip(s, "MeCrimsonTrim", m.crimson.mat, [0.0, -0.104, 0.495], [0.0, -0.158, 0.145], 0.022, 0.012, ME_HEM_F)?)
+    parts.push(build_oriented_tube(s, "MeGoldGirdle", m.gold.mat, [[0.0, 0.004, 0.468], [0.0, 0.002, 0.502]], [0.106, 0.106], [0.094, 0.094], 8u64, true, true, ME_BODY, 0.0)?)
+    parts.push(build_simple_box(s, "MeGirdleClasp", m.eye.mat, 0.036, 0.022, 0.044, 0.0, -0.102, 0.485, 0.0, 0.0, 0.78, ME_BODY)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_oriented_tube(s, "MeMantle_${tag}", m.obsidian.mat, [[sx * 0.065f32, -0.010, 0.728], [sx * 0.158f32, -0.005, 0.702], [sx * 0.188f32, 0.022, 0.595]], [0.056, 0.068, 0.046], [0.062, 0.072, 0.048], 5u64, true, true, ME_BODY, 0.0)?)
+        parts.push(build_blade_strip(s, "MeLapel_${tag}", m.obsidian.mat, [sx * 0.072f32, -0.088, 0.705], [sx * 0.042f32, -0.108, 0.488], 0.046, 0.014, ME_BODY)?)
+    }
+}
+
+fn build_viper(
+    s: baku.Scene,
+    tag: str,
+    m: MedusaMats,
+    p0: [f32; 3],
+    p1: [f32; 3],
+    p2: [f32; 3],
+    head_tip: [f32; 3],
+    reg: u32,
+    mut parts: Vec<baku.Obj>,
+) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "MeViperBody_${tag}", m.obsidian.mat, [p0, p1, p2], [0.020, 0.022, 0.016], [0.020, 0.022, 0.016], 5u64, true, true, reg, 0.0)?)
+    let h_mid = v3_lerp(p2, head_tip, 0.45)
+    parts.push(build_oriented_tube(s, "MeViperHead_${tag}", m.obsidian.mat, [p2, h_mid, head_tip], [0.024, 0.032, 0.005], [0.018, 0.022, 0.004], 4u64, true, true, reg, 0.0)?)
+    let crest_base = v3_add(p2, [0.0, 0.008, 0.012])
+    let crest_tip = v3_add(h_mid, [0.0, 0.005, 0.026])
+    parts.push(build_spike(s, "MeViperCrest_${tag}", m.crimson.mat, crest_base, crest_tip, 0.014, 0.010, 4u64, reg)?)
+    let eye_pos = v3_lerp(p2, head_tip, 0.56)
+    parts.push(build_simple_box(s, "MeViperEye_${tag}", m.eye.mat, 0.028, 0.016, 0.012, eye_pos[0], eye_pos[1] - 0.006, eye_pos[2] + 0.006, 0.0, 0.0, 0.0, reg)?)
+}
+
+fn build_medusa_head_and_vipers(s: baku.Scene, m: MedusaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "MeNeck", m.basalt_drape.mat, [[0.0, -0.014, 0.702], [0.0, -0.024, 0.768]], [0.038, 0.034], [0.038, 0.034], 6u64, true, true, ME_HEAD, 18.0)?)
+    parts.push(build_oriented_tube(s, "MeBoneMask", m.bone.mat, [[0.0, -0.042, 0.738], [0.0, -0.056, 0.798], [0.0, -0.050, 0.858], [0.0, -0.034, 0.885]], [0.034, 0.062, 0.058, 0.032], [0.042, 0.072, 0.066, 0.038], 7u64, true, true, ME_HEAD, 22.0)?)
+    parts.push(build_simple_box(s, "MeMaskBrow", m.bone.mat, 0.098, 0.030, 0.020, 0.0, -0.106, 0.835, 0.14, 0.0, 0.0, ME_HEAD)?)
+    parts.push(build_simple_box(s, "MeMaskMouth", m.ink.mat, 0.034, 0.016, 0.010, 0.0, -0.114, 0.768, 0.0, 0.0, 0.0, ME_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "MeEyeSock_${tag}", m.ink.mat, 0.030, 0.016, 0.020, sx * 0.026f32, -0.112, 0.812, 0.06, sx * 0.22f32, -sx * 0.18f32, ME_HEAD)?)
+        parts.push(build_simple_box(s, "MeEye_${tag}", m.eye.mat, 0.020, 0.014, 0.012, sx * 0.026f32, -0.120, 0.812, 0.06, sx * 0.22f32, -sx * 0.18f32, ME_HEAD)?)
+    }
+
+    let cowl_o: Vec<Vec<[f32; 3]>> = []
+    let cowl_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.10f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.105, 0.088, t)
+            let rz = lerp_f(0.102, 0.085, t)
+            let px = sa * rx
+            let pz = 0.795 + ca * rz
+            let py = lerp_f(-0.075, 0.055, t) + (1.0f32 - ca) * 0.016f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.84, py + 0.014, pz - 0.012 * ca])
+        }
+        cowl_o.push(orow)
+        cowl_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "MeCowl", m.basalt_drape.mat, cowl_o, cowl_i, ME_HEAD, 18.0)?)
+
+    build_viper(s, "C", m, [0.0, 0.002, 0.875], [0.0, -0.025, 0.945], [0.0, -0.095, 0.955], [0.0, -0.175, 0.915], ME_SNAKE_C, mut parts)?
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let sreg = if si == 0u64 { ME_SNAKE_R } else { ME_SNAKE_L }
+
+        build_viper(s, "${tag}1", m, [sx * 0.048f32, 0.008, 0.865], [sx * 0.125f32, -0.005, 0.935], [sx * 0.175f32, -0.068, 0.942], [sx * 0.215f32, -0.145, 0.895], sreg, mut parts)?
+        build_viper(s, "${tag}2", m, [sx * 0.078f32, 0.012, 0.825], [sx * 0.182f32, 0.002, 0.858], [sx * 0.245f32, -0.055, 0.848], [sx * 0.285f32, -0.132, 0.802], sreg, mut parts)?
+        build_viper(s, "${tag}3", m, [sx * 0.082f32, 0.015, 0.775], [sx * 0.175f32, -0.005, 0.758], [sx * 0.228f32, -0.068, 0.742], [sx * 0.258f32, -0.148, 0.708], sreg, mut parts)?
+    }
+}
+
+fn build_medusa_arms(s: baku.Scene, m: MedusaMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { ME_ARM_R } else { ME_ARM_L }
+
+        let sh: [f32; 3] = [sx * 0.135f32, -0.008, 0.665]
+        let elb: [f32; 3] = [sx * 0.222f32, -0.088, 0.568]
+        let wr: [f32; 3] = [sx * 0.205f32, -0.225, 0.612]
+        parts.push(build_oriented_tube(s, "MeArm_${tag}", m.basalt_drape.mat, [sh, elb, wr], [0.044, 0.036, 0.025], [0.044, 0.036, 0.025], 6u64, true, true, reg, 18.0)?)
+        parts.push(build_blade_strip(s, "MeSleeve_${tag}", m.obsidian.mat, [sx * 0.212f32, -0.098, 0.562], [sx * 0.255f32, -0.135, 0.345], 0.072, 0.014, reg)?)
+        parts.push(build_disc(s, "MeGoldCuff_${tag}", m.gold.mat, wr, [sx * -0.15, -0.95, 0.28], 0.030, 0.020, 6u64, reg)?)
+
+        let fx: [f32; 3] = [-0.022, 0.000, 0.022]
+        let fz: [f32; 3] = [-0.016, 0.014, -0.012]
+        for f in 0u64..3u64 {
+            let bpt: [f32; 3] = [wr[0] + sx * fx[f] * 0.55, wr[1] - 0.016, wr[2] + fz[f] * 0.55]
+            let tip: [f32; 3] = [wr[0] + sx * fx[f], wr[1] - 0.098, wr[2] + fz[f] - 0.016]
+            parts.push(build_spike(s, "MeClaw_${tag}_${f}", m.bone.mat, bpt, tip, 0.009, 0.008, 4u64, reg)?)
+        }
+    }
+}
+
+pub fn build_medusa_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_medusa_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_medusa_gown(s, m, mut parts)?
+    build_medusa_head_and_vipers(s, m, mut parts)?
+    build_medusa_arms(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt_drape, m.obsidian, m.bone, m.crimson, m.gold, m.ink, m.eye]
+    (hero, mats)
+}
+
+pub fn bake_medusa(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_medusa_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "medusa", true)?
+}
+
+pub fn medusa_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.485, 0.000] },
+        JointDef { name: "head", parent: 1, head: [0.000, 0.748, 0.022] },
+        JointDef { name: "snakes_r", parent: 2, head: [-0.075, 0.825, -0.008] },
+        JointDef { name: "snakes_c", parent: 2, head: [0.000, 0.875, -0.002] },
+        JointDef { name: "snakes_l", parent: 2, head: [0.075, 0.825, -0.008] },
+        JointDef { name: "arm_r", parent: 1, head: [-0.135, 0.665, 0.008] },
+        JointDef { name: "arm_l", parent: 1, head: [0.135, 0.665, 0.008] },
+        JointDef { name: "hem_f", parent: 1, head: [0.000, 0.285, 0.085] },
+        JointDef { name: "hem_b", parent: 1, head: [0.000, 0.285, -0.095] },
+    ]
+}
+
+pub fn medusa_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = g
+    if reg == ME_SNAKE_R { return make_w1(3u32) }
+    if reg == ME_SNAKE_C { return make_w1(4u32) }
+    if reg == ME_SNAKE_L { return make_w1(5u32) }
+    if reg == ME_HEAD {
+        let wb = (1.0 - smoothstep(0.69, 0.77, py)) * 0.28
+        return make_w2(2u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == ME_ARM_R {
+        let wb = (1.0 - smoothstep(0.12, 0.20, abs_f(px))) * 0.30
+        return make_w2(6u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == ME_ARM_L {
+        let wb = (1.0 - smoothstep(0.12, 0.20, abs_f(px))) * 0.30
+        return make_w2(7u32, 1.0 - wb, 1u32, wb)
+    }
+    if reg == ME_HEM_F {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if py < 0.08f32 {
+        let wr = 1.0 - smoothstep(0.01, 0.08, py)
+        if pz >= 0.0f32 {
+            return make_w2(8u32, 1.0 - wr, 0u32, wr)
+        }
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if py < 0.36f32 {
+        let wh = (1.0 - smoothstep(0.10, 0.36, py)) * 0.80
+        if pz >= 0.0f32 {
+            return make_w2(8u32, wh, 1u32, 1.0 - wh)
+        }
+        return make_w2(9u32, wh, 1u32, 1.0 - wh)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_medusa_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_coil = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.52, t_norm))
+        let w_gaze = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.016 * w_coil - 0.008 * w_gaze
+        let dz = -0.038 * w_coil + 0.072 * w_gaze
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.14 * w_coil + 0.22 * w_gaze, 0.08 * w_coil - 0.08 * w_gaze, 0.0),
+            quat_euler_yxz(0.12 * w_coil - 0.14 * w_gaze, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_coil + 0.36 * w_gaze, 0.22 * w_coil - 0.28 * w_gaze, 0.18 * w_coil - 0.14 * w_gaze),
+            quat_euler_yxz(-0.28 * w_coil + 0.44 * w_gaze, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_coil + 0.36 * w_gaze, -0.22 * w_coil + 0.28 * w_gaze, -0.18 * w_coil + 0.14 * w_gaze),
+            quat_euler_yxz(-0.34 * w_coil + 0.42 * w_gaze, 0.28 * w_coil - 0.36 * w_gaze, 0.24 * w_coil),
+            quat_euler_yxz(-0.34 * w_coil + 0.42 * w_gaze, -0.28 * w_coil + 0.36 * w_gaze, -0.24 * w_coil),
+            quat_euler_yxz(0.14 * w_gaze - 0.08 * w_coil, 0.0, 0.0),
+            quat_euler_yxz(0.16 * w_gaze - 0.08 * w_coil, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let s2 = std.f32.sin(ph * 2.0f32)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.03 * s1, 0.05 * c1, -0.03 * c1),
+        quat_euler_yxz(-0.03 * c1, 0.08 * s1, 0.03 * s1),
+        quat_euler_yxz(0.14 * s2, 0.12 * c1, 0.10 * s1),
+        quat_euler_yxz(0.16 * c1, 0.08 * s2, 0.06 * s1),
+        quat_euler_yxz(-0.14 * s2, -0.12 * c1, -0.10 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.06 * c1, -0.05 * c1),
+        quat_euler_yxz(0.08 * s1, -0.06 * c1, 0.05 * c1),
+        quat_euler_yxz(0.05 * s1, 0.0, 0.03 * c1),
+        quat_euler_yxz(0.05 * c1, 0.0, 0.03 * s1),
+    ]
+    PoseFrame { root_delta: [0.008 * c1, 0.008 * s1, 0.0], rots }
+}

@@ -1,0 +1,187 @@
+{
+  "asset": "monsters-deep",
+  "up_axis": "Y",
+  "forward_axis": "+Z",
+  "urvile": {
+    "asset": "monsters-deep-urvile",
+    "up_axis": "Y",
+    "forward_axis": "+Z",
+    "bone_count": 10,
+    "joint_names": ["root", "pelvis", "torso", "head", "arm_r", "blade_r", "arm_l", "blade_l", "leg_r", "leg_l"],
+    "parents": [-1, 0, 1, 2, 2, 4, 2, 6, 1, 1],
+    "rest_heads": [
+      [0.0, 0.0, 0.0],
+      [0.0, 0.46500, -0.00800],
+      [0.0, 0.56500, 0.01000],
+      [0.0, 0.85500, 0.01800],
+      [-0.23500, 0.78500, 0.00800],
+      [-0.30500, 0.63500, 0.07200],
+      [0.23500, 0.78500, 0.00800],
+      [0.30500, 0.62500, 0.05800],
+      [-0.12800, 0.44500, -0.01200],
+      [0.12800, 0.44500, -0.01200]
+    ],
+    "joints": [
+      {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+      {"index": 1, "name": "pelvis", "parent": 0, "rest_head": [0.0, 0.46500, -0.00800]},
+      {"index": 2, "name": "torso", "parent": 1, "rest_head": [0.0, 0.56500, 0.01000]},
+      {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 0.85500, 0.01800]},
+      {"index": 4, "name": "arm_r", "parent": 2, "rest_head": [-0.23500, 0.78500, 0.00800]},
+      {"index": 5, "name": "blade_r", "parent": 4, "rest_head": [-0.30500, 0.63500, 0.07200]},
+      {"index": 6, "name": "arm_l", "parent": 2, "rest_head": [0.23500, 0.78500, 0.00800]},
+      {"index": 7, "name": "blade_l", "parent": 6, "rest_head": [0.30500, 0.62500, 0.05800]},
+      {"index": 8, "name": "leg_r", "parent": 1, "rest_head": [-0.12800, 0.44500, -0.01200]},
+      {"index": 9, "name": "leg_l", "parent": 1, "rest_head": [0.12800, 0.44500, -0.01200]}
+    ],
+    "animations": [
+      {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+      {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+    ]
+  },
+  "medusa": {
+    "asset": "monsters-deep-medusa",
+    "up_axis": "Y",
+    "forward_axis": "+Z",
+    "bone_count": 10,
+    "joint_names": ["root", "body", "head", "snakes_r", "snakes_c", "snakes_l", "arm_r", "arm_l", "hem_f", "hem_b"],
+    "parents": [-1, 0, 1, 2, 2, 2, 1, 1, 1, 1],
+    "rest_heads": [
+      [0.0, 0.0, 0.0],
+      [0.0, 0.48500, 0.0],
+      [0.0, 0.74800, 0.02200],
+      [-0.07500, 0.82500, -0.00800],
+      [0.0, 0.87500, -0.00200],
+      [0.07500, 0.82500, -0.00800],
+      [-0.13500, 0.66500, 0.00800],
+      [0.13500, 0.66500, 0.00800],
+      [0.0, 0.28500, 0.08500],
+      [0.0, 0.28500, -0.09500]
+    ],
+    "joints": [
+      {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+      {"index": 1, "name": "body", "parent": 0, "rest_head": [0.0, 0.48500, 0.0]},
+      {"index": 2, "name": "head", "parent": 1, "rest_head": [0.0, 0.74800, 0.02200]},
+      {"index": 3, "name": "snakes_r", "parent": 2, "rest_head": [-0.07500, 0.82500, -0.00800]},
+      {"index": 4, "name": "snakes_c", "parent": 2, "rest_head": [0.0, 0.87500, -0.00200]},
+      {"index": 5, "name": "snakes_l", "parent": 2, "rest_head": [0.07500, 0.82500, -0.00800]},
+      {"index": 6, "name": "arm_r", "parent": 1, "rest_head": [-0.13500, 0.66500, 0.00800]},
+      {"index": 7, "name": "arm_l", "parent": 1, "rest_head": [0.13500, 0.66500, 0.00800]},
+      {"index": 8, "name": "hem_f", "parent": 1, "rest_head": [0.0, 0.28500, 0.08500]},
+      {"index": 9, "name": "hem_b", "parent": 1, "rest_head": [0.0, 0.28500, -0.09500]}
+    ],
+    "animations": [
+      {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+      {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+    ]
+  },
+  "vampire": {
+    "asset": "monsters-deep-vampire",
+    "up_axis": "Y",
+    "forward_axis": "+Z",
+    "bone_count": 9,
+    "joint_names": ["root", "body", "torso", "head", "collar", "cape_r", "cape_l", "hem_f", "hem_b"],
+    "parents": [-1, 0, 1, 2, 2, 2, 2, 1, 1],
+    "rest_heads": [
+      [0.0, 0.0, 0.0],
+      [0.0, 0.45000, 0.0],
+      [0.0, 0.68000, 0.00500],
+      [0.0, 0.83500, 0.02500],
+      [0.0, 0.80500, -0.04500],
+      [-0.14500, 0.77500, 0.01000],
+      [0.14500, 0.77500, 0.01000],
+      [0.0, 0.25000, 0.09000],
+      [0.0, 0.25000, -0.09500]
+    ],
+    "joints": [
+      {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+      {"index": 1, "name": "body", "parent": 0, "rest_head": [0.0, 0.45000, 0.0]},
+      {"index": 2, "name": "torso", "parent": 1, "rest_head": [0.0, 0.68000, 0.00500]},
+      {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 0.83500, 0.02500]},
+      {"index": 4, "name": "collar", "parent": 2, "rest_head": [0.0, 0.80500, -0.04500]},
+      {"index": 5, "name": "cape_r", "parent": 2, "rest_head": [-0.14500, 0.77500, 0.01000]},
+      {"index": 6, "name": "cape_l", "parent": 2, "rest_head": [0.14500, 0.77500, 0.01000]},
+      {"index": 7, "name": "hem_f", "parent": 1, "rest_head": [0.0, 0.25000, 0.09000]},
+      {"index": 8, "name": "hem_b", "parent": 1, "rest_head": [0.0, 0.25000, -0.09500]}
+    ],
+    "animations": [
+      {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+      {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+    ]
+  },
+  "griffin": {
+    "asset": "monsters-deep-griffin",
+    "up_axis": "Y",
+    "forward_axis": "+Z",
+    "bone_count": 11,
+    "joint_names": ["root", "pelvis", "chest", "head", "wing_r", "wing_r_tip", "wing_l", "wing_l_tip", "leg_fr", "leg_fl", "tail"],
+    "parents": [-1, 0, 1, 2, 2, 4, 2, 6, 2, 2, 1],
+    "rest_heads": [
+      [0.0, 0.0, 0.0],
+      [0.0, 0.38500, -0.14000],
+      [0.0, 0.48500, 0.12500],
+      [0.0, 0.68500, 0.23500],
+      [-0.12500, 0.54500, 0.05500],
+      [-0.32500, 0.88500, -0.03500],
+      [0.12500, 0.54500, 0.05500],
+      [0.32500, 0.88500, -0.03500],
+      [-0.13800, 0.44500, 0.15500],
+      [0.13800, 0.44500, 0.15500],
+      [0.0, 0.36500, -0.27500]
+    ],
+    "joints": [
+      {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+      {"index": 1, "name": "pelvis", "parent": 0, "rest_head": [0.0, 0.38500, -0.14000]},
+      {"index": 2, "name": "chest", "parent": 1, "rest_head": [0.0, 0.48500, 0.12500]},
+      {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 0.68500, 0.23500]},
+      {"index": 4, "name": "wing_r", "parent": 2, "rest_head": [-0.12500, 0.54500, 0.05500]},
+      {"index": 5, "name": "wing_r_tip", "parent": 4, "rest_head": [-0.32500, 0.88500, -0.03500]},
+      {"index": 6, "name": "wing_l", "parent": 2, "rest_head": [0.12500, 0.54500, 0.05500]},
+      {"index": 7, "name": "wing_l_tip", "parent": 6, "rest_head": [0.32500, 0.88500, -0.03500]},
+      {"index": 8, "name": "leg_fr", "parent": 2, "rest_head": [-0.13800, 0.44500, 0.15500]},
+      {"index": 9, "name": "leg_fl", "parent": 2, "rest_head": [0.13800, 0.44500, 0.15500]},
+      {"index": 10, "name": "tail", "parent": 1, "rest_head": [0.0, 0.36500, -0.27500]}
+    ],
+    "animations": [
+      {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+      {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+    ]
+  },
+  "jabberwock": {
+    "asset": "monsters-deep-jabberwock",
+    "up_axis": "Y",
+    "forward_axis": "+Z",
+    "bone_count": 11,
+    "joint_names": ["root", "pelvis", "torso", "head", "jaw", "arm_r", "claw_r", "arm_l", "claw_l", "tail_base", "tail_tip"],
+    "parents": [-1, 0, 1, 2, 3, 2, 5, 2, 7, 1, 9],
+    "rest_heads": [
+      [0.0, 0.0, 0.0],
+      [0.0, 0.44500, -0.02500],
+      [0.0, 0.56500, 0.01500],
+      [0.0, 0.85500, 0.14500],
+      [0.0, 0.79500, 0.18500],
+      [-0.27800, 0.80500, 0.04500],
+      [-0.36500, 0.59500, 0.09500],
+      [0.27800, 0.80500, 0.04500],
+      [0.36500, 0.59500, 0.09500],
+      [0.0, 0.39500, -0.13500],
+      [0.21500, 0.25500, -0.35500]
+    ],
+    "joints": [
+      {"index": 0, "name": "root", "parent": -1, "rest_head": [0.0, 0.0, 0.0]},
+      {"index": 1, "name": "pelvis", "parent": 0, "rest_head": [0.0, 0.44500, -0.02500]},
+      {"index": 2, "name": "torso", "parent": 1, "rest_head": [0.0, 0.56500, 0.01500]},
+      {"index": 3, "name": "head", "parent": 2, "rest_head": [0.0, 0.85500, 0.14500]},
+      {"index": 4, "name": "jaw", "parent": 3, "rest_head": [0.0, 0.79500, 0.18500]},
+      {"index": 5, "name": "arm_r", "parent": 2, "rest_head": [-0.27800, 0.80500, 0.04500]},
+      {"index": 6, "name": "claw_r", "parent": 5, "rest_head": [-0.36500, 0.59500, 0.09500]},
+      {"index": 7, "name": "arm_l", "parent": 2, "rest_head": [0.27800, 0.80500, 0.04500]},
+      {"index": 8, "name": "claw_l", "parent": 7, "rest_head": [0.36500, 0.59500, 0.09500]},
+      {"index": 9, "name": "tail_base", "parent": 1, "rest_head": [0.0, 0.39500, -0.13500]},
+      {"index": 10, "name": "tail_tip", "parent": 9, "rest_head": [0.21500, 0.25500, -0.35500]}
+    ],
+    "animations": [
+      {"name": "idle", "duration": 2.00000, "frames": 48, "fps": 24, "loop": true},
+      {"name": "attack", "duration": 1.00000, "frames": 24, "fps": 24, "loop": false}
+    ]
+  }
+}

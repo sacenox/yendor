@@ -1,0 +1,291 @@
+use baku;
+
+const VA_BODY: u32 = 1u32;
+const VA_TORSO: u32 = 2u32;
+const VA_HEAD: u32 = 3u32;
+const VA_COLLAR: u32 = 4u32;
+const VA_CAPE_R: u32 = 5u32;
+const VA_CAPE_L: u32 = 6u32;
+const VA_HEM_F: u32 = 7u32;
+const VA_HEM_B: u32 = 8u32;
+
+struct VampireMats {
+    pub cloak: LookMat
+    pub slate_trim: LookMat
+    pub bone: LookMat
+    pub gold: LookMat
+    pub ink: LookMat
+    pub ruby: LookMat
+}
+
+fn create_vampire_mats(s: baku.Scene) -> VampireMats needs { baku.Baku } fails { baku.BaError } {
+    let cloak = make_look_mat(s, LookMatSpec {
+        name: "VampireInkCloak",
+        base_col: col_ink_deep(),
+        var_col: col_ink(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.03,
+        rough_min: 0.54,
+        rough_max: 0.84,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.011,
+        edge_strength: 0.56,
+        noise_scale: 18.0,
+        bump_strength: 0.18,
+        bump_dist: 0.003,
+        coat: 0.04,
+        fold_contrast: 0.38,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let slate_trim = make_look_mat(s, LookMatSpec {
+        name: "VampireSlateTrim",
+        base_col: col_basalt_dark(),
+        var_col: col_slate_dark(),
+        edge_col: baku.srgb(0.420, 0.468, 0.540),
+        ink_col: col_ink_deep(),
+        metallic: 0.06,
+        rough_min: 0.48,
+        rough_max: 0.74,
+        ao_dist: 0.14,
+        ao_strength: 0.94,
+        edge_radius: 0.010,
+        edge_strength: 0.58,
+        noise_scale: 20.0,
+        bump_strength: 0.18,
+        bump_dist: 0.003,
+        coat: 0.06,
+        fold_contrast: 0.34,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let bone = make_bone_mat(s, "VampireBoneSkull")?
+    let gold = make_gold_mat(s, "VampireClaspBezel")?
+    let ink = make_ink_void_mat(s, "VampireInkVoid")?
+    let ruby = make_crimson_eye_mat(s, "VampireRubyCore", 1.80)?
+    VampireMats { cloak, slate_trim, bone, gold, ink, ruby }
+}
+
+fn build_vampire_cloak(s: baku.Scene, m: VampireMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let tau = 6.2831853f32
+    let ns = 14u64
+    let z_lvls: [f32; 8] = [0.000, 0.125, 0.275, 0.445, 0.605, 0.725, 0.785, 0.815]
+    let rx_lvls: [f32; 8] = [0.245, 0.205, 0.175, 0.156, 0.152, 0.165, 0.142, 0.092]
+    let ry_lvls: [f32; 8] = [0.205, 0.168, 0.142, 0.126, 0.118, 0.118, 0.104, 0.080]
+    let y_off: [f32; 8] = [0.016, 0.012, 0.008, 0.004, 0.000, -0.004, -0.008, -0.010]
+    let pleat: [f32; 8] = [0.044, 0.036, 0.028, 0.022, 0.016, 0.012, 0.007, 0.003]
+    let rings: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..8u64 {
+        let ring: Vec<[f32; 3]> = []
+        for k in 0u64..ns {
+            let a = tau * k.to_f32() / ns.to_f32()
+            let fl = pleat[r] * std.f32.sin(a * 7.0 + 0.35)
+            ring.push([
+                std.f32.cos(a) * (rx_lvls[r] + fl),
+                y_off[r] + std.f32.sin(a) * (ry_lvls[r] + fl),
+                z_lvls[r],
+            ])
+        }
+        rings.push(ring)
+    }
+    parts.push(build_loft(s, "VaCloakPillar", m.cloak.mat, rings, true, true, VA_BODY, 16.0)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let creg = if si == 0u64 { VA_CAPE_R } else { VA_CAPE_L }
+
+        let cape_o: Vec<Vec<[f32; 3]>> = []
+        let cape_i: Vec<Vec<[f32; 3]>> = []
+        for r in 0u64..5u64 {
+            let t = r.to_f32() / 4.0f32
+            let orow: Vec<[f32; 3]> = []
+            let irow: Vec<[f32; 3]> = []
+            let z_r = lerp_f(0.812, 0.245, t)
+            let rad_r = lerp_f(0.118, 0.238, t)
+            for c in 0u64..5u64 {
+                let u = c.to_f32() / 4.0f32
+                let ang = lerp_f(-1.32, 1.38, u)
+                let sweep_up = (1.0f32 - u) * 0.24f32 * t
+                let px = sx * (0.042 + std.f32.cos(ang) * rad_r * 0.88)
+                let py = std.f32.sin(ang) * rad_r * 0.68 - 0.010
+                orow.push([px, py, z_r + sweep_up])
+                irow.push([px - sx * 0.014, py + 0.010, z_r + sweep_up + 0.008])
+            }
+            cape_o.push(orow)
+            cape_i.push(irow)
+        }
+        parts.push(build_thick_sheet(s, "VaShoulderMantle_${tag}", m.slate_trim.mat, cape_o, cape_i, creg, 16.0)?)
+        parts.push(build_blade_strip(s, "VaCloakLapel_${tag}", m.slate_trim.mat, [sx * 0.024f32, -0.118, 0.778], [sx * 0.148f32, -0.158, 0.445], 0.052, 0.014, creg)?)
+    }
+
+    parts.push(build_disc(s, "VaRubyBezel", m.gold.mat, [0.0, -0.128, 0.772], [0.0, -1.0, 0.12], 0.032, 0.018, 8u64, VA_TORSO)?)
+    parts.push(build_disc(s, "VaRubyClasp", m.ruby.mat, [0.0, -0.136, 0.772], [0.0, -1.0, 0.12], 0.023, 0.016, 8u64, VA_TORSO)?)
+}
+
+fn build_vampire_collar_hood_skull(s: baku.Scene, m: VampireMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let col_o: Vec<Vec<[f32; 3]>> = []
+    let col_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..3u64 {
+        let t = r.to_f32() / 2.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 1.88f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let taper = 1.0f32 - abs_f(u) * 0.24f32
+            let px = sa * lerp_f(0.112, 0.168, t)
+            let py = lerp_f(0.010, 0.058, t) + ca * lerp_f(0.082, 0.105, t)
+            let pz = lerp_f(0.785, 0.945, t) * taper + (1.0f32 - taper) * 0.785f32 + ca * 0.028f32 * t
+            orow.push([px, py, pz])
+            irow.push([px * 0.88, py - 0.014, pz - 0.008])
+        }
+        col_o.push(orow)
+        col_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "VaHighCollar", m.slate_trim.mat, col_o, col_i, VA_COLLAR, 16.0)?)
+
+    let hood_o: Vec<Vec<[f32; 3]>> = []
+    let hood_i: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..4u64 {
+        let t = r.to_f32() / 3.0f32
+        let orow: Vec<[f32; 3]> = []
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..7u64 {
+            let u = (c.to_f32() / 6.0f32) * 2.0f32 - 1.0f32
+            let ang = u * 2.18f32
+            let sa = std.f32.sin(ang)
+            let ca = std.f32.cos(ang)
+            let rx = lerp_f(0.112, 0.038, t)
+            let rz = lerp_f(0.112, 0.044, t)
+            let peak = if ca > 0.0f32 { ca * ca * lerp_f(0.042, 0.068, t) } else { 0.0f32 }
+            let px = sa * rx
+            let pz = lerp_f(0.858, 0.928, t) + ca * rz + peak
+            let py = lerp_f(-0.116, 0.072, t) + (1.0f32 - ca) * 0.018f32
+            orow.push([px, py, pz])
+            irow.push([px * 0.84, py + 0.016, pz - 0.012 * ca])
+        }
+        hood_o.push(orow)
+        hood_i.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "VaPointedHood", m.cloak.mat, hood_o, hood_i, VA_HEAD, 18.0)?)
+    parts.push(build_spike(s, "VaHoodCrest", m.slate_trim.mat, [0.0, -0.015, 0.968], [0.0, 0.042, 1.038], 0.034, 0.028, 4u64, VA_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "VaSkullCranium", m.bone.mat, [[0.0, -0.035, 0.822], [0.0, -0.055, 0.876], [0.0, -0.048, 0.928], [0.0, -0.028, 0.952]], [0.034, 0.058, 0.055, 0.030], [0.046, 0.068, 0.064, 0.036], 7u64, true, true, VA_HEAD, 22.0)?)
+    parts.push(build_simple_box(s, "VaBrowRidge", m.bone.mat, 0.096, 0.030, 0.020, 0.0, -0.104, 0.904, 0.14, 0.0, 0.0, VA_HEAD)?)
+    parts.push(build_simple_box(s, "VaMouthVoid", m.ink.mat, 0.046, 0.022, 0.026, 0.0, -0.102, 0.832, 0.0, 0.0, 0.0, VA_HEAD)?)
+    parts.push(build_simple_box(s, "VaMouthBlood", m.ruby.mat, 0.030, 0.014, 0.016, 0.0, -0.107, 0.832, 0.0, 0.0, 0.0, VA_HEAD)?)
+    parts.push(build_simple_box(s, "VaNoseCavity", m.ink.mat, 0.016, 0.016, 0.020, 0.0, -0.112, 0.864, 0.0, 0.0, 0.0, VA_HEAD)?)
+    parts.push(build_simple_box(s, "VaLowerJaw", m.bone.mat, 0.044, 0.022, 0.016, 0.0, -0.100, 0.812, 0.10, 0.0, 0.0, VA_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "VaCheekbone_${tag}", m.bone.mat, 0.028, 0.026, 0.022, sx * 0.038f32, -0.096, 0.860, 0.0, sx * 0.18f32, -sx * 0.24f32, VA_HEAD)?)
+        parts.push(build_simple_box(s, "VaEyeSocket_${tag}", m.ink.mat, 0.030, 0.018, 0.020, sx * 0.025f32, -0.110, 0.884, 0.06, sx * 0.20f32, -sx * 0.18f32, VA_HEAD)?)
+        parts.push(build_simple_box(s, "VaEye_${tag}", m.ruby.mat, 0.018, 0.014, 0.012, sx * 0.025f32, -0.118, 0.884, 0.06, sx * 0.20f32, -sx * 0.18f32, VA_HEAD)?)
+        parts.push(build_spike(s, "VaFang_${tag}", m.bone.mat, [sx * 0.015f32, -0.114, 0.848], [sx * 0.014f32, -0.118, 0.818], 0.006, 0.005, 4u64, VA_HEAD)?)
+    }
+}
+
+pub fn build_vampire_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_vampire_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_vampire_cloak(s, m, mut parts)?
+    build_vampire_collar_hood_skull(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.cloak, m.slate_trim, m.bone, m.gold, m.ink, m.ruby]
+    (hero, mats)
+}
+
+pub fn bake_vampire(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_vampire_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "vampire", true)?
+}
+
+pub fn vampire_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "body", parent: 0, head: [0.000, 0.450, 0.000] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.680, 0.005] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.835, 0.025] },
+        JointDef { name: "collar", parent: 2, head: [0.000, 0.805, -0.045] },
+        JointDef { name: "cape_r", parent: 2, head: [-0.145, 0.775, 0.010] },
+        JointDef { name: "cape_l", parent: 2, head: [0.145, 0.775, 0.010] },
+        JointDef { name: "hem_f", parent: 1, head: [0.000, 0.250, 0.090] },
+        JointDef { name: "hem_b", parent: 1, head: [0.000, 0.250, -0.095] },
+    ]
+}
+
+pub fn vampire_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = g
+    if reg == VA_HEAD {
+        let wt = (1.0 - smoothstep(0.79, 0.86, py)) * 0.25
+        return make_w2(3u32, 1.0 - wt, 2u32, wt)
+    }
+    if reg == VA_COLLAR { return make_w2(4u32, 0.85, 2u32, 0.15) }
+    if reg == VA_CAPE_R { return make_w2(5u32, 0.88, 2u32, 0.12) }
+    if reg == VA_CAPE_L { return make_w2(6u32, 0.88, 2u32, 0.12) }
+    if reg == VA_TORSO { return make_w1(2u32) }
+    if py < 0.08f32 {
+        let wr = 1.0 - smoothstep(0.01, 0.08, py)
+        if pz >= 0.0f32 {
+            return make_w2(7u32, 1.0 - wr, 0u32, wr)
+        }
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if py < 0.36f32 {
+        let wh = (1.0 - smoothstep(0.10, 0.36, py)) * 0.80
+        if pz >= 0.0f32 {
+            return make_w2(7u32, wh, 1u32, 1.0 - wh)
+        }
+        return make_w2(8u32, wh, 1u32, 1.0 - wh)
+    }
+    if py > 0.62f32 {
+        let wt = smoothstep(0.62, 0.76, py)
+        return make_w2(2u32, wt, 1u32, 1.0 - wt)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_vampire_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_flare = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.52, t_norm))
+        let w_bite = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.022 * w_flare - 0.008 * w_bite
+        let dz = -0.042 * w_flare + 0.088 * w_bite
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_flare + 0.14 * w_bite, 0.0, 0.0),
+            quat_euler_yxz(-0.12 * w_flare + 0.24 * w_bite, 0.06 * w_flare - 0.06 * w_bite, 0.0),
+            quat_euler_yxz(0.14 * w_flare - 0.18 * w_bite, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_flare + 0.16 * w_bite, 0.0, 0.0),
+            quat_euler_yxz(-0.14 * w_flare + 0.22 * w_bite, -0.32 * w_flare + 0.28 * w_bite, 0.42 * w_flare - 0.24 * w_bite),
+            quat_euler_yxz(-0.14 * w_flare + 0.22 * w_bite, 0.32 * w_flare - 0.28 * w_bite, -0.42 * w_flare + 0.24 * w_bite),
+            quat_euler_yxz(0.12 * w_bite - 0.08 * w_flare, 0.0, 0.0),
+            quat_euler_yxz(0.18 * w_bite - 0.10 * w_flare, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.02 * s1, 0.02 * c1, 0.0),
+        quat_euler_yxz(-0.03 * s1, 0.03 * c1, 0.0),
+        quat_euler_yxz(0.02 * c1, 0.07 * s1, 0.02 * s1),
+        quat_euler_yxz(-0.04 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.03 * s1, -0.04 * c1, 0.06 * s1),
+        quat_euler_yxz(0.03 * s1, 0.04 * c1, -0.06 * s1),
+        quat_euler_yxz(0.04 * s1, 0.0, 0.02 * c1),
+        quat_euler_yxz(0.05 * c1, 0.0, 0.02 * s1),
+    ]
+    PoseFrame { root_delta: [0.0, 0.008 * s1, 0.0], rots }
+}

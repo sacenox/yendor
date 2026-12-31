@@ -1,0 +1,257 @@
+use baku;
+
+const JB_PELVIS: u32 = 1u32;
+const JB_TORSO: u32 = 2u32;
+const JB_HEAD: u32 = 3u32;
+const JB_JAW: u32 = 4u32;
+const JB_ARM_R: u32 = 5u32;
+const JB_CLAW_R: u32 = 6u32;
+const JB_ARM_L: u32 = 7u32;
+const JB_CLAW_L: u32 = 8u32;
+const JB_TAIL_B: u32 = 9u32;
+const JB_TAIL_T: u32 = 10u32;
+
+struct JabberwockMats {
+    pub slate: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub ember: LookMat
+    pub eye_core: LookMat
+}
+
+fn create_jabberwock_mats(s: baku.Scene) -> JabberwockMats needs { baku.Baku } fails { baku.BaError } {
+    let slate = make_look_mat(s, LookMatSpec {
+        name: "JabberBlackSlate",
+        base_col: col_ink(),
+        var_col: col_slate_dark(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.10,
+        rough_min: 0.48,
+        rough_max: 0.78,
+        ao_dist: 0.16,
+        ao_strength: 0.96,
+        edge_radius: 0.013,
+        edge_strength: 0.56,
+        noise_scale: 18.0,
+        bump_strength: 0.30,
+        bump_dist: 0.005,
+        coat: 0.08,
+        fold_contrast: 0.30,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    let obsidian = make_obsidian_mat(s, "JabberObsidian")?
+    let bone = make_bone_mat(s, "JabberBone")?
+    let ember = make_crimson_eye_mat(s, "JabberEmberCrack", 1.72)?
+    let eye_core = make_crimson_eye_mat(s, "JabberEyeCore", 1.85)?
+    JabberwockMats { slate, obsidian, bone, ember, eye_core }
+}
+
+fn build_jabberwock_legs_pelvis_tail(s: baku.Scene, m: JabberwockMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let hip: [f32; 3] = [sx * 0.165f32, 0.035, 0.425]
+        let knee: [f32; 3] = [sx * 0.212f32, -0.048, 0.245]
+        let ankle: [f32; 3] = [sx * 0.205f32, 0.035, 0.068]
+        parts.push(build_oriented_tube(s, "JbThigh_${tag}", m.slate.mat, [hip, knee], [0.102, 0.086], [0.102, 0.086], 5u64, true, true, JB_PELVIS, 0.0)?)
+        parts.push(build_oriented_tube(s, "JbShin_${tag}", m.obsidian.mat, [knee, ankle], [0.084, 0.072], [0.084, 0.072], 5u64, true, true, JB_PELVIS, 0.0)?)
+        parts.push(build_oriented_tube(s, "JbFoot_${tag}", m.slate.mat, [[sx * 0.205f32, 0.095, 0.036], [sx * 0.208f32, -0.025, 0.044], [sx * 0.212f32, -0.125, 0.028]], [0.076, 0.092, 0.078], [0.036, 0.044, 0.028], 5u64, true, true, JB_PELVIS, 0.0)?)
+        parts.push(build_spike(s, "JbFootClawA_${tag}", m.bone.mat, [sx * 0.185f32, -0.115, 0.032], [sx * 0.175f32, -0.195, 0.004], 0.018, 0.014, 4u64, JB_PELVIS)?)
+        parts.push(build_spike(s, "JbFootClawB_${tag}", m.bone.mat, [sx * 0.235f32, -0.112, 0.032], [sx * 0.255f32, -0.188, 0.004], 0.018, 0.014, 4u64, JB_PELVIS)?)
+    }
+
+    parts.push(build_oriented_tube(s, "JbPelvis", m.slate.mat, [[0.0, 0.045, 0.365], [0.0, 0.025, 0.468], [0.0, 0.002, 0.545]], [0.178, 0.208, 0.185], [0.142, 0.158, 0.142], 6u64, true, true, JB_PELVIS, 0.0)?)
+
+    let tb_pts: Vec<[f32; 3]> = [
+        [0.0, 0.135, 0.395],
+        [0.065, 0.285, 0.325],
+        [0.215, 0.355, 0.255],
+    ]
+    parts.push(build_oriented_tube(s, "JbTailBase", m.slate.mat, tb_pts, [0.105, 0.078, 0.056], [0.098, 0.072, 0.052], 5u64, true, true, JB_TAIL_B, 0.0)?)
+    let tt_pts: Vec<[f32; 3]> = [
+        [0.205, 0.350, 0.258],
+        [0.355, 0.285, 0.215],
+        [0.445, 0.125, 0.245],
+        [0.462, -0.045, 0.335],
+    ]
+    parts.push(build_oriented_tube(s, "JbTailTip", m.obsidian.mat, tt_pts, [0.056, 0.044, 0.030, 0.006], [0.052, 0.040, 0.028, 0.006], 5u64, true, true, JB_TAIL_T, 0.0)?)
+
+    parts.push(build_spike(s, "JbTailSpike0", m.bone.mat, [0.065, 0.285, 0.375], [0.095, 0.345, 0.485], 0.024, 0.016, 4u64, JB_TAIL_B)?)
+    parts.push(build_spike(s, "JbTailSpike1", m.bone.mat, [0.215, 0.355, 0.295], [0.265, 0.405, 0.405], 0.022, 0.015, 4u64, JB_TAIL_B)?)
+    parts.push(build_spike(s, "JbTailSpike2", m.bone.mat, [0.355, 0.285, 0.248], [0.425, 0.305, 0.365], 0.022, 0.015, 4u64, JB_TAIL_T)?)
+    parts.push(build_spike(s, "JbTailSpike3", m.bone.mat, [0.445, 0.125, 0.268], [0.495, 0.085, 0.395], 0.020, 0.014, 4u64, JB_TAIL_T)?)
+}
+
+fn build_jabberwock_torso_head(s: baku.Scene, m: JabberwockMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let torso_pts: Vec<[f32; 3]> = [
+        [0.0, 0.015, 0.515],
+        [0.0, -0.025, 0.665],
+        [0.0, -0.055, 0.825],
+        [0.0, -0.035, 0.905],
+    ]
+    parts.push(build_oriented_tube(s, "JbTorso", m.slate.mat, torso_pts, [0.185, 0.262, 0.285, 0.195], [0.145, 0.195, 0.198, 0.142], 6u64, true, true, JB_TORSO, 0.0)?)
+
+    parts.push(build_crystal_prism(s, "JbPecR", m.obsidian.mat, [-0.035, -0.155, 0.635], [-0.235, -0.175, 0.845], 0.098, 0.068, 5u64, JB_TORSO)?)
+    parts.push(build_crystal_prism(s, "JbPecL", m.obsidian.mat, [0.035, -0.155, 0.635], [0.235, -0.175, 0.845], 0.098, 0.068, 5u64, JB_TORSO)?)
+
+    parts.push(build_oriented_tube(s, "JbCrackSternum", m.ember.mat, [[0.0, -0.195, 0.555], [0.0, -0.228, 0.695], [0.0, -0.225, 0.825]], [0.024, 0.028, 0.020], [0.016, 0.018, 0.014], 4u64, true, true, JB_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "JbCrackChestR", m.ember.mat, [[0.0, -0.225, 0.715], [-0.125, -0.218, 0.768], [-0.225, -0.178, 0.812]], [0.018, 0.016, 0.012], [0.014, 0.014, 0.010], 4u64, true, true, JB_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "JbCrackChestL", m.ember.mat, [[0.0, -0.225, 0.715], [0.125, -0.218, 0.768], [0.225, -0.178, 0.812]], [0.018, 0.016, 0.012], [0.014, 0.014, 0.010], 4u64, true, true, JB_TORSO, 0.0)?)
+    parts.push(build_oriented_tube(s, "JbCrackSpine", m.ember.mat, [[0.0, 0.165, 0.545], [0.0, 0.175, 0.735], [0.0, 0.135, 0.905]], [0.026, 0.030, 0.022], [0.018, 0.020, 0.016], 4u64, true, true, JB_TORSO, 0.0)?)
+
+    parts.push(build_spike(s, "JbSpineRidge0", m.obsidian.mat, [0.0, 0.145, 0.865], [0.0, 0.225, 1.035], 0.052, 0.032, 4u64, JB_TORSO)?)
+    parts.push(build_spike(s, "JbSpineRidge1", m.obsidian.mat, [0.0, 0.175, 0.715], [0.0, 0.268, 0.865], 0.048, 0.030, 4u64, JB_TORSO)?)
+    parts.push(build_spike(s, "JbSpineRidge2", m.obsidian.mat, [0.0, 0.165, 0.575], [0.0, 0.255, 0.695], 0.042, 0.026, 4u64, JB_TORSO)?)
+
+    let skull_pts: Vec<[f32; 3]> = [
+        [0.0, -0.105, 0.825],
+        [0.0, -0.185, 0.875],
+        [0.0, -0.285, 0.865],
+        [0.0, -0.355, 0.845],
+    ]
+    parts.push(build_oriented_tube(s, "JbSkull", m.obsidian.mat, skull_pts, [0.108, 0.118, 0.088, 0.056], [0.092, 0.096, 0.072, 0.044], 6u64, true, true, JB_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "JbBrowPlate", m.slate.mat, 0.188, 0.072, 0.038, 0.0, -0.245, 0.935, 0.22, 0.0, 0.0, JB_HEAD)?)
+
+    parts.push(build_oriented_tube(s, "JbLowerJaw", m.slate.mat, [[0.0, -0.165, 0.785], [0.0, -0.265, 0.748], [0.0, -0.345, 0.738]], [0.095, 0.082, 0.052], [0.038, 0.034, 0.024], 5u64, true, true, JB_JAW, 0.0)?)
+    parts.push(build_simple_box(s, "JbJawEmberCore", m.eye_core.mat, 0.098, 0.135, 0.052, 0.0, -0.268, 0.798, -0.18, 0.0, 0.0, JB_JAW)?)
+    parts.push(build_simple_box(s, "JbJawEmberCrack", m.ember.mat, 0.026, 0.082, 0.024, 0.0, -0.305, 0.722, 0.0, 0.0, 0.0, JB_JAW)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_simple_box(s, "JbEye_${tag}", m.eye_core.mat, 0.034, 0.032, 0.022, sx * 0.072f32, -0.268, 0.898, 0.10, sx * 0.24f32, -sx * 0.28f32, JB_HEAD)?)
+
+        let h_pts: Vec<[f32; 3]> = [
+            [sx * 0.082f32, -0.165, 0.905],
+            [sx * 0.185f32, -0.135, 0.955],
+            [sx * 0.265f32, -0.055, 1.035],
+            [sx * 0.238f32, -0.015, 1.124],
+        ]
+        parts.push(build_oriented_tube(s, "JbHornMain_${tag}", m.bone.mat, h_pts, [0.044, 0.034, 0.022, 0.004], [0.044, 0.034, 0.022, 0.004], 5u64, true, true, JB_HEAD, 0.0)?)
+        parts.push(build_spike(s, "JbCheekHorn_${tag}", m.bone.mat, [sx * 0.095f32, -0.185, 0.825], [sx * 0.195f32, -0.125, 0.855], 0.024, 0.020, 4u64, JB_HEAD)?)
+        parts.push(build_spike(s, "JbUpperFang_${tag}", m.bone.mat, [sx * 0.046f32, -0.325, 0.832], [sx * 0.044f32, -0.338, 0.785], 0.013, 0.011, 4u64, JB_HEAD)?)
+        parts.push(build_spike(s, "JbLowerFang_${tag}", m.bone.mat, [sx * 0.042f32, -0.318, 0.752], [sx * 0.044f32, -0.335, 0.806], 0.013, 0.011, 4u64, JB_JAW)?)
+    }
+}
+
+fn build_jabberwock_arms_claws(s: baku.Scene, m: JabberwockMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let areg = if si == 0u64 { JB_ARM_R } else { JB_ARM_L }
+        let creg = if si == 0u64 { JB_CLAW_R } else { JB_CLAW_L }
+
+        let sh: [f32; 3] = [sx * 0.278f32, -0.045, 0.805]
+        let elb: [f32; 3] = [sx * 0.365f32, -0.095, 0.595]
+        let hand: [f32; 3] = [sx * 0.328f32, -0.258, 0.455]
+
+        parts.push(build_oriented_tube(s, "JbUpperArm_${tag}", m.slate.mat, [[sx * 0.215f32, -0.045, 0.825], sh, elb], [0.105, 0.118, 0.088], [0.102, 0.115, 0.085], 5u64, true, true, areg, 0.0)?)
+        parts.push(build_crystal_prism(s, "JbShoulderCrag_${tag}", m.obsidian.mat, [sx * 0.278f32, -0.045, 0.848], [sx * 0.375f32, -0.005, 0.995], 0.068, 0.056, 4u64, areg)?)
+        parts.push(build_oriented_tube(s, "JbForearm_${tag}", m.obsidian.mat, [elb, hand], [0.088, 0.078], [0.086, 0.076], 5u64, true, true, creg, 0.0)?)
+        parts.push(build_oriented_tube(s, "JbArmEmber_${tag}", m.ember.mat, [[sx * 0.345f32, -0.155, 0.625], [sx * 0.365f32, -0.228, 0.515]], [0.018, 0.015], [0.016, 0.014], 4u64, true, true, creg, 0.0)?)
+
+        let cx: [f32; 3] = [-0.042, 0.000, 0.042]
+        let cz: [f32; 3] = [0.012, 0.025, -0.018]
+        for f in 0u64..3u64 {
+            let bpt: [f32; 3] = [hand[0] + sx * cx[f] * 0.65, hand[1] - 0.032, hand[2] + cz[f] * 0.5]
+            let mid: [f32; 3] = [hand[0] + sx * cx[f], hand[1] - 0.125, hand[2] + cz[f] - 0.035]
+            let tip: [f32; 3] = [hand[0] + sx * (cx[f] * 0.72), hand[1] - 0.195, hand[2] + cz[f] - 0.135]
+            parts.push(build_oriented_tube(s, "JbSlashClaw_${tag}_${f}", m.bone.mat, [bpt, mid, tip], [0.024, 0.018, 0.003], [0.018, 0.014, 0.003], 4u64, true, true, creg, 0.0)?)
+        }
+    }
+}
+
+pub fn build_jabberwock_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_jabberwock_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_jabberwock_legs_pelvis_tail(s, m, mut parts)?
+    build_jabberwock_torso_head(s, m, mut parts)?
+    build_jabberwock_arms_claws(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.slate, m.obsidian, m.bone, m.ember, m.eye_core]
+    (hero, mats)
+}
+
+pub fn bake_jabberwock(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_jabberwock_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "jabberwock", true)?
+}
+
+pub fn jabberwock_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.445, -0.025] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.565, 0.015] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.855, 0.145] },
+        JointDef { name: "jaw", parent: 3, head: [0.000, 0.795, 0.185] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.278, 0.805, 0.045] },
+        JointDef { name: "claw_r", parent: 5, head: [-0.365, 0.595, 0.095] },
+        JointDef { name: "arm_l", parent: 2, head: [0.278, 0.805, 0.045] },
+        JointDef { name: "claw_l", parent: 7, head: [0.365, 0.595, 0.095] },
+        JointDef { name: "tail_base", parent: 1, head: [0.000, 0.395, -0.135] },
+        JointDef { name: "tail_tip", parent: 9, head: [0.215, 0.255, -0.355] },
+    ]
+}
+
+pub fn jabberwock_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == JB_HEAD { return make_w1(3u32) }
+    if reg == JB_JAW { return make_w1(4u32) }
+    if reg == JB_ARM_R { return make_w1(5u32) }
+    if reg == JB_CLAW_R { return make_w1(6u32) }
+    if reg == JB_ARM_L { return make_w1(7u32) }
+    if reg == JB_CLAW_L { return make_w1(8u32) }
+    if reg == JB_TAIL_B { return make_w1(9u32) }
+    if reg == JB_TAIL_T { return make_w1(10u32) }
+    if reg == JB_TORSO {
+        let wp = (1.0 - smoothstep(0.49, 0.59, py)) * 0.40
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    let wr = 1.0 - smoothstep(0.04, 0.18, py)
+    make_w2(1u32, 1.0 - wr, 0u32, wr)
+}
+
+pub fn eval_jabberwock_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_roar = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_rend = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.76, 0.98, t_norm))
+        let dy = 0.026 * w_roar - 0.024 * w_rend
+        let dz = -0.040 * w_roar + 0.075 * w_rend
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_roar + 0.14 * w_rend, 0.14 * w_roar - 0.16 * w_rend, 0.0),
+            quat_euler_yxz(-0.16 * w_roar + 0.28 * w_rend, 0.18 * w_roar - 0.20 * w_rend, 0.0),
+            quat_euler_yxz(-0.14 * w_roar + 0.22 * w_rend, -0.14 * w_roar + 0.16 * w_rend, 0.0),
+            quat_euler_yxz(0.42 * w_roar - 0.10 * w_rend, 0.0, 0.0),
+            quat_euler_yxz(-0.74 * w_roar + 0.62 * w_rend, 0.28 * w_roar - 0.34 * w_rend, 0.28 * w_roar - 0.18 * w_rend),
+            quat_euler_yxz(-0.28 * w_roar + 0.44 * w_rend, 0.0, 0.18 * w_roar - 0.20 * w_rend),
+            quat_euler_yxz(-0.68 * w_roar + 0.58 * w_rend, -0.28 * w_roar + 0.34 * w_rend, -0.28 * w_roar + 0.18 * w_rend),
+            quat_euler_yxz(-0.24 * w_roar + 0.42 * w_rend, 0.0, -0.18 * w_roar + 0.20 * w_rend),
+            quat_euler_yxz(0.12 * w_roar - 0.14 * w_rend, -0.26 * w_roar + 0.34 * w_rend, 0.0),
+            quat_euler_yxz(0.08 * w_roar - 0.10 * w_rend, -0.32 * w_roar + 0.42 * w_rend, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.020 * s1, 0.025 * c1, 0.0),
+        quat_euler_yxz(-0.045 * s1, -0.030 * c1, 0.0),
+        quat_euler_yxz(0.040 * s1, 0.068 * c1, 0.0),
+        quat_euler_yxz(0.14 * max_f(0.0, s1), 0.0, 0.0),
+        quat_euler_yxz(-0.07 * s1, 0.04 * c1, 0.05 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.0, -0.04 * c1),
+        quat_euler_yxz(0.07 * s1, -0.04 * c1, -0.05 * s1),
+        quat_euler_yxz(0.08 * s1, 0.0, 0.04 * c1),
+        quat_euler_yxz(0.04 * s1, 0.14 * c1, 0.0),
+        quat_euler_yxz(0.05 * c1, 0.22 * s1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.012 * s1, 0.0], rots }
+}

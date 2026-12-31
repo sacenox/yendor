@@ -1,0 +1,218 @@
+use baku;
+
+const UV_PELVIS: u32 = 1u32;
+const UV_TORSO: u32 = 2u32;
+const UV_HEAD: u32 = 3u32;
+const UV_ARM_R: u32 = 4u32;
+const UV_BLADE_R: u32 = 5u32;
+const UV_ARM_L: u32 = 6u32;
+const UV_BLADE_L: u32 = 7u32;
+const UV_LEG_R: u32 = 8u32;
+const UV_LEG_L: u32 = 9u32;
+
+struct UrvileMats {
+    pub obsidian: LookMat
+    pub slate: LookMat
+    pub iron: LookMat
+    pub steel: LookMat
+    pub ink: LookMat
+    pub visor: LookMat
+}
+
+fn create_urvile_mats(s: baku.Scene) -> UrvileMats needs { baku.Baku } fails { baku.BaError } {
+    let obsidian = make_obsidian_mat(s, "UrvileObsidian")?
+    let slate = make_slate_mat(s, "UrvileSlatePlate")?
+    let iron = make_iron_mat(s, "UrvileIron")?
+    let steel = make_pale_steel_mat(s, "UrvilePaleSteel")?
+    let ink = make_ink_void_mat(s, "UrvileInkVoid")?
+    let visor = make_crimson_eye_mat(s, "UrvileVisorCore", 1.75)?
+    UrvileMats { obsidian, slate, iron, steel, ink, visor }
+}
+
+fn build_urvile_legs_pelvis(s: baku.Scene, m: UrvileMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let reg = if si == 0u64 { UV_LEG_R } else { UV_LEG_L }
+
+        let hip: [f32; 3] = [sx * 0.128f32, 0.012, 0.445]
+        let knee: [f32; 3] = [sx * 0.162f32, -0.042, 0.255]
+        let ankle: [f32; 3] = [sx * 0.156f32, 0.010, 0.068]
+        parts.push(build_oriented_tube(s, "UvThigh_${tag}", m.obsidian.mat, [hip, knee], [0.072, 0.062], [0.074, 0.064], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_oriented_tube(s, "UvGreave_${tag}", m.slate.mat, [knee, ankle], [0.064, 0.052], [0.068, 0.054], 6u64, true, true, reg, 0.0)?)
+        parts.push(build_spike(s, "UvKneeSpike_${tag}", m.obsidian.mat, [sx * 0.165f32, -0.088, 0.258], [sx * 0.188f32, -0.158, 0.305], 0.032, 0.026, 4u64, reg)?)
+        parts.push(build_oriented_tube(s, "UvSabaton_${tag}", m.iron.mat, [[sx * 0.155f32, 0.068, 0.030], [sx * 0.160f32, -0.025, 0.038], [sx * 0.172f32, -0.135, 0.018]], [0.052, 0.062, 0.036], [0.030, 0.038, 0.018], 5u64, true, true, reg, 0.0)?)
+    }
+
+    parts.push(build_oriented_tube(s, "UvPelvis", m.iron.mat, [[0.0, 0.014, 0.405], [0.0, 0.005, 0.495], [0.0, -0.006, 0.555]], [0.138, 0.155, 0.132], [0.098, 0.112, 0.096], 6u64, true, true, UV_PELVIS, 0.0)?)
+    parts.push(build_oriented_tube(s, "UvBelt", m.iron.mat, [[0.0, 0.004, 0.492], [0.0, 0.002, 0.535]], [0.168, 0.165], [0.122, 0.118], 8u64, true, true, UV_PELVIS, 0.0)?)
+    parts.push(build_simple_box(s, "UvBeltCore", m.visor.mat, 0.044, 0.026, 0.046, 0.0, -0.126, 0.514, 0.0, 0.0, 0.78, UV_PELVIS)?)
+    parts.push(build_blade_strip(s, "UvLoinPlateF", m.obsidian.mat, [0.0, -0.118, 0.500], [0.0, -0.145, 0.255], 0.092, 0.018, UV_PELVIS)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_blade_strip(s, "UvTasset_${tag}", m.obsidian.mat, [sx * 0.148f32, -0.045, 0.505], [sx * 0.205f32, -0.068, 0.305], 0.088, 0.016, UV_PELVIS)?)
+    }
+}
+
+fn build_urvile_torso_head(s: baku.Scene, m: UrvileMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "UvCuirass", m.obsidian.mat, [[0.0, 0.008, 0.535], [0.0, -0.012, 0.665], [0.0, -0.016, 0.805], [0.0, 0.002, 0.855]], [0.135, 0.195, 0.228, 0.132], [0.102, 0.135, 0.145, 0.098], 6u64, true, true, UV_TORSO, 0.0)?)
+    parts.push(build_crystal_prism(s, "UvSternumPlate", m.slate.mat, [0.0, -0.135, 0.555], [0.0, -0.158, 0.805], 0.082, 0.042, 4u64, UV_TORSO)?)
+    parts.push(build_simple_box(s, "UvChestCore", m.visor.mat, 0.024, 0.020, 0.115, 0.0, -0.172, 0.695, 0.0, 0.0, 0.0, UV_TORSO)?)
+    parts.push(build_blade_strip(s, "UvBackMantleC", m.obsidian.mat, [0.0, 0.135, 0.785], [0.0, 0.215, 0.315], 0.155, 0.018, UV_TORSO)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_crystal_prism(s, "UvGorget_${tag}", m.slate.mat, [sx * 0.055f32, -0.095, 0.785], [sx * 0.165f32, -0.075, 0.865], 0.054, 0.036, 4u64, UV_TORSO)?)
+        parts.push(build_spike(s, "UvBackFin_${tag}", m.obsidian.mat, [sx * 0.105f32, 0.118, 0.775], [sx * 0.225f32, 0.205, 0.965], 0.044, 0.024, 4u64, UV_TORSO)?)
+    }
+
+    parts.push(build_oriented_tube(s, "UvNeck", m.iron.mat, [[0.0, -0.008, 0.805], [0.0, -0.018, 0.865]], [0.052, 0.048], [0.052, 0.048], 6u64, true, true, UV_HEAD, 0.0)?)
+    parts.push(build_oriented_tube(s, "UvHelmDome", m.obsidian.mat, [[0.0, -0.015, 0.842], [0.0, -0.028, 0.908], [0.0, 0.018, 0.965], [0.0, 0.092, 0.988]], [0.078, 0.088, 0.068, 0.022], [0.086, 0.096, 0.072, 0.022], 6u64, true, true, UV_HEAD, 0.0)?)
+    parts.push(build_simple_box(s, "UvFaceVoid", m.ink.mat, 0.096, 0.048, 0.088, 0.0, -0.088, 0.892, 0.08, 0.0, 0.0, UV_HEAD)?)
+    parts.push(build_simple_box(s, "UvBrowPlate", m.slate.mat, 0.128, 0.056, 0.032, 0.0, -0.102, 0.932, 0.28, 0.0, 0.0, UV_HEAD)?)
+    parts.push(build_spike(s, "UvChinGuard", m.obsidian.mat, [0.0, -0.098, 0.858], [0.0, -0.132, 0.818], 0.038, 0.022, 4u64, UV_HEAD)?)
+    parts.push(build_simple_box(s, "UvVisorR", m.visor.mat, 0.056, 0.022, 0.016, -0.028, -0.114, 0.898, 0.06, 0.22, 0.26, UV_HEAD)?)
+    parts.push(build_simple_box(s, "UvVisorL", m.visor.mat, 0.056, 0.022, 0.016, 0.028, -0.114, 0.898, 0.06, -0.22, -0.26, UV_HEAD)?)
+    parts.push(build_spike(s, "UvHelmCrest", m.slate.mat, [0.0, -0.025, 0.945], [0.0, 0.125, 1.022], 0.026, 0.014, 4u64, UV_HEAD)?)
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_spike(s, "UvHelmHorn_${tag}", m.obsidian.mat, [sx * 0.068f32, -0.038, 0.918], [sx * 0.165f32, 0.075, 1.028], 0.028, 0.020, 4u64, UV_HEAD)?)
+        parts.push(build_spike(s, "UvCheekBlade_${tag}", m.slate.mat, [sx * 0.068f32, -0.078, 0.885], [sx * 0.088f32, -0.128, 0.835], 0.022, 0.014, 4u64, UV_HEAD)?)
+    }
+}
+
+fn build_urvile_arms_and_blades(s: baku.Scene, m: UrvileMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let r_sh: [f32; 3] = [-0.235, -0.008, 0.785]
+    let r_elb: [f32; 3] = [-0.305, -0.072, 0.635]
+    let r_hand: [f32; 3] = [-0.268, -0.218, 0.595]
+    parts.push(build_oriented_tube(s, "UvPauldronR", m.obsidian.mat, [[-0.185, -0.008, 0.818], [-0.265, -0.012, 0.798], [-0.322, -0.025, 0.715]], [0.082, 0.098, 0.068], [0.088, 0.104, 0.072], 6u64, true, true, UV_ARM_R, 0.0)?)
+    parts.push(build_spike(s, "UvPauldronSpikeR", m.slate.mat, [-0.265, -0.010, 0.828], [-0.378, 0.025, 0.945], 0.042, 0.026, 4u64, UV_ARM_R)?)
+    parts.push(build_oriented_tube(s, "UvUpperArmR", m.iron.mat, [r_sh, r_elb], [0.056, 0.048], [0.056, 0.048], 5u64, true, true, UV_ARM_R, 0.0)?)
+    parts.push(build_oriented_tube(s, "UvForearmR", m.obsidian.mat, [r_elb, r_hand], [0.054, 0.046], [0.054, 0.046], 6u64, true, true, UV_BLADE_R, 0.0)?)
+    parts.push(build_spike(s, "UvElbowSpikeR", m.slate.mat, [-0.312, -0.058, 0.638], [-0.388, 0.022, 0.665], 0.024, 0.016, 4u64, UV_ARM_R)?)
+
+    let rb_pom: [f32; 3] = [-0.238, -0.155, 0.495]
+    let rb_grd: [f32; 3] = [-0.282, -0.258, 0.648]
+    let rb_mid: [f32; 3] = [-0.328, -0.362, 0.808]
+    let rb_shd: [f32; 3] = [-0.348, -0.415, 0.892]
+    let rb_tip: [f32; 3] = [-0.362, -0.455, 0.962]
+    parts.push(build_oriented_tube(s, "UvHiltR", m.iron.mat, [rb_pom, r_hand, rb_grd], [0.024, 0.018, 0.026], [0.024, 0.018, 0.026], 5u64, true, true, UV_BLADE_R, 0.0)?)
+    parts.push(build_simple_box(s, "UvGuardR", m.obsidian.mat, 0.125, 0.032, 0.028, rb_grd[0], rb_grd[1], rb_grd[2], 0.52, 0.14, 0.25, UV_BLADE_R)?)
+    parts.push(build_oriented_tube(s, "UvBladeR", m.steel.mat, [rb_grd, rb_mid, rb_shd, rb_tip], [0.038, 0.058, 0.044, 0.002], [0.012, 0.011, 0.009, 0.002], 4u64, true, true, UV_BLADE_R, 0.0)?)
+
+    let l_sh: [f32; 3] = [0.235, -0.008, 0.785]
+    let l_elb: [f32; 3] = [0.305, -0.058, 0.625]
+    let l_hand: [f32; 3] = [0.275, -0.198, 0.525]
+    parts.push(build_oriented_tube(s, "UvPauldronL", m.obsidian.mat, [[0.185, -0.008, 0.818], [0.265, -0.012, 0.798], [0.322, -0.025, 0.715]], [0.082, 0.098, 0.068], [0.088, 0.104, 0.072], 6u64, true, true, UV_ARM_L, 0.0)?)
+    parts.push(build_spike(s, "UvPauldronSpikeL", m.slate.mat, [0.265, -0.010, 0.828], [0.378, 0.025, 0.945], 0.042, 0.026, 4u64, UV_ARM_L)?)
+    parts.push(build_oriented_tube(s, "UvUpperArmL", m.iron.mat, [l_sh, l_elb], [0.056, 0.048], [0.056, 0.048], 5u64, true, true, UV_ARM_L, 0.0)?)
+    parts.push(build_oriented_tube(s, "UvForearmL", m.obsidian.mat, [l_elb, l_hand], [0.054, 0.046], [0.054, 0.046], 6u64, true, true, UV_BLADE_L, 0.0)?)
+    parts.push(build_spike(s, "UvElbowSpikeL", m.slate.mat, [0.312, -0.048, 0.628], [0.388, 0.028, 0.655], 0.024, 0.016, 4u64, UV_ARM_L)?)
+
+    let lb_pom: [f32; 3] = [0.245, -0.118, 0.595]
+    let lb_grd: [f32; 3] = [0.295, -0.248, 0.482]
+    let lb_mid: [f32; 3] = [0.345, -0.352, 0.365]
+    let lb_shd: [f32; 3] = [0.372, -0.408, 0.295]
+    let lb_tip: [f32; 3] = [0.392, -0.452, 0.238]
+    parts.push(build_oriented_tube(s, "UvHiltL", m.iron.mat, [lb_pom, l_hand, lb_grd], [0.024, 0.018, 0.026], [0.024, 0.018, 0.026], 5u64, true, true, UV_BLADE_L, 0.0)?)
+    parts.push(build_simple_box(s, "UvGuardL", m.obsidian.mat, 0.125, 0.032, 0.028, lb_grd[0], lb_grd[1], lb_grd[2], -0.48, -0.14, -0.25, UV_BLADE_L)?)
+    parts.push(build_oriented_tube(s, "UvBladeL", m.steel.mat, [lb_grd, lb_mid, lb_shd, lb_tip], [0.038, 0.058, 0.044, 0.002], [0.012, 0.011, 0.009, 0.002], 4u64, true, true, UV_BLADE_L, 0.0)?)
+}
+
+pub fn build_urvile_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_urvile_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_urvile_legs_pelvis(s, m, mut parts)?
+    build_urvile_torso_head(s, m, mut parts)?
+    build_urvile_arms_and_blades(s, m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.obsidian, m.slate, m.iron, m.steel, m.ink, m.visor]
+    (hero, mats)
+}
+
+pub fn bake_urvile(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_urvile_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "urvile", true)?
+}
+
+pub fn urvile_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.465, -0.008] },
+        JointDef { name: "torso", parent: 1, head: [0.000, 0.565, 0.010] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.855, 0.018] },
+        JointDef { name: "arm_r", parent: 2, head: [-0.235, 0.785, 0.008] },
+        JointDef { name: "blade_r", parent: 4, head: [-0.305, 0.635, 0.072] },
+        JointDef { name: "arm_l", parent: 2, head: [0.235, 0.785, 0.008] },
+        JointDef { name: "blade_l", parent: 6, head: [0.305, 0.625, 0.058] },
+        JointDef { name: "leg_r", parent: 1, head: [-0.128, 0.445, -0.012] },
+        JointDef { name: "leg_l", parent: 1, head: [0.128, 0.445, -0.012] },
+    ]
+}
+
+pub fn urvile_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = px
+    let _ = pz
+    let _ = g
+    if reg == UV_HEAD { return make_w1(3u32) }
+    if reg == UV_ARM_R { return make_w1(4u32) }
+    if reg == UV_BLADE_R { return make_w1(5u32) }
+    if reg == UV_ARM_L { return make_w1(6u32) }
+    if reg == UV_BLADE_L { return make_w1(7u32) }
+    if reg == UV_LEG_R {
+        let wr = 1.0 - smoothstep(0.04, 0.16, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == UV_LEG_L {
+        let wr = 1.0 - smoothstep(0.04, 0.16, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == UV_TORSO {
+        let wp = (1.0 - smoothstep(0.51, 0.60, py)) * 0.38
+        return make_w2(2u32, 1.0 - wp, 1u32, wp)
+    }
+    make_w1(1u32)
+}
+
+pub fn eval_urvile_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_wind = smoothstep(0.0, 0.34, t_norm) * (1.0 - smoothstep(0.36, 0.52, t_norm))
+        let w_slash = smoothstep(0.34, 0.54, t_norm) * (1.0 - smoothstep(0.74, 0.98, t_norm))
+        let dy = 0.018 * w_wind - 0.022 * w_slash
+        let dz = -0.038 * w_wind + 0.075 * w_slash
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.08 * w_wind + 0.16 * w_slash, 0.22 * w_wind - 0.24 * w_slash, 0.0),
+            quat_euler_yxz(-0.14 * w_wind + 0.28 * w_slash, 0.28 * w_wind - 0.30 * w_slash, 0.0),
+            quat_euler_yxz(0.10 * w_wind - 0.14 * w_slash, -0.22 * w_wind + 0.24 * w_slash, 0.0),
+            quat_euler_yxz(-0.62 * w_wind + 0.58 * w_slash, 0.38 * w_wind - 0.44 * w_slash, 0.32 * w_wind - 0.22 * w_slash),
+            quat_euler_yxz(-0.24 * w_wind + 0.42 * w_slash, 0.18 * w_wind - 0.30 * w_slash, 0.20 * w_wind - 0.22 * w_slash),
+            quat_euler_yxz(-0.52 * w_wind + 0.54 * w_slash, -0.36 * w_wind + 0.42 * w_slash, -0.28 * w_wind + 0.20 * w_slash),
+            quat_euler_yxz(-0.20 * w_wind + 0.38 * w_slash, -0.18 * w_wind + 0.28 * w_slash, -0.18 * w_wind + 0.22 * w_slash),
+            quat_euler_yxz(0.06 * w_wind - 0.10 * w_slash, 0.0, 0.0),
+            quat_euler_yxz(0.06 * w_wind - 0.10 * w_slash, 0.0, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.020 * s1, 0.032 * c1, 0.0),
+        quat_euler_yxz(-0.040 * s1, -0.042 * c1, 0.0),
+        quat_euler_yxz(0.032 * s1, 0.068 * c1, 0.0),
+        quat_euler_yxz(-0.06 * s1, 0.04 * c1, 0.04 * s1),
+        quat_euler_yxz(-0.08 * s1, 0.04 * c1, -0.04 * c1),
+        quat_euler_yxz(0.06 * s1, -0.04 * c1, -0.04 * s1),
+        quat_euler_yxz(0.08 * s1, -0.04 * c1, 0.04 * c1),
+        quat_euler_yxz(-0.014 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.014 * s1, 0.0, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

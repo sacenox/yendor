@@ -1,0 +1,260 @@
+use baku;
+
+const GR_PELVIS: u32 = 1u32;
+const GR_CHEST: u32 = 2u32;
+const GR_HEAD: u32 = 3u32;
+const GR_WING_R: u32 = 4u32;
+const GR_WING_R_TIP: u32 = 5u32;
+const GR_WING_L: u32 = 6u32;
+const GR_WING_L_TIP: u32 = 7u32;
+const GR_LEG_FR: u32 = 8u32;
+const GR_LEG_FL: u32 = 9u32;
+const GR_TAIL: u32 = 10u32;
+
+struct GriffinMats {
+    pub basalt: LookMat
+    pub obsidian: LookMat
+    pub bone: LookMat
+    pub crimson_wing: LookMat
+    pub crimson_glow: LookMat
+}
+
+fn create_griffin_mats(s: baku.Scene) -> GriffinMats needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_basalt_mat(s, "GriffinBasalt")?
+    let obsidian = make_obsidian_mat(s, "GriffinObsidian")?
+    let bone = make_bone_mat(s, "GriffinBone")?
+    let crimson_wing = make_crimson_gloss_mat(s, "GriffinCrimsonWing", 0.34)?
+    let crimson_glow = make_crimson_eye_mat(s, "GriffinCrimsonGlow", 1.72)?
+    GriffinMats { basalt, obsidian, bone, crimson_wing, crimson_glow }
+}
+
+fn build_griffin_body_legs(s: baku.Scene, m: GriffinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let body_pts: Vec<[f32; 3]> = [
+        [0.0, 0.275, 0.345],
+        [0.0, 0.135, 0.395],
+        [0.0, -0.015, 0.425],
+        [0.0, -0.155, 0.495],
+        [0.0, -0.225, 0.565],
+    ]
+    parts.push(build_oriented_tube(s, "GrBody", m.basalt.mat, body_pts, [0.095, 0.132, 0.118, 0.158, 0.118], [0.098, 0.125, 0.112, 0.152, 0.114], 7u64, true, true, GR_CHEST, 16.0)?)
+    parts.push(build_blade_strip(s, "GrBreastKeelC", m.bone.mat, [0.0, -0.258, 0.625], [0.0, -0.252, 0.375], 0.118, 0.032, GR_CHEST)?)
+    parts.push(build_blade_strip(s, "GrBreastKeelR", m.bone.mat, [-0.068, -0.232, 0.605], [-0.088, -0.228, 0.415], 0.082, 0.024, GR_CHEST)?)
+    parts.push(build_blade_strip(s, "GrBreastKeelL", m.bone.mat, [0.068, -0.232, 0.605], [0.088, -0.228, 0.415], 0.082, 0.024, GR_CHEST)?)
+
+    let ruff_ang: [f32; 5] = [-1.15, -0.58, 0.0, 0.58, 1.15]
+    for i in 0u64..5u64 {
+        let a = ruff_ang[i]
+        let sx = std.f32.sin(a)
+        let cy = -std.f32.cos(a)
+        parts.push(build_blade_strip(s, "GrRuff_${i}", m.bone.mat, [sx * 0.095, -0.185 + cy * 0.065, 0.635], [sx * 0.165, -0.195 + cy * 0.115, 0.505], 0.048, 0.014, GR_CHEST)?)
+    }
+
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        let freg = if si == 0u64 { GR_LEG_FR } else { GR_LEG_FL }
+
+        let f_hip: [f32; 3] = [sx * 0.138f32, -0.155, 0.445]
+        let f_knee: [f32; 3] = [sx * 0.165f32, -0.215, 0.255]
+        let f_foot: [f32; 3] = [sx * 0.158f32, -0.245, 0.055]
+        parts.push(build_oriented_tube(s, "GrForeUpper_${tag}", m.basalt.mat, [f_hip, f_knee], [0.068, 0.046], [0.068, 0.046], 5u64, true, true, freg, 0.0)?)
+        parts.push(build_oriented_tube(s, "GrForeTarsus_${tag}", m.bone.mat, [f_knee, f_foot], [0.036, 0.032], [0.036, 0.032], 5u64, true, true, freg, 0.0)?)
+        parts.push(build_spike(s, "GrTalon0_${tag}", m.crimson_glow.mat, [f_foot[0] - 0.025, f_foot[1] - 0.015, 0.048], [f_foot[0] - 0.048, f_foot[1] - 0.115, 0.002], 0.018, 0.016, 4u64, freg)?)
+        parts.push(build_spike(s, "GrTalon1_${tag}", m.crimson_glow.mat, [f_foot[0], f_foot[1] - 0.022, 0.052], [f_foot[0], f_foot[1] - 0.135, 0.000], 0.020, 0.018, 4u64, freg)?)
+        parts.push(build_spike(s, "GrTalon2_${tag}", m.crimson_glow.mat, [f_foot[0] + 0.025, f_foot[1] - 0.015, 0.048], [f_foot[0] + 0.048, f_foot[1] - 0.115, 0.002], 0.018, 0.016, 4u64, freg)?)
+        parts.push(build_spike(s, "GrTalonRear_${tag}", m.crimson_glow.mat, [f_foot[0], f_foot[1] + 0.018, 0.045], [f_foot[0], f_foot[1] + 0.078, 0.008], 0.016, 0.014, 4u64, freg)?)
+
+        let b_hip: [f32; 3] = [sx * 0.125f32, 0.195, 0.365]
+        let b_knee: [f32; 3] = [sx * 0.165f32, 0.135, 0.235]
+        let b_hock: [f32; 3] = [sx * 0.158f32, 0.265, 0.145]
+        let b_paw: [f32; 3] = [sx * 0.158f32, 0.175, 0.032]
+        parts.push(build_oriented_tube(s, "GrHindUpper_${tag}", m.basalt.mat, [b_hip, b_knee, b_hock], [0.072, 0.058, 0.040], [0.074, 0.058, 0.040], 5u64, true, true, GR_PELVIS, 0.0)?)
+        parts.push(build_oriented_tube(s, "GrHindLower_${tag}", m.obsidian.mat, [b_hock, b_paw], [0.038, 0.044], [0.038, 0.044], 5u64, true, true, GR_PELVIS, 0.0)?)
+        parts.push(build_oriented_tube(s, "GrHindPaw_${tag}", m.basalt.mat, [[b_paw[0], b_paw[1] + 0.045, 0.030], [b_paw[0], b_paw[1] - 0.055, 0.024]], [0.048, 0.052], [0.030, 0.024], 5u64, true, true, GR_PELVIS, 0.0)?)
+        parts.push(build_spike(s, "GrHindClaw_${tag}", m.bone.mat, [b_paw[0], b_paw[1] - 0.055, 0.026], [b_paw[0], b_paw[1] - 0.115, 0.004], 0.015, 0.012, 4u64, GR_PELVIS)?)
+    }
+
+    let t_pts: Vec<[f32; 3]> = [
+        [0.0, 0.275, 0.365],
+        [0.0, 0.365, 0.395],
+        [0.045, 0.425, 0.495],
+        [0.095, 0.395, 0.615],
+    ]
+    parts.push(build_oriented_tube(s, "GrTail", m.basalt.mat, t_pts, [0.034, 0.026, 0.020, 0.014], [0.034, 0.026, 0.020, 0.014], 5u64, true, true, GR_TAIL, 16.0)?)
+    parts.push(build_crystal_prism(s, "GrTailTuft", m.obsidian.mat, [0.088, 0.398, 0.598], [0.135, 0.355, 0.715], 0.038, 0.028, 4u64, GR_TAIL)?)
+}
+
+fn build_griffin_head(s: baku.Scene, m: GriffinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    parts.push(build_oriented_tube(s, "GrNeck", m.basalt.mat, [[0.0, -0.205, 0.565], [0.0, -0.235, 0.685], [0.0, -0.258, 0.775]], [0.088, 0.076, 0.064], [0.088, 0.076, 0.064], 6u64, true, true, GR_HEAD, 14.0)?)
+    parts.push(build_oriented_tube(s, "GrSkull", m.obsidian.mat, [[0.0, -0.215, 0.788], [0.0, -0.295, 0.808], [0.0, -0.355, 0.798]], [0.074, 0.068, 0.044], [0.068, 0.062, 0.040], 6u64, true, true, GR_HEAD, 0.0)?)
+
+    parts.push(build_blade_strip(s, "GrCrestC", m.bone.mat, [0.0, -0.265, 0.848], [0.0, -0.095, 0.968], 0.056, 0.014, GR_HEAD)?)
+    for si in 0u64..2u64 {
+        let sx = if si == 0u64 { -1.0f32 } else { 1.0f32 }
+        let tag = if si == 0u64 { "R" } else { "L" }
+        parts.push(build_blade_strip(s, "GrCrest_${tag}", m.bone.mat, [sx * 0.042f32, -0.265, 0.835], [sx * 0.118f32, -0.115, 0.935], 0.042, 0.012, GR_HEAD)?)
+        parts.push(build_simple_box(s, "GrBrow_${tag}", m.obsidian.mat, 0.028, 0.078, 0.022, sx * 0.058f32, -0.305, 0.832, 0.16, sx * 0.28f32, -sx * 0.22f32, GR_HEAD)?)
+        parts.push(build_simple_box(s, "GrEye_${tag}", m.crimson_glow.mat, 0.022, 0.028, 0.020, sx * 0.058f32, -0.318, 0.808, 0.0, 0.0, -sx * 0.24f32, GR_HEAD)?)
+    }
+
+    let beak_pts: Vec<[f32; 3]> = [
+        [0.0, -0.345, 0.804],
+        [0.0, -0.435, 0.790],
+        [0.0, -0.468, 0.715],
+    ]
+    parts.push(build_oriented_tube(s, "GrBeakTop", m.crimson_glow.mat, beak_pts, [0.036, 0.024, 0.004], [0.040, 0.028, 0.004], 4u64, true, true, GR_HEAD, 0.0)?)
+    parts.push(build_spike(s, "GrBeakBot", m.crimson_wing.mat, [0.0, -0.345, 0.762], [0.0, -0.422, 0.748], 0.024, 0.018, 4u64, GR_HEAD)?)
+}
+
+fn build_griffin_wing(s: baku.Scene, sx: f32, tag: str, m: GriffinMats, mut parts: Vec<baku.Obj>) needs { baku.Baku } fails { baku.BaError } {
+    let reg_in = if sx < 0.0f32 { GR_WING_R } else { GR_WING_L }
+    let reg_out = if sx < 0.0f32 { GR_WING_R_TIP } else { GR_WING_L_TIP }
+
+    let sh: [f32; 3] = [sx * 0.125f32, -0.055, 0.545]
+    let elb: [f32; 3] = [sx * 0.238f32, -0.035, 0.725]
+    let wrist: [f32; 3] = [sx * 0.345f32, 0.005, 0.895]
+    let lead_tip: [f32; 3] = [sx * 0.478f32, 0.065, 1.062]
+
+    parts.push(build_oriented_tube(s, "GrWingArm_${tag}", m.obsidian.mat, [sh, elb, wrist], [0.044, 0.036, 0.028], [0.034, 0.028, 0.022], 5u64, true, true, reg_in, 0.0)?)
+    parts.push(build_blade_strip(s, "GrWingLead_${tag}", m.obsidian.mat, wrist, lead_tip, 0.082, 0.014, reg_out)?)
+
+    let row0: Vec<[f32; 3]> = [sh, elb, wrist]
+    let row1: Vec<[f32; 3]> = [
+        [sx * 0.145f32, 0.045, 0.455],
+        [sx * 0.268f32, 0.075, 0.585],
+        [sx * 0.365f32, 0.095, 0.725],
+    ]
+    let outer: Vec<Vec<[f32; 3]>> = [row0, row1]
+    let inner: Vec<Vec<[f32; 3]>> = []
+    for r in 0u64..2u64 {
+        let irow: Vec<[f32; 3]> = []
+        for c in 0u64..3u64 {
+            let p = outer[r][c]
+            irow.push([p[0], p[1] + 0.018, p[2] - 0.014])
+        }
+        inner.push(irow)
+    }
+    parts.push(build_thick_sheet(s, "GrWingCovert_${tag}", m.basalt.mat, outer, inner, reg_in, 0.0)?)
+
+    let f_bases: [[f32; 3]; 5] = [
+        [sx * 0.335f32, 0.025, 0.855],
+        [sx * 0.315f32, 0.048, 0.785],
+        [sx * 0.285f32, 0.062, 0.705],
+        [sx * 0.245f32, 0.068, 0.625],
+        [sx * 0.195f32, 0.062, 0.545],
+    ]
+    let f_tips: [[f32; 3]; 5] = [
+        [sx * 0.482f32, 0.095, 0.965],
+        [sx * 0.465f32, 0.125, 0.845],
+        [sx * 0.425f32, 0.145, 0.715],
+        [sx * 0.365f32, 0.148, 0.595],
+        [sx * 0.295f32, 0.135, 0.485],
+    ]
+    for i in 0u64..5u64 {
+        let freg = if i < 3u64 { reg_out } else { reg_in }
+        let fm = if (i & 1u64) == 0u64 { m.obsidian.mat } else { m.crimson_wing.mat }
+        parts.push(build_blade_strip(s, "GrWingBlade_${tag}_${i}", fm, f_bases[i], f_tips[i], 0.088 - i.to_f32() * 0.005, 0.012, freg)?)
+    }
+}
+
+pub fn build_griffin_mesh(s: baku.Scene) -> (baku.Obj, Vec<LookMat>) needs { baku.Baku } fails { baku.BaError } {
+    let m = create_griffin_mats(s)?
+    let parts: Vec<baku.Obj> = []
+    build_griffin_body_legs(s, m, mut parts)?
+    build_griffin_head(s, m, mut parts)?
+    build_griffin_wing(s, -1.0f32, "R", m, mut parts)?
+    build_griffin_wing(s, 1.0f32, "L", m, mut parts)?
+    let hero = join_and_ground(parts)?
+    let mats: Vec<LookMat> = [m.basalt, m.obsidian, m.bone, m.crimson_wing, m.crimson_glow]
+    (hero, mats)
+}
+
+pub fn bake_griffin(s: baku.Scene) needs { baku.Baku, std.sys.Stdio } fails { baku.BaError } {
+    let pair = build_griffin_mesh(s)?
+    bake_monster_maps(s, pair.0, pair.1, "griffin", true)?
+}
+
+pub fn griffin_joints() -> Vec<JointDef> {
+    [
+        JointDef { name: "root", parent: -1, head: [0.000, 0.000, 0.000] },
+        JointDef { name: "pelvis", parent: 0, head: [0.000, 0.385, -0.140] },
+        JointDef { name: "chest", parent: 1, head: [0.000, 0.485, 0.125] },
+        JointDef { name: "head", parent: 2, head: [0.000, 0.685, 0.235] },
+        JointDef { name: "wing_r", parent: 2, head: [-0.125, 0.545, 0.055] },
+        JointDef { name: "wing_r_tip", parent: 4, head: [-0.325, 0.885, -0.035] },
+        JointDef { name: "wing_l", parent: 2, head: [0.125, 0.545, 0.055] },
+        JointDef { name: "wing_l_tip", parent: 6, head: [0.325, 0.885, -0.035] },
+        JointDef { name: "leg_fr", parent: 2, head: [-0.138, 0.445, 0.155] },
+        JointDef { name: "leg_fl", parent: 2, head: [0.138, 0.445, 0.155] },
+        JointDef { name: "tail", parent: 1, head: [0.000, 0.365, -0.275] },
+    ]
+}
+
+pub fn griffin_weight(px: f32, py: f32, pz: f32, reg: u32, g: f32) -> SkinWeight {
+    let _ = g
+    if reg == GR_HEAD { return make_w1(3u32) }
+    if reg == GR_TAIL { return make_w1(10u32) }
+    if reg == GR_WING_R || reg == GR_WING_R_TIP {
+        let wt = smoothstep(0.24, 0.36, abs_f(px)) * 0.85
+        return make_w2(4u32, 1.0 - wt, 5u32, wt)
+    }
+    if reg == GR_WING_L || reg == GR_WING_L_TIP {
+        let wt = smoothstep(0.24, 0.36, abs_f(px)) * 0.85
+        return make_w2(6u32, 1.0 - wt, 7u32, wt)
+    }
+    if reg == GR_LEG_FR {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(8u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == GR_LEG_FL {
+        let wr = 1.0 - smoothstep(0.03, 0.14, py)
+        return make_w2(9u32, 1.0 - wr, 0u32, wr)
+    }
+    if reg == GR_PELVIS {
+        let wr = 1.0 - smoothstep(0.04, 0.16, py)
+        return make_w2(1u32, 1.0 - wr, 0u32, wr)
+    }
+    let wc = smoothstep(-0.08, 0.10, pz)
+    make_w2(2u32, wc, 1u32, 1.0 - wc)
+}
+
+pub fn eval_griffin_pose(clip: str, t_norm: f32) -> PoseFrame {
+    let tau = 6.2831853f32
+    if clip == "attack" {
+        let w_rear = smoothstep(0.0, 0.36, t_norm) * (1.0 - smoothstep(0.38, 0.54, t_norm))
+        let w_pounce = smoothstep(0.36, 0.56, t_norm) * (1.0 - smoothstep(0.76, 0.98, t_norm))
+        let dy = 0.035 * w_rear - 0.015 * w_pounce
+        let dz = -0.045 * w_rear + 0.085 * w_pounce
+        let rots: Vec<[f32; 4]> = [
+            [0.0, 0.0, 0.0, 1.0],
+            quat_euler_yxz(-0.12 * w_rear + 0.10 * w_pounce, 0.0, 0.0),
+            quat_euler_yxz(-0.22 * w_rear + 0.24 * w_pounce, 0.0, 0.0),
+            quat_euler_yxz(0.18 * w_rear - 0.26 * w_pounce, 0.0, 0.0),
+            quat_euler_yxz(0.10 * w_pounce, -0.26 * w_rear + 0.24 * w_pounce, 0.28 * w_rear - 0.20 * w_pounce),
+            quat_euler_yxz(0.0, -0.14 * w_pounce, 0.22 * w_rear - 0.18 * w_pounce),
+            quat_euler_yxz(0.10 * w_pounce, 0.26 * w_rear - 0.24 * w_pounce, -0.28 * w_rear + 0.20 * w_pounce),
+            quat_euler_yxz(0.0, 0.14 * w_pounce, -0.22 * w_rear + 0.18 * w_pounce),
+            quat_euler_yxz(-0.42 * w_rear + 0.34 * w_pounce, 0.0, 0.08 * w_rear),
+            quat_euler_yxz(-0.42 * w_rear + 0.34 * w_pounce, 0.0, -0.08 * w_rear),
+            quat_euler_yxz(0.24 * w_rear - 0.28 * w_pounce, 0.18 * w_pounce, 0.0),
+        ]
+        return PoseFrame { root_delta: [0.0, dy, dz], rots }
+    }
+    let ph = t_norm * tau
+    let s1 = std.f32.sin(ph)
+    let c1 = std.f32.cos(ph)
+    let rots: Vec<[f32; 4]> = [
+        [0.0, 0.0, 0.0, 1.0],
+        quat_euler_yxz(0.018 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.036 * s1, 0.024 * c1, 0.0),
+        quat_euler_yxz(0.042 * s1, 0.085 * c1, 0.03 * s1),
+        quat_euler_yxz(0.0, -0.06 * s1, 0.12 * s1),
+        quat_euler_yxz(0.0, -0.04 * c1, 0.08 * s1),
+        quat_euler_yxz(0.0, 0.06 * s1, -0.12 * s1),
+        quat_euler_yxz(0.0, 0.04 * c1, -0.08 * s1),
+        quat_euler_yxz(0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(0.02 * s1, 0.0, 0.0),
+        quat_euler_yxz(-0.08 * s1, 0.14 * c1, 0.0),
+    ]
+    PoseFrame { root_delta: [0.0, 0.010 * s1, 0.0], rots }
+}

@@ -1,0 +1,214 @@
+use baku;
+
+fn make_tile_basalt_mat(s: baku.Scene, name: str) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let rm = make_look_mat(s, LookMatSpec {
+        name: name.clone(),
+        base_col: col_basalt_dark(),
+        var_col: col_basalt_light(),
+        edge_col: col_slate_light(),
+        ink_col: col_ink_deep(),
+        metallic: 0.05,
+        rough_min: 0.68,
+        rough_max: 0.90,
+        ao_dist: 0.16,
+        ao_strength: 0.92,
+        edge_radius: 0.016,
+        edge_strength: 0.36,
+        noise_scale: 14.0,
+        bump_strength: 0.28,
+        bump_dist: 0.006,
+        coat: 0.0,
+        fold_contrast: 0.0,
+        emit_col: [0.0, 0.0, 0.0],
+        emit_strength: 0.0,
+    })?
+    rm.mat
+}
+
+fn make_blood_channel_mat(s: baku.Scene) -> baku.Mat needs { baku.Baku } fails { baku.BaError } {
+    let g = s.graph("DeepCrimsonChannelMat")?
+    let bsdf = g.bsdf()
+        .vec("Base Color", col_crimson_deep())?
+        .float("Roughness", 0.12)?
+        .vec("Emission Color", col_crimson_mid())?
+        .float("Emission Strength", 1.8)?
+    let _ = g.output("surface", bsdf, "BSDF")?
+    g.mat
+}
+
+fn build_basalt_tile(s: baku.Scene, tag: str, cx: f32, cy: f32, basalt: baku.Mat, blood: baku.Mat) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.box("${tag}_Slab", 0.96, 0.96, 0.14)?
+        .at(cx, cy, -0.07)?
+        .bevel(0.022, 2)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_Under1", 0.78, 0.78, 0.22)?
+        .at(cx, cy, -0.24)?
+        .bevel(0.024, 1)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_Under2", 0.50, 0.50, 0.22)?
+        .at(cx, cy, -0.43)?
+        .bevel(0.022, 1)?
+        .flat()?
+        .mat(basalt)?
+    let _ = s.box("${tag}_ChX", 0.94, 0.026, 0.008)?
+        .at(cx, cy, -0.002)?
+        .mat(blood)?
+    let _ = s.box("${tag}_ChY", 0.026, 0.94, 0.008)?
+        .at(cx, cy, -0.002)?
+        .mat(blood)?
+}
+
+fn setup_lineup_lights(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let _ = s.sky(0.0022, 0.0030, 0.0052)?
+    let _ = s.color_config(baku.ColorConfig { view_transform: "AgX", look: "", exposure: 0.28, gamma: 1.0 })?
+
+    let _ = s.light(
+        baku.area(520.0, 4.2)
+            .at(-4.5, -4.6, 4.2)
+            .look_at(0.0, 0.0, 0.50)
+            .color(0.90, 0.94, 1.00)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(460.0, 3.6)
+            .at(4.8, 3.4, 3.4)
+            .look_at(0.0, 0.0, 0.50)
+            .color(1.00, 0.14, 0.15)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(150.0, 5.2)
+            .at(0.0, -5.2, 1.7)
+            .look_at(0.0, 0.0, 0.50)
+            .color(0.58, 0.66, 0.82)
+    )?.hide_from_camera()?
+
+    let _ = s.light(
+        baku.area(220.0, 4.6)
+            .at(0.0, 0.6, 5.2)
+            .look_at(0.0, 0.0, 0.50)
+            .color(0.88, 0.93, 1.00)
+    )?.hide_from_camera()?
+}
+
+fn import_blend_placed(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = s.import_blend(path)?
+    let after = s.scene_objects()?
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            let _ = o.rot(0.0, 0.0, rz)?.move_by(px, py, pz)?
+        }
+    }
+}
+
+fn import_glb_placed(s: baku.Scene, path: str, px: f32, py: f32, pz: f32, rz: f32) needs { baku.Baku } fails { baku.BaError } {
+    let before = s.scene_objects()?.len()
+    let _ = s.import_glb(path)?
+    let after = s.scene_objects()?
+    for i in before..after.len() {
+        let o = after[i]
+        if o.kind()? == .Mesh {
+            let _ = o.rot(0.0, 0.0, rz)?.move_by(px, py, pz)?
+        }
+    }
+}
+
+pub fn render_deep_cycles_hero(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_tile_basalt_mat(s, "DeepHeroBasalt")?
+    let blood = make_blood_channel_mat(s)?
+
+    let xs: [f32; 5] = [-2.00, -1.00, 0.00, 1.00, 2.00]
+    let rzs: [f32; 5] = [0.24, -0.18, 0.10, -0.24, -0.22]
+    let names: [str; 5] = ["urvile", "medusa", "vampire", "griffin", "jabberwock"]
+
+    for i in 0u64..5u64 {
+        build_basalt_tile(s, "HeroTile_${i}", xs[i], 0.0, basalt, blood)?
+        import_blend_placed(s, "build/monsters-deep-${names[i]}-lookdev.blend", xs[i], 0.0, 0.0, rzs[i])?
+    }
+
+    setup_lineup_lights(s)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "DeepCyclesHeroCloseLeft",
+        camera: baku.camera(44.0).at(-1.00, -3.78, 1.36).look_at(-1.00, 0.0, 0.50),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "DeepCyclesHeroCloseRight",
+        camera: baku.camera(44.0).at(1.00, -3.78, 1.36).look_at(1.00, 0.0, 0.52),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 2u32,
+        name: "DeepCyclesHeroGameplay",
+        camera: baku.camera(38.0).at(0.0, -5.55, 4.10).look_at(0.0, 0.0, 0.48),
+    })?
+
+    let film = baku.Film {
+        width: 1440,
+        height: 480,
+        samples: 44,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/monsters-deep-cycles-hero.png", baku.ContactSheet {
+        frames: [0u32, 1u32, 2u32],
+        columns: 1,
+    })?
+}
+
+pub fn render_deep_game_glb(s: baku.Scene) needs { baku.Baku } fails { baku.BaError } {
+    let basalt = make_tile_basalt_mat(s, "DeepGameBasalt")?
+    let blood = make_blood_channel_mat(s)?
+
+    let xs: [f32; 5] = [-2.00, -1.00, 0.00, 1.00, 2.00]
+    let rzs: [f32; 5] = [0.24, -0.18, 0.10, -0.24, -0.22]
+    let names: [str; 5] = ["urvile", "medusa", "vampire", "griffin", "jabberwock"]
+
+    for i in 0u64..5u64 {
+        build_basalt_tile(s, "GameTile_${i}", xs[i], 0.0, basalt, blood)?
+        import_glb_placed(s, "build/deep_${names[i]}_pose_attack.glb", xs[i], 0.0, 0.0, rzs[i])?
+    }
+
+    setup_lineup_lights(s)?
+
+    let _ = s.shot(baku.Shot {
+        frame: 0u32,
+        name: "DeepGlbCloseLeft",
+        camera: baku.camera(44.0).at(-1.00, -3.78, 1.36).look_at(-1.00, 0.0, 0.50),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 1u32,
+        name: "DeepGlbCloseRight",
+        camera: baku.camera(44.0).at(1.00, -3.78, 1.36).look_at(1.00, 0.0, 0.52),
+    })?
+
+    let _ = s.shot(baku.Shot {
+        frame: 2u32,
+        name: "DeepGlbGameplay",
+        camera: baku.camera(38.0).at(0.0, -5.55, 4.10).look_at(0.0, 0.0, 0.48),
+    })?
+
+    let film = baku.Film {
+        width: 1440,
+        height: 480,
+        samples: 44,
+        engine: "CYCLES",
+        device: "AUTO",
+        shutter: 0.0,
+        denoise: true,
+    }
+    let _ = s.contact_sheet(film, "build/monsters-deep-game-glb.png", baku.ContactSheet {
+        frames: [0u32, 1u32, 2u32],
+        columns: 1,
+    })?
+}
