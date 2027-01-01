@@ -14,6 +14,17 @@ priv const UDP_MAGIC: u8 = 0x47u8
 priv const UDP_KIND_PKT: u8 = 1u8
 priv const UDP_KIND_HELLO: u8 = 2u8
 
+pub const MAX_RELIABLE_PAYLOAD: u64 = gota.net.PACKET_BUF_CAP
+priv const RELIABLE_HEADER_BYTES: u64 = 9u64
+priv const MAX_TCP_FRAME_BODY: u64 = MAX_RELIABLE_PAYLOAD + RELIABLE_HEADER_BYTES
+priv const MAX_TCP_RX_BUF: u64 = (MAX_TCP_FRAME_BODY + 3u64) * 4u64
+priv const MAX_TCP_HELLO_BODY: u64 = 128u64
+priv const UDP_HELLO_BYTES: u64 = 14u64
+priv const UDP_PKT_HEADER_BYTES: u64 = 19u64
+priv const MAX_UDP_DATAGRAM: u64 = 1500u64
+pub const MAX_UDP_PAYLOAD: u64 = MAX_UDP_DATAGRAM - UDP_PKT_HEADER_BYTES
+priv const MAX_UDP_DGRAMS_PER_POLL: u32 = 256u32
+
 priv const CODE_ALPHABET: str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 @derive(Copy)
@@ -168,15 +179,18 @@ priv fn fixed192_to_str(fb: gota.net.FixedBytes192) -> str {
     }
 }
 
+priv fn push_u64_le(mut out: std.bytes.Bytes, v: u64) {
+    out.push_u32_le((v & 0xFFFFFFFFu64).to_u32())
+    out.push_u32_le((v >> 32).to_u32())
+}
+
 priv fn tcp_send_frame(fd: std.os.Fd, kind: u8, payload: [u8], payload_len: u64) -> bool needs { std.sys.Net } {
     let n = if payload_len < payload.len { payload_len } else { payload.len }
-    if n > 65535u64 { return false }
+    if n > MAX_TCP_FRAME_BODY { return false }
     let frame = std.bytes.Bytes.with_capacity(3u64 + n)
     frame.push_byte(kind)
     frame.push_u16_le(n.to_u16())
-    for i in 0u64..n {
-        frame.push_byte(payload[i])
-    }
+    frame.push_bytes(payload[0u64..n])
     match (try std.sys.Net.send(fd, frame.view_of())) {
         .Ok(_) => true
         .Err(_) => false
@@ -191,7 +205,10 @@ priv struct HostClientConn {
     pub display_name: gota.net.FixedBytes32
     pub udp_addr: std.sys.SocketAddr
     pub has_udp_addr: bool
+    pub declared_udp_port: u16
+    pub udp_token: u64
     pub rtt_ms: u16
+    pub connected_ns: u64
     pub last_seen_ns: u64
     pub last_ping_ns: u64
 }
@@ -213,6 +230,7 @@ priv enum LanRole {
         udp_port: u16
         clients: Vec<HostClientConn>
         next_peer_id: u32
+        rng: std.rand.Rng
     }
     Client {
         tcp_fd: std.os.Fd
@@ -224,6 +242,7 @@ priv enum LanRole {
         host_udp_addr: std.sys.SocketAddr
         has_host_udp: bool
         udp_port: u16
+        udp_token: u64
         rtt_ms: u16
         last_seen_ns: u64
         last_ping_ns: u64
@@ -287,6 +306,21 @@ pub fn NetTransport.room_code(t: NetTransport) -> str {
 
 pub fn NetTransport.endpoint(t: NetTransport) -> str {
     t.endpoint_str.clone()
+}
+
+pub fn NetTransport.udp_port(t: NetTransport) -> u16 {
+    match t.role {
+        .Host { udp_port, .. } => udp_port
+        .Client { udp_port, .. } => udp_port
+        .Idle => 0u16
+    }
+}
+
+pub fn NetTransport.tcp_port(t: NetTransport) -> u16 {
+    match t.role {
+        .Host { tcp_port, .. } => tcp_port
+        _ => 0u16
+    }
 }
 
 pub fn NetTransport.is_active(t: NetTransport) -> bool {
@@ -437,6 +471,7 @@ priv fn NetTransport.start_host(
     t.room_code_str = encode_lan_code(t.cfg.advertise_ip, tcp_port)
     t.endpoint_str = "${t.cfg.advertise_ip.text()}:$tcp_port"
     t.invite_url_str = "gota://join/${t.room_code_str}"
+    let rng = std.rand.seeded(std.perf.now_ns() ^ (tcp_port.to_u64() << 32) ^ udp_port.to_u64())
     t.replace_role(.Host {
         listener: move listener
         udp_fd: move udp_fd
@@ -444,6 +479,7 @@ priv fn NetTransport.start_host(
         udp_port
         clients: []
         next_peer_id: 2u32
+        rng
     }, false)
     t.pending_events.push(.PeerJoined {
         peer_id: 1u32
@@ -537,6 +573,7 @@ priv fn NetTransport.start_join(
         host_udp_addr: std.sys.SocketAddr.v4(host_ip, 0u16)
         has_host_udp: false
         udp_port
+        udp_token: 0u64
         rtt_ms: 0u16
         last_seen_ns: now_ns
         last_ping_ns: now_ns
@@ -558,33 +595,125 @@ priv fn send_udp_datagram(
     udp_fd: std.os.Fd,
     dst: std.sys.SocketAddr,
     from_peer: u32,
+    udp_token: u64,
     target_kind: u8,
     target_peer: u32,
     payload: [u8],
     payload_len: u64,
-) needs { std.sys.Net } {
-    let buf = [0u8; 1500]
-    let w = gota.net.ByteWriter.new()
-    w.write_u8(mut buf, UDP_MAGIC)
-    w.write_u8(mut buf, UDP_KIND_PKT)
-    w.write_u32(mut buf, from_peer)
-    w.write_u8(mut buf, target_kind)
-    w.write_u32(mut buf, target_peer)
-    w.write_bytes(mut buf, payload, payload_len)
-    if !w.overflowed {
-        let out = std.bytes.Bytes.with_capacity(w.pos)
-        for i in 0u64..w.pos { out.push_byte(buf[i]) }
-        send_udp_raw(udp_fd, dst, out.view_of())
+) -> bool needs { std.sys.Net } {
+    if payload_len > MAX_UDP_PAYLOAD || payload_len > payload.len {
+        return false
     }
+    let out = std.bytes.Bytes.with_capacity(UDP_PKT_HEADER_BYTES + payload_len)
+    out.push_byte(UDP_MAGIC)
+    out.push_byte(UDP_KIND_PKT)
+    out.push_u32_le(from_peer)
+    push_u64_le(mut out, udp_token)
+    out.push_byte(target_kind)
+    out.push_u32_le(target_peer)
+    out.push_bytes(payload[0u64..payload_len])
+    send_udp_raw(udp_fd, dst, out.view_of())
+    true
 }
 
-priv fn send_udp_hello(udp_fd: std.os.Fd, dst: std.sys.SocketAddr, peer_id: u32) needs { std.sys.Net } {
-    let buf = [0u8; 8]
-    let w = gota.net.ByteWriter.new()
-    w.write_u8(mut buf, UDP_MAGIC)
-    w.write_u8(mut buf, UDP_KIND_HELLO)
-    w.write_u32(mut buf, peer_id)
-    send_udp_raw(udp_fd, dst, buf)
+priv fn send_udp_hello(udp_fd: std.os.Fd, dst: std.sys.SocketAddr, peer_id: u32, udp_token: u64) needs { std.sys.Net } {
+    let out = std.bytes.Bytes.with_capacity(UDP_HELLO_BYTES)
+    out.push_byte(UDP_MAGIC)
+    out.push_byte(UDP_KIND_HELLO)
+    out.push_u32_le(peer_id)
+    push_u64_le(mut out, udp_token)
+    send_udp_raw(udp_fd, dst, out.view_of())
+}
+
+priv fn build_reliable_frame_body(from_peer: u32, target_kind: u8, target_peer: u32, payload: [u8], payload_len: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(RELIABLE_HEADER_BYTES + payload_len)
+    out.push_u32_le(from_peer)
+    out.push_byte(target_kind)
+    out.push_u32_le(target_peer)
+    out.push_bytes(payload[0u64..payload_len])
+    move out
+}
+
+priv fn NetTransport.drain_host_udp(
+    mut t: NetTransport,
+    udp_fd: std.os.Fd,
+    now_ns: u64,
+    mut cs: Vec<HostClientConn>,
+) needs { std.sys.Net } {
+    let dgram = std.bytes.Bytes.with_capacity(MAX_UDP_DATAGRAM + 64u64)
+    let count: u32 = 0u32
+    while count < MAX_UDP_DGRAMS_PER_POLL {
+        dgram.clear()
+        match (try std.sys.Net.recv_from(udp_fd, mut dgram, MAX_UDP_DATAGRAM)) {
+            .Ok(info) => {
+                count += 1u32
+                let v = dgram.view_of()
+                if info.len < UDP_HELLO_BYTES || v[0] != UDP_MAGIC {
+                    continue
+                }
+                let r = gota.net.ByteReader.new(info.len)
+                let _ = r.read_u8(v)
+                let kind = r.read_u8(v)
+                let from_pid = r.read_u32(v)
+                let token = r.read_u64(v)
+                if token == 0u64 {
+                    continue
+                }
+                let found_idx: u64 = cs.len()
+                for ci in 0u64..cs.len() {
+                    if cs[ci].welcomed && cs[ci].peer_id == from_pid && cs[ci].udp_token == token {
+                        found_idx = ci
+                        break
+                    }
+                }
+                if found_idx >= cs.len() {
+                    continue
+                }
+                if cs[found_idx].has_udp_addr {
+                    if cs[found_idx].udp_addr != info.addr {
+                        continue
+                    }
+                } else {
+                    if cs[found_idx].declared_udp_port != 0u16 && info.addr.port() != cs[found_idx].declared_udp_port {
+                        continue
+                    }
+                    cs[found_idx].udp_addr = info.addr
+                    cs[found_idx].has_udp_addr = true
+                }
+                cs[found_idx].last_seen_ns = now_ns
+
+                if kind == UDP_KIND_PKT && info.len >= UDP_PKT_HEADER_BYTES {
+                    let tk = r.read_u8(v)
+                    let tp = r.read_u32(v)
+                    let plen = info.len - UDP_PKT_HEADER_BYTES
+                    if plen <= MAX_UDP_PAYLOAD {
+                        let pay = v[UDP_PKT_HEADER_BYTES..info.len]
+                        let sender = cs[found_idx].peer_id
+                        if tk == 2u8 || tk == 1u8 || (tk == 0u8 && tp == t.local_peer_id) {
+                            t.queue_packet(sender, .Unreliable, pay, plen)
+                        }
+                        if tk == 1u8 {
+                            for ci in 0u64..cs.len() {
+                                if ci != found_idx && cs[ci].welcomed && cs[ci].has_udp_addr {
+                                    let _ = send_udp_datagram(udp_fd, cs[ci].udp_addr, sender, cs[ci].udp_token, tk, tp, pay, plen)
+                                }
+                            }
+                        } else if tk == 0u8 && tp != t.local_peer_id {
+                            for ci in 0u64..cs.len() {
+                                if cs[ci].welcomed && cs[ci].peer_id == tp && cs[ci].has_udp_addr {
+                                    let _ = send_udp_datagram(udp_fd, cs[ci].udp_addr, sender, cs[ci].udp_token, tk, tp, pay, plen)
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .Err(_) => {
+                break
+            }
+        }
+    }
 }
 
 priv fn rtt_ms_from_ns(elapsed_ns: u64) -> u16 {
@@ -597,13 +726,15 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
     let now_ns = std.perf.now_ns()
     let hb_ns = t.cfg.heartbeat_ms * 1_000_000u64
     let to_ns = t.cfg.timeout_ms * 1_000_000u64
+    let hs_to_ns = if hb_ns > 0u64 { std.num.min(to_ns, hb_ns * 2u64) } else { to_ns }
 
     let cur_role = move t.role
     t.role = .Idle
     match move cur_role {
-        .Host { listener, udp_fd, tcp_port, udp_port, clients, next_peer_id } => {
+        .Host { listener, udp_fd, tcp_port, udp_port, clients, next_peer_id, rng } => {
             let cs = move clients
             let npid = next_peer_id
+            let hrng = rng
 
             let accepting = true
             while accepting {
@@ -616,15 +747,20 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                         }
                         let pid = npid
                         npid += 1u32
+                        let raw_tok = hrng.next() ^ std.rand.splitmix_mix(now_ns ^ pid.to_u64())
+                        let tok = if raw_tok == 0u64 { 1u64 } else { raw_tok }
                         cs.push(HostClientConn {
                             peer_id: pid
                             fd: move cfd
                             rx: std.bytes.Bytes.with_capacity(2048u64)
                             welcomed: false
                             display_name: gota.net.EMPTY_BYTES32
-                            udp_addr: std.sys.SocketAddr.v4(t.cfg.advertise_ip, 0u16)
+                            udp_addr: std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, 0u16)
                             has_udp_addr: false
+                            declared_udp_port: 0u16
+                            udp_token: tok
                             rtt_ms: 0u16
+                            connected_ns: now_ns
                             last_seen_ns: now_ns
                             last_ping_ns: now_ns
                         })
@@ -635,57 +771,7 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                 }
             }
 
-            let dgram = std.bytes.Bytes.with_capacity(1600u64)
-            let reading_udp = true
-            while reading_udp {
-                dgram.clear()
-                match (try std.sys.Net.recv_from(udp_fd, mut dgram, 1600u64)) {
-                    .Ok(info) => {
-                        let v = dgram.view_of()
-                        if info.len >= 6u64 && v[0] == UDP_MAGIC {
-                            let r = gota.net.ByteReader.new(info.len)
-                            let _ = r.read_u8(v)
-                            let kind = r.read_u8(v)
-                            let from_pid = r.read_u32(v)
-                            for ci in 0u64..cs.len() {
-                                if cs[ci].peer_id == from_pid {
-                                    cs[ci].udp_addr = info.addr
-                                    cs[ci].has_udp_addr = true
-                                    cs[ci].last_seen_ns = now_ns
-                                    break
-                                }
-                            }
-                            if kind == UDP_KIND_PKT && info.len >= 11u64 {
-                                let tk = r.read_u8(v)
-                                let tp = r.read_u32(v)
-                                let plen = info.len - 11u64
-                                let pay = [0u8; 1500]
-                                let got = r.read_bytes(v, mut pay, plen)
-                                if tk == 2u8 || tk == 1u8 || (tk == 0u8 && tp == t.local_peer_id) {
-                                    t.queue_packet(from_pid, .Unreliable, pay, got)
-                                }
-                                if tk == 1u8 {
-                                    for ci in 0u64..cs.len() {
-                                        if cs[ci].peer_id != from_pid && cs[ci].has_udp_addr {
-                                            send_udp_datagram(udp_fd, cs[ci].udp_addr, from_pid, tk, tp, pay, got)
-                                        }
-                                    }
-                                } else if tk == 0u8 && tp != t.local_peer_id {
-                                    for ci in 0u64..cs.len() {
-                                        if cs[ci].peer_id == tp && cs[ci].has_udp_addr {
-                                            send_udp_datagram(udp_fd, cs[ci].udp_addr, from_pid, tk, tp, pay, got)
-                                            break
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .Err(_) => {
-                        reading_udp = false
-                    }
-                }
-            }
+            t.drain_host_udp(udp_fd, now_ns, mut cs)
 
             let drop_indices: Vec<u64> = []
             let drop_reasons: Vec<u8> = []
@@ -693,17 +779,34 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                 let closed_conn = false
                 let reason = gota.net.LeaveReason.Left.to_u8()
                 let reading = true
+                let drained: u64 = 0u64
                 let tmp_rx = std.bytes.Bytes.with_capacity(4096u64)
                 while reading {
+                    if cs[ci].rx.len() > MAX_TCP_RX_BUF {
+                        closed_conn = true
+                        reason = gota.net.LeaveReason.TransportError.to_u8()
+                        break
+                    }
+                    if drained >= MAX_TCP_RX_BUF {
+                        break
+                    }
+                    let room = (MAX_TCP_RX_BUF + 1u64) - cs[ci].rx.len()
+                    let want = std.num.min(4096u64, room)
                     tmp_rx.clear()
-                    match (try std.sys.Net.recv_upto(cs[ci].fd, mut tmp_rx, 4096u64)) {
+                    match (try std.sys.Net.recv_upto(cs[ci].fd, mut tmp_rx, want)) {
                         .Ok(got) => {
                             if got == 0u64 {
                                 closed_conn = true
                                 reading = false
                             } else {
                                 cs[ci].rx.push_bytes(tmp_rx.view_of())
+                                drained += got
                                 cs[ci].last_seen_ns = now_ns
+                                if cs[ci].rx.len() > MAX_TCP_RX_BUF {
+                                    closed_conn = true
+                                    reason = gota.net.LeaveReason.TransportError.to_u8()
+                                    reading = false
+                                }
                             }
                         }
                         .Err(e) => {
@@ -723,16 +826,26 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                     if rv.len < 3u64 { break }
                     let kind = rv[0]
                     let plen = (rv[1].to_u16() | (rv[2].to_u16() << 8)).to_u64()
+                    if plen > MAX_TCP_FRAME_BODY {
+                        closed_conn = true
+                        reason = gota.net.LeaveReason.TransportError.to_u8()
+                        break
+                    }
+                    if !cs[ci].welcomed && (kind != TCP_MSG_HELLO || plen > MAX_TCP_HELLO_BODY) {
+                        closed_conn = true
+                        reason = gota.net.LeaveReason.TransportError.to_u8()
+                        break
+                    }
                     if rv.len < 3u64 + plen { break }
-                    let msg_bytes = [0u8; 4096]
-                    let copy_n = if plen < 4096u64 { plen } else { 4096u64 }
-                    for k in 0u64..copy_n {
-                        msg_bytes[k] = rv[3u64 + k]
+                    let msg_vec = Vec.with_capacity<u8>(plen)
+                    for k in 0u64..plen {
+                        msg_vec.push(rv[3u64 + k])
                     }
                     consume_rx_prefix(mut cs[ci].rx, 3u64 + plen)
+                    let msg_bytes = msg_vec.view_of()
 
                     if kind == TCP_MSG_HELLO && !cs[ci].welcomed {
-                        let r = gota.net.ByteReader.new(copy_n)
+                        let r = gota.net.ByteReader.new(plen)
                         let c_udp_port = r.read_u16(msg_bytes)
                         let nlen = r.read_u8(msg_bytes).to_u64()
                         let dn = gota.net.EMPTY_BYTES32
@@ -740,16 +853,14 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                         dn.len = got_n.to_u32()
                         cs[ci].display_name = dn
                         cs[ci].welcomed = true
-                        if c_udp_port > 0u16 {
-                            cs[ci].udp_addr = std.sys.SocketAddr.v4(t.cfg.advertise_ip, c_udp_port)
-                            cs[ci].has_udp_addr = true
-                        }
+                        cs[ci].declared_udp_port = c_udp_port
 
                         let wbuf = [0u8; 2048]
                         let bw = gota.net.ByteWriter.new()
                         bw.write_u32(mut wbuf, cs[ci].peer_id)
                         bw.write_u32(mut wbuf, t.local_peer_id)
                         bw.write_u16(mut wbuf, udp_port)
+                        bw.write_u64(mut wbuf, cs[ci].udp_token)
                         bw.write_bool(mut wbuf, t.lobby_open)
                         bw.write_u8(mut wbuf, t.max_players)
                         let mlen = if t.lobby_meta.len > 128u32 { 128u32 } else { t.lobby_meta.len }
@@ -792,41 +903,35 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                             is_host: false
                             display_name: dn
                         })
-                    } else if kind == TCP_MSG_RELIABLE_PKT && copy_n >= 9u64 {
-                        let r = gota.net.ByteReader.new(copy_n)
+                    } else if kind == TCP_MSG_RELIABLE_PKT && plen >= RELIABLE_HEADER_BYTES {
+                        let r = gota.net.ByteReader.new(plen)
                         let _ = r.read_u32(msg_bytes)
                         let tk = r.read_u8(msg_bytes)
                         let tp = r.read_u32(msg_bytes)
-                        let pl = copy_n - 9u64
-                        let pay = [0u8; 4096]
-                        let got = r.read_bytes(msg_bytes, mut pay, pl)
+                        let pl = plen - RELIABLE_HEADER_BYTES
+                        let pay = msg_bytes[RELIABLE_HEADER_BYTES..plen]
                         let sender = cs[ci].peer_id
                         if tk == 2u8 || tk == 1u8 || (tk == 0u8 && tp == t.local_peer_id) {
-                            t.queue_packet(sender, .Reliable, pay, got)
+                            t.queue_packet(sender, .Reliable, pay, pl)
                         }
-                        let fwd = [0u8; 4096]
-                        let fw = gota.net.ByteWriter.new()
-                        fw.write_u32(mut fwd, sender)
-                        fw.write_u8(mut fwd, tk)
-                        fw.write_u32(mut fwd, tp)
-                        fw.write_bytes(mut fwd, pay, got)
+                        let fwd = build_reliable_frame_body(sender, tk, tp, pay, pl)
                         if tk == 1u8 {
                             for j in 0u64..cs.len() {
                                 if j != ci && cs[j].welcomed {
-                                    let _ = tcp_send_frame(cs[j].fd, TCP_MSG_RELIABLE_PKT, fwd, fw.pos)
+                                    let _ = tcp_send_frame(cs[j].fd, TCP_MSG_RELIABLE_PKT, fwd.view_of(), fwd.len())
                                 }
                             }
                         } else if tk == 0u8 && tp != t.local_peer_id {
                             for j in 0u64..cs.len() {
                                 if cs[j].welcomed && cs[j].peer_id == tp {
-                                    let _ = tcp_send_frame(cs[j].fd, TCP_MSG_RELIABLE_PKT, fwd, fw.pos)
+                                    let _ = tcp_send_frame(cs[j].fd, TCP_MSG_RELIABLE_PKT, fwd.view_of(), fwd.len())
                                     break
                                 }
                             }
                         }
-                    } else if kind == TCP_MSG_PING && copy_n >= 8u64 {
+                    } else if kind == TCP_MSG_PING && plen >= 8u64 {
                         let _ = tcp_send_frame(cs[ci].fd, TCP_MSG_PONG, msg_bytes, 8u64)
-                    } else if kind == TCP_MSG_PONG && copy_n >= 8u64 {
+                    } else if kind == TCP_MSG_PONG && plen >= 8u64 {
                         let r = gota.net.ByteReader.new(8u64)
                         let sent_ns = r.read_u64(msg_bytes)
                         if now_ns >= sent_ns {
@@ -834,20 +939,25 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                         }
                     } else if kind == TCP_MSG_GOODBYE {
                         closed_conn = true
-                        reason = if copy_n >= 1u64 { msg_bytes[0] } else { 0u8 }
+                        reason = if plen >= 1u64 { msg_bytes[0] } else { 0u8 }
                     }
                 }
 
-                if !closed_conn && cs[ci].welcomed {
-                    if now_ns > cs[ci].last_seen_ns && (now_ns - cs[ci].last_seen_ns) > to_ns {
+                if !closed_conn {
+                    if cs[ci].welcomed {
+                        if now_ns > cs[ci].last_seen_ns && (now_ns - cs[ci].last_seen_ns) > to_ns {
+                            closed_conn = true
+                            reason = gota.net.LeaveReason.TimedOut.to_u8()
+                        } else if now_ns >= cs[ci].last_ping_ns + hb_ns {
+                            cs[ci].last_ping_ns = now_ns
+                            let pb = [0u8; 8]
+                            let pw = gota.net.ByteWriter.new()
+                            pw.write_u64(mut pb, now_ns)
+                            let _ = tcp_send_frame(cs[ci].fd, TCP_MSG_PING, pb, 8u64)
+                        }
+                    } else if now_ns > cs[ci].connected_ns && (now_ns - cs[ci].connected_ns) > hs_to_ns {
                         closed_conn = true
                         reason = gota.net.LeaveReason.TimedOut.to_u8()
-                    } else if now_ns >= cs[ci].last_ping_ns + hb_ns {
-                        cs[ci].last_ping_ns = now_ns
-                        let pb = [0u8; 8]
-                        let pw = gota.net.ByteWriter.new()
-                        pw.write_u64(mut pb, now_ns)
-                        let _ = tcp_send_frame(cs[ci].fd, TCP_MSG_PING, pb, 8u64)
                     }
                 }
 
@@ -875,8 +985,10 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                         }
                     }
                     if drop_me {
-                        left_pids.push(c.peer_id)
-                        left_rs.push(my_r)
+                        if c.welcomed {
+                            left_pids.push(c.peer_id)
+                            left_rs.push(my_r)
+                        }
                         close_sock(move c.fd)
                     } else {
                         kept.push(move c)
@@ -911,6 +1023,7 @@ priv fn NetTransport.poll_host(mut t: NetTransport) needs { std.sys.Net } {
                 udp_port
                 clients: move next_clients
                 next_peer_id: npid
+                rng: hrng
             }, false)
         }
         other => {
@@ -930,13 +1043,14 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
     match move cur_role {
         .Client {
             tcp_fd, udp_fd, connecting, welcomed, rx, host_ip, host_udp_addr,
-            has_host_udp, udp_port, rtt_ms, last_seen_ns, last_ping_ns, peers,
+            has_host_udp, udp_port, udp_token, rtt_ms, last_seen_ns, last_ping_ns, peers,
         } => {
             let is_conn = connecting
             let is_wel = welcomed
             let rbuf = move rx
             let h_udp = host_udp_addr
             let has_h_udp = has_host_udp
+            let c_udp_tok = udp_token
             let cur_rtt = rtt_ms
             let lseen = last_seen_ns
             let lping = last_ping_ns
@@ -964,14 +1078,29 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
 
             if !is_conn && !disconnected {
                 let reading = true
+                let drained: u64 = 0u64
                 while reading {
-                    match (try std.sys.Net.recv_upto(tcp_fd, mut rbuf, 4096u64)) {
+                    if rbuf.len() > MAX_TCP_RX_BUF {
+                        disconnected = true
+                        break
+                    }
+                    if drained >= MAX_TCP_RX_BUF {
+                        break
+                    }
+                    let room = (MAX_TCP_RX_BUF + 1u64) - rbuf.len()
+                    let want = std.num.min(4096u64, room)
+                    match (try std.sys.Net.recv_upto(tcp_fd, mut rbuf, want)) {
                         .Ok(got) => {
                             if got == 0u64 {
                                 disconnected = true
                                 reading = false
                             } else {
+                                drained += got
                                 lseen = now_ns
+                                if rbuf.len() > MAX_TCP_RX_BUF {
+                                    disconnected = true
+                                    reading = false
+                                }
                             }
                         }
                         .Err(e) => {
@@ -990,17 +1119,22 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                     if rv.len < 3u64 { break }
                     let kind = rv[0]
                     let plen = (rv[1].to_u16() | (rv[2].to_u16() << 8)).to_u64()
+                    if plen > MAX_TCP_FRAME_BODY {
+                        disconnected = true
+                        break
+                    }
                     if rv.len < 3u64 + plen { break }
-                    let msg_bytes = [0u8; 4096]
-                    let copy_n = if plen < 4096u64 { plen } else { 4096u64 }
-                    for k in 0u64..copy_n { msg_bytes[k] = rv[3u64 + k] }
+                    let msg_vec = Vec.with_capacity<u8>(plen)
+                    for k in 0u64..plen { msg_vec.push(rv[3u64 + k]) }
                     consume_rx_prefix(mut rbuf, 3u64 + plen)
+                    let msg_bytes = msg_vec.view_of()
 
                     if kind == TCP_MSG_WELCOME {
-                        let r = gota.net.ByteReader.new(copy_n)
+                        let r = gota.net.ByteReader.new(plen)
                         t.local_peer_id = r.read_u32(msg_bytes)
                         t.host_peer_id = r.read_u32(msg_bytes)
                         let h_udp_port = r.read_u16(msg_bytes)
+                        c_udp_tok = r.read_u64(msg_bytes)
                         t.lobby_open = r.read_bool(msg_bytes)
                         t.max_players = r.read_u8(msg_bytes)
                         let mlen = r.read_u8(msg_bytes).to_u64()
@@ -1020,10 +1154,10 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                         }
                         is_wel = true
                         t.state = .Connected
-                        if h_udp_port > 0u16 {
+                        if h_udp_port > 0u16 && c_udp_tok != 0u64 {
                             h_udp = std.sys.SocketAddr.v4(host_ip, h_udp_port)
                             has_h_udp = true
-                            send_udp_hello(udp_fd, h_udp, t.local_peer_id)
+                            send_udp_hello(udp_fd, h_udp, t.local_peer_id, c_udp_tok)
                         }
                         let pb = [0u8; 8]
                         let pw = gota.net.ByteWriter.new()
@@ -1031,7 +1165,7 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                         let _ = tcp_send_frame(tcp_fd, TCP_MSG_PING, pb, 8u64)
                         lping = now_ns
                     } else if kind == TCP_MSG_PEER_JOINED {
-                        let r = gota.net.ByteReader.new(copy_n)
+                        let r = gota.net.ByteReader.new(plen)
                         let pid = r.read_u32(msg_bytes)
                         let ih = r.read_bool(msg_bytes)
                         let nlen = r.read_u8(msg_bytes).to_u64()
@@ -1039,8 +1173,8 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                         dn.len = r.read_bytes(msg_bytes, mut dn.data, if nlen < 32u64 { nlen } else { 32u64 }).to_u32()
                         plist.push(RemotePeerInfo { peer_id: pid, is_host: ih, display_name: dn, rtt_ms: cur_rtt })
                         t.pending_events.push(.PeerJoined { peer_id: pid, is_host: ih, display_name: dn })
-                    } else if kind == TCP_MSG_PEER_LEFT && copy_n >= 5u64 {
-                        let r = gota.net.ByteReader.new(copy_n)
+                    } else if kind == TCP_MSG_PEER_LEFT && plen >= 5u64 {
+                        let r = gota.net.ByteReader.new(plen)
                         let pid = r.read_u32(msg_bytes)
                         let rsn = r.read_u8(msg_bytes)
                         let next_list: Vec<RemotePeerInfo> = []
@@ -1052,7 +1186,7 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                         plist = move next_list
                         t.pending_events.push(.PeerLeft { peer_id: pid, reason: gota.net.LeaveReason.from_u8(rsn) })
                     } else if kind == TCP_MSG_LOBBY_META {
-                        let r = gota.net.ByteReader.new(copy_n)
+                        let r = gota.net.ByteReader.new(plen)
                         let op = r.read_bool(msg_bytes)
                         let pc = r.read_u8(msg_bytes)
                         let mp = r.read_u8(msg_bytes)
@@ -1069,18 +1203,17 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                             max_players: mp
                             meta
                         })
-                    } else if kind == TCP_MSG_RELIABLE_PKT && copy_n >= 9u64 {
-                        let r = gota.net.ByteReader.new(copy_n)
+                    } else if kind == TCP_MSG_RELIABLE_PKT && plen >= RELIABLE_HEADER_BYTES {
+                        let r = gota.net.ByteReader.new(plen)
                         let from_pid = r.read_u32(msg_bytes)
                         let _ = r.read_u8(msg_bytes)
                         let _ = r.read_u32(msg_bytes)
-                        let pl = copy_n - 9u64
-                        let pay = [0u8; 4096]
-                        let got = r.read_bytes(msg_bytes, mut pay, pl)
-                        t.queue_packet(from_pid, .Reliable, pay, got)
-                    } else if kind == TCP_MSG_PING && copy_n >= 8u64 {
+                        let pl = plen - RELIABLE_HEADER_BYTES
+                        let pay = msg_bytes[RELIABLE_HEADER_BYTES..plen]
+                        t.queue_packet(from_pid, .Reliable, pay, pl)
+                    } else if kind == TCP_MSG_PING && plen >= 8u64 {
                         let _ = tcp_send_frame(tcp_fd, TCP_MSG_PONG, msg_bytes, 8u64)
-                    } else if kind == TCP_MSG_PONG && copy_n >= 8u64 {
+                    } else if kind == TCP_MSG_PONG && plen >= 8u64 {
                         let r = gota.net.ByteReader.new(8u64)
                         let sent_ns = r.read_u64(msg_bytes)
                         if now_ns >= sent_ns {
@@ -1091,42 +1224,67 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                     }
                 }
 
-                let dgram = std.bytes.Bytes.with_capacity(1600u64)
-                let reading_udp = true
-                while reading_udp {
+                let dgram = std.bytes.Bytes.with_capacity(MAX_UDP_DATAGRAM + 64u64)
+                let udp_count: u32 = 0u32
+                while udp_count < MAX_UDP_DGRAMS_PER_POLL {
                     dgram.clear()
-                    match (try std.sys.Net.recv_from(udp_fd, mut dgram, 1600u64)) {
+                    match (try std.sys.Net.recv_from(udp_fd, mut dgram, MAX_UDP_DATAGRAM)) {
                         .Ok(info) => {
+                            udp_count += 1u32
+                            if !is_wel || !has_h_udp || c_udp_tok == 0u64 || info.addr != h_udp {
+                                continue
+                            }
                             let v = dgram.view_of()
-                            if info.len >= 11u64 && v[0] == UDP_MAGIC && v[1] == UDP_KIND_PKT {
-                                let r = gota.net.ByteReader.new(info.len)
-                                let _ = r.read_u8(v)
-                                let _ = r.read_u8(v)
-                                let from_pid = r.read_u32(v)
-                                let _ = r.read_u8(v)
-                                let _ = r.read_u32(v)
-                                let pl = info.len - 11u64
-                                let pay = [0u8; 1500]
-                                let got = r.read_bytes(v, mut pay, pl)
+                            if info.len < UDP_PKT_HEADER_BYTES || v[0] != UDP_MAGIC || v[1] != UDP_KIND_PKT {
+                                continue
+                            }
+                            let r = gota.net.ByteReader.new(info.len)
+                            let _ = r.read_u8(v)
+                            let _ = r.read_u8(v)
+                            let from_pid = r.read_u32(v)
+                            let tok = r.read_u64(v)
+                            let _ = r.read_u8(v)
+                            let _ = r.read_u32(v)
+                            if tok != c_udp_tok || from_pid == t.local_peer_id {
+                                continue
+                            }
+                            let known_sender = from_pid == t.host_peer_id
+                            if !known_sender {
+                                for pi in 0u64..plist.len() {
+                                    if plist[pi].peer_id == from_pid {
+                                        known_sender = true
+                                        break
+                                    }
+                                }
+                            }
+                            if !known_sender {
+                                continue
+                            }
+                            let pl = info.len - UDP_PKT_HEADER_BYTES
+                            if pl <= MAX_UDP_PAYLOAD {
                                 lseen = now_ns
-                                t.queue_packet(from_pid, .Unreliable, pay, got)
+                                t.queue_packet(from_pid, .Unreliable, v[UDP_PKT_HEADER_BYTES..info.len], pl)
                             }
                         }
                         .Err(_) => {
-                            reading_udp = false
+                            break
                         }
                     }
                 }
 
-                if !disconnected && is_wel {
-                    if now_ns > lseen && (now_ns - lseen) > to_ns {
+                if !disconnected {
+                    if is_wel {
+                        if now_ns > lseen && (now_ns - lseen) > to_ns {
+                            disconnected = true
+                        } else if now_ns >= lping + hb_ns {
+                            lping = now_ns
+                            let pb = [0u8; 8]
+                            let pw = gota.net.ByteWriter.new()
+                            pw.write_u64(mut pb, now_ns)
+                            let _ = tcp_send_frame(tcp_fd, TCP_MSG_PING, pb, 8u64)
+                        }
+                    } else if now_ns > lseen && (now_ns - lseen) > to_ns {
                         disconnected = true
-                    } else if now_ns >= lping + hb_ns {
-                        lping = now_ns
-                        let pb = [0u8; 8]
-                        let pw = gota.net.ByteWriter.new()
-                        pw.write_u64(mut pb, now_ns)
-                        let _ = tcp_send_frame(tcp_fd, TCP_MSG_PING, pb, 8u64)
                     }
                 }
             }
@@ -1155,6 +1313,7 @@ priv fn NetTransport.poll_client(mut t: NetTransport) needs { std.sys.Net } {
                     host_udp_addr: h_udp
                     has_host_udp: has_h_udp
                     udp_port
+                    udp_token: c_udp_tok
                     rtt_ms: cur_rtt
                     last_seen_ns: lseen
                     last_ping_ns: lping
@@ -1262,51 +1421,121 @@ priv fn NetTransport.send_outbox_packet(
         .Host => (2u8, t.host_peer_id)
     }
 
-    match t.role {
-        .Host { udp_fd, clients, .. } => {
-            if tk == 2u8 { return }
-            if channel is .Reliable {
-                let buf = [0u8; 4096]
-                let w = gota.net.ByteWriter.new()
-                w.write_u32(mut buf, t.local_peer_id)
-                w.write_u8(mut buf, tk)
-                w.write_u32(mut buf, tp)
-                w.write_bytes(mut buf, payload, payload_len)
-                if !w.overflowed {
-                    for i in 0u64..clients.len() {
-                        if !clients[i].welcomed { continue }
-                        if tk == 1u8 || (tk == 0u8 && clients[i].peer_id == tp) {
-                            let _ = tcp_send_frame(clients[i].fd, TCP_MSG_RELIABLE_PKT, buf, w.pos)
+    let cur_role = move t.role
+    t.role = .Idle
+    match move cur_role {
+        .Host { listener, udp_fd, tcp_port, udp_port, clients, next_peer_id, rng } => {
+            let cs = move clients
+            if tk != 2u8 {
+                if channel is .Reliable {
+                    let frame = build_reliable_frame_body(t.local_peer_id, tk, tp, payload, payload_len)
+                    for i in 0u64..cs.len() {
+                        if !cs[i].welcomed { continue }
+                        if tk == 1u8 || (tk == 0u8 && cs[i].peer_id == tp) {
+                            let _ = tcp_send_frame(cs[i].fd, TCP_MSG_RELIABLE_PKT, frame.view_of(), frame.len())
+                        }
+                    }
+                } else {
+                    let need_udp_bind = for i in 0u64..cs.len() {
+                        if cs[i].welcomed && !cs[i].has_udp_addr {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if need_udp_bind {
+                        t.drain_host_udp(udp_fd, std.perf.now_ns(), mut cs)
+                    }
+                    for i in 0u64..cs.len() {
+                        if !cs[i].welcomed || !cs[i].has_udp_addr { continue }
+                        if tk == 1u8 || (tk == 0u8 && cs[i].peer_id == tp) {
+                            let _ = send_udp_datagram(udp_fd, cs[i].udp_addr, t.local_peer_id, cs[i].udp_token, tk, tp, payload, payload_len)
                         }
                     }
                 }
-            } else {
-                for i in 0u64..clients.len() {
-                    if !clients[i].welcomed || !clients[i].has_udp_addr { continue }
-                    if tk == 1u8 || (tk == 0u8 && clients[i].peer_id == tp) {
-                        send_udp_datagram(udp_fd, clients[i].udp_addr, t.local_peer_id, tk, tp, payload, payload_len)
-                    }
-                }
             }
+            t.replace_role(.Host {
+                listener: move listener
+                udp_fd: move udp_fd
+                tcp_port
+                udp_port
+                clients: move cs
+                next_peer_id
+                rng
+            }, false)
         }
-        .Client { tcp_fd, udp_fd, welcomed, host_udp_addr, has_host_udp, .. } => {
-            if !welcomed { return }
-            if channel is .Reliable {
-                let buf = [0u8; 4096]
-                let w = gota.net.ByteWriter.new()
-                w.write_u32(mut buf, t.local_peer_id)
-                w.write_u8(mut buf, tk)
-                w.write_u32(mut buf, tp)
-                w.write_bytes(mut buf, payload, payload_len)
-                if !w.overflowed {
-                    let _ = tcp_send_frame(tcp_fd, TCP_MSG_RELIABLE_PKT, buf, w.pos)
+        .Client {
+            tcp_fd, udp_fd, connecting, welcomed, rx, host_ip, host_udp_addr,
+            has_host_udp, udp_port, udp_token, rtt_ms, last_seen_ns, last_ping_ns, peers,
+        } => {
+            if welcomed {
+                if channel is .Reliable {
+                    let frame = build_reliable_frame_body(t.local_peer_id, tk, tp, payload, payload_len)
+                    let _ = tcp_send_frame(tcp_fd, TCP_MSG_RELIABLE_PKT, frame.view_of(), frame.len())
+                } else if has_host_udp && udp_token != 0u64 {
+                    let _ = send_udp_datagram(udp_fd, host_udp_addr, t.local_peer_id, udp_token, tk, tp, payload, payload_len)
                 }
-            } else if has_host_udp {
-                send_udp_datagram(udp_fd, host_udp_addr, t.local_peer_id, tk, tp, payload, payload_len)
             }
+            t.replace_role(.Client {
+                tcp_fd: move tcp_fd
+                udp_fd: move udp_fd
+                connecting
+                welcomed
+                rx: move rx
+                host_ip
+                host_udp_addr
+                has_host_udp
+                udp_port
+                udp_token
+                rtt_ms
+                last_seen_ns
+                last_ping_ns
+                peers: move peers
+            }, false)
         }
         .Idle => {}
     }
+}
+
+priv fn NetTransport.flush_send_packet(
+    mut t: NetTransport,
+    outbox: gota.net.NetOutbox,
+    target: gota.net.PeerTarget,
+    channel: gota.net.Channel,
+    payload_offset: u32,
+    payload_len: u32,
+) needs { std.sys.Net } {
+    let plen = payload_len.to_u64()
+    let max_len = match channel {
+        .Reliable => MAX_RELIABLE_PAYLOAD
+        .Unreliable => MAX_UDP_PAYLOAD
+    }
+    if plen > max_len {
+        let msg = match channel {
+            .Reliable => "Reliable payload exceeds max packet size"
+            .Unreliable => "Unreliable payload exceeds UDP datagram limit"
+        }
+        t.pending_events.push(.ErrorRaised {
+            code: 413u16
+            detail: gota.net.FixedBytes64.from_str(msg)
+        })
+        return
+    }
+    if plen == 0u64 {
+        let empty: [u8; 0] = []
+        t.send_outbox_packet(target, channel, empty, 0u64)
+        return
+    }
+    let tmp = Vec.filled<u8>(plen, 0u8)
+    let got = outbox.read_payload(payload_offset, payload_len, mut tmp.slice_mut(0u64, plen)).to_u64()
+    if got != plen {
+        t.pending_events.push(.ErrorRaised {
+            code: 400u16
+            detail: gota.net.FixedBytes64.from_str("Outbox payload range invalid or truncated")
+        })
+        return
+    }
+    t.send_outbox_packet(target, channel, tmp.view_of(), got)
 }
 
 priv fn NetTransport.apply_lobby_meta(
@@ -1367,9 +1596,7 @@ pub fn NetTransport.flush(mut t: NetTransport, outbox: gota.net.NetOutbox) needs
                 }
             }
             .SendPacket { target, channel, payload_offset, payload_len } => {
-                let tmp = [0u8; 4096]
-                let got = outbox.read_payload(payload_offset, payload_len, mut tmp).to_u64()
-                t.send_outbox_packet(target, channel, tmp, got)
+                t.flush_send_packet(outbox, target, channel, payload_offset, payload_len)
             }
             .CopyToClipboard { text } => {
                 t.clipboard_buf = fixed192_to_str(text)
@@ -1411,9 +1638,7 @@ pub fn NetTransport.flush_with_window(
                 }
             }
             .SendPacket { target, channel, payload_offset, payload_len } => {
-                let tmp = [0u8; 4096]
-                let got = outbox.read_payload(payload_offset, payload_len, mut tmp).to_u64()
-                t.send_outbox_packet(target, channel, tmp, got)
+                t.flush_send_packet(outbox, target, channel, payload_offset, payload_len)
             }
             .CopyToClipboard { text } => {
                 t.clipboard_buf = fixed192_to_str(text)

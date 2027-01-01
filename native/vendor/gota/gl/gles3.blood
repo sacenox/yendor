@@ -12,7 +12,9 @@ pub struct Gl {
     pub is_desktop_gl: bool
     priv get_error_fp: u64
     priv get_string_fp: u64
+    priv get_stringi_fp: u64
     priv get_integerv_fp: u64
+    priv get_floatv_fp: u64
     priv enable_fp: u64
     priv disable_fp: u64
     priv viewport_fp: u64
@@ -171,11 +173,14 @@ priv fn load_gl_table(gpa: u64, lib: u64, is_wgl: bool, lib_name: str) -> Gl nee
     let tex_storage_2d_fp = load_proc_opt(gpa, lib, is_wgl, "glTexStorage2D")
     let tex_storage_3d_fp = load_proc_opt(gpa, lib, is_wgl, "glTexStorage3D")
     let invalidate_framebuffer_fp = load_proc_opt(gpa, lib, is_wgl, "glInvalidateFramebuffer")
+    let get_stringi_fp = load_proc_opt(gpa, lib, is_wgl, "glGetStringi")
     Gl {
         is_desktop_gl: is_wgl
         get_error_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetError")?
         get_string_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetString")?
+        get_stringi_fp
         get_integerv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetIntegerv")?
+        get_floatv_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glGetFloatv")?
         enable_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glEnable")?
         disable_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glDisable")?
         viewport_fp: load_proc_with(gpa, lib, is_wgl, lib_name, "glViewport")?
@@ -301,6 +306,44 @@ pub fn Gl.get_integer(gl: Gl, pname: u32) -> i32 needs { std.Unsafe, GlSys } {
     let out: i32 = 0
     GlSys.gl_get_integerv(gl.get_integerv_fp, pname, mut out)
     out
+}
+pub fn Gl.get_float(gl: Gl, pname: u32) -> f32 needs { std.Unsafe, GlSys } {
+    let out: f32 = 0.0f32
+    GlSys.gl_get_floatv(gl.get_floatv_fp, pname, mut out)
+    out
+}
+pub fn Gl.has_extension(gl: Gl, ext_name: str) -> bool needs { std.Unsafe, GlSys } {
+    if gl.get_stringi_fp != 0u64 {
+        let count = gl.get_integer(GL_NUM_EXTENSIONS)
+        if count > 0 {
+            let n = count.to_u32()
+            for i in 0u32..n {
+                let s = read_cstr(GlSys.gl_get_stringi(gl.get_stringi_fp, GL_EXTENSIONS, i))
+                if s == ext_name {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+    if gl.is_desktop_gl {
+        return false
+    }
+    let all = gl.get_gl_string(GL_EXTENSIONS)
+    let parts = all.split(" ")
+    for i in 0u64..parts.len() {
+        if parts[i] == ext_name {
+            return true
+        }
+    }
+    false
+}
+pub fn Gl.query_max_anisotropy(gl: Gl) -> f32 needs { std.Unsafe, GlSys } {
+    if !gl.has_extension("GL_EXT_texture_filter_anisotropic") && !gl.has_extension("GL_ARB_texture_filter_anisotropic") {
+        return 1.0f32
+    }
+    let raw = gl.get_float(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+    std.f32.clamp(raw, 1.0f32, 8.0f32)
 }
 pub fn Gl.enable(gl: Gl, cap: u32) needs { std.Unsafe, GlSys } { GlSys.gl_enable(gl.enable_fp, cap) }
 pub fn Gl.disable(gl: Gl, cap: u32) needs { std.Unsafe, GlSys } { GlSys.gl_disable(gl.disable_fp, cap) }
@@ -560,9 +603,81 @@ pub fn Gl.draw_elements_instanced(gl: Gl, mode: u32, count: i32, gl_type: u32, o
     GlSys.gl_draw_elements_instanced(gl.draw_elements_instanced_fp, mode, count, gl_type, offset, instance_count)
 }
 
+priv fn is_glsl_ident_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8)
+        || (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+        || b == 95u8
+}
+
+priv fn glsl_uses_ident(source: str, ident: str) -> bool {
+    let slen = source.len()
+    let ilen = ident.len()
+    if ilen == 0u64 || slen < ilen {
+        return false
+    }
+    let last = slen - ilen
+    let i: u64 = 0u64
+    while i <= last {
+        let matched = for j in 0u64..ilen {
+            if source.byte(i + j) != ident.byte(j) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched {
+            let before_ok = i == 0u64 || !is_glsl_ident_byte(source.byte(i - 1u64))
+            let after_pos = i + ilen
+            let after_ok = after_pos >= slen || !is_glsl_ident_byte(source.byte(after_pos))
+            if before_ok && after_ok {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv const GLSL_HELPER_PACK_HALF: str = "uint _gota_f32_to_f16(float val) {\n    uint bits = floatBitsToUint(val);\n    uint sign = (bits >> 16u) & 0x8000u;\n    uint exp = (bits >> 23u) & 0xFFu;\n    uint mant = bits & 0x7FFFFFu;\n    if (exp == 0xFFu) {\n        return sign | 0x7C00u | (mant != 0u ? (0x0200u | (mant >> 13u)) : 0u);\n    }\n    int h_exp = int(exp) - 127 + 15;\n    if (h_exp >= 31) {\n        return sign | 0x7C00u;\n    }\n    if (h_exp <= 0) {\n        if (h_exp < -10) {\n            return sign;\n        }\n        uint m = (mant | 0x800000u) >> uint(14 - h_exp);\n        return sign | m;\n    }\n    uint round_bit = (mant >> 12u) & 1u;\n    uint h = sign | (uint(h_exp) << 10u) | (mant >> 13u);\n    return h + round_bit;\n}\nuint packHalf2x16(vec2 v) {\n    return _gota_f32_to_f16(v.x) | (_gota_f32_to_f16(v.y) << 16u);\n}\n"
+
+priv const GLSL_HELPER_UNPACK_HALF: str = "float _gota_f16_to_f32(uint h) {\n    uint sign = (h & 0x8000u) << 16u;\n    uint exp = (h >> 10u) & 0x1Fu;\n    uint mant = h & 0x3FFu;\n    if (exp == 0u) {\n        if (mant == 0u) {\n            return uintBitsToFloat(sign);\n        }\n        int e = -14;\n        while ((mant & 0x400u) == 0u) {\n            mant <<= 1u;\n            e -= 1;\n        }\n        mant &= 0x3FFu;\n        return uintBitsToFloat(sign | (uint(e + 127) << 23u) | (mant << 13u));\n    }\n    if (exp == 31u) {\n        return uintBitsToFloat(sign | 0x7F800000u | (mant << 13u));\n    }\n    return uintBitsToFloat(sign | ((exp + 112u) << 23u) | (mant << 13u));\n}\nvec2 unpackHalf2x16(uint p) {\n    return vec2(_gota_f16_to_f32(p & 0xFFFFu), _gota_f16_to_f32((p >> 16u) & 0xFFFFu));\n}\n"
+
+priv const GLSL_HELPER_PACK_SNORM: str = "uint packSnorm2x16(vec2 v) {\n    ivec2 i = ivec2(round(clamp(v, -1.0, 1.0) * 32767.0));\n    return (uint(i.x) & 0xFFFFu) | ((uint(i.y) & 0xFFFFu) << 16u);\n}\n"
+
+priv const GLSL_HELPER_UNPACK_SNORM: str = "vec2 unpackSnorm2x16(uint p) {\n    ivec2 i = ivec2(int(p << 16u) >> 16, int(p) >> 16);\n    return clamp(vec2(i) / 32767.0, -1.0, 1.0);\n}\n"
+
+priv const GLSL_HELPER_PACK_UNORM: str = "uint packUnorm2x16(vec2 v) {\n    uvec2 u = uvec2(round(clamp(v, 0.0, 1.0) * 65535.0));\n    return (u.x & 0xFFFFu) | ((u.y & 0xFFFFu) << 16u);\n}\n"
+
+priv const GLSL_HELPER_UNPACK_UNORM: str = "vec2 unpackUnorm2x16(uint p) {\n    return vec2(float(p & 0xFFFFu), float((p >> 16u) & 0xFFFFu)) / 65535.0;\n}\n"
+
+priv fn glsl330_packing_helpers_len(source: str) -> u64 {
+    let total: u64 = 0u64
+    if glsl_uses_ident(source, "packHalf2x16") { total += GLSL_HELPER_PACK_HALF.len() }
+    if glsl_uses_ident(source, "unpackHalf2x16") { total += GLSL_HELPER_UNPACK_HALF.len() }
+    if glsl_uses_ident(source, "packSnorm2x16") { total += GLSL_HELPER_PACK_SNORM.len() }
+    if glsl_uses_ident(source, "unpackSnorm2x16") { total += GLSL_HELPER_UNPACK_SNORM.len() }
+    if glsl_uses_ident(source, "packUnorm2x16") { total += GLSL_HELPER_PACK_UNORM.len() }
+    if glsl_uses_ident(source, "unpackUnorm2x16") { total += GLSL_HELPER_UNPACK_UNORM.len() }
+    total
+}
+
+priv fn push_glsl330_packing_helpers(mut out: std.bytes.Bytes, source: str) {
+    if glsl_uses_ident(source, "packHalf2x16") { out.push_str(GLSL_HELPER_PACK_HALF) }
+    if glsl_uses_ident(source, "unpackHalf2x16") { out.push_str(GLSL_HELPER_UNPACK_HALF) }
+    if glsl_uses_ident(source, "packSnorm2x16") { out.push_str(GLSL_HELPER_PACK_SNORM) }
+    if glsl_uses_ident(source, "unpackSnorm2x16") { out.push_str(GLSL_HELPER_UNPACK_SNORM) }
+    if glsl_uses_ident(source, "packUnorm2x16") { out.push_str(GLSL_HELPER_PACK_UNORM) }
+    if glsl_uses_ident(source, "unpackUnorm2x16") { out.push_str(GLSL_HELPER_UNPACK_UNORM) }
+}
+
 pub fn translate_glsl_es300_to_330_core(source: str) -> str {
     let lines = source.split("\n")
-    let out = std.bytes.Bytes.with_capacity(source.len() + 16u64)
+    let helpers_len = glsl330_packing_helpers_len(source)
+    let has_helpers = helpers_len > 0u64
+    let seen_es300 = false
+    let injected = false
+    let out = std.bytes.Bytes.with_capacity(source.len() + helpers_len + 32u64)
     for i in 0u64..lines.len() {
         if i > 0u64 {
             out.push_byte(10u8)
@@ -570,17 +685,30 @@ pub fn translate_glsl_es300_to_330_core(source: str) -> str {
         let line = lines[i]
         let trimmed = line.trim()
         if trimmed == "#version 300 es" || trimmed.starts_with("#version 300 es ") {
+            seen_es300 = true
             out.push_str("#version 330 core")
         } else if trimmed.starts_with("precision ") && trimmed.ends_with(";") {
             let rest = trimmed[10u64..trimmed.len()].trim()
             if rest.starts_with("highp ") || rest.starts_with("mediump ") || rest.starts_with("lowp ") {
                 out.push_str("")
             } else {
+                if seen_es300 && has_helpers && !injected {
+                    push_glsl330_packing_helpers(mut out, source)
+                    injected = true
+                }
                 out.push_str(line)
             }
+        } else if seen_es300 && has_helpers && !injected && !trimmed.starts_with("#extension ") && trimmed.len() > 0u64 {
+            push_glsl330_packing_helpers(mut out, source)
+            injected = true
+            out.push_str(line)
         } else {
             out.push_str(line)
         }
+    }
+    if seen_es300 && has_helpers && !injected {
+        out.push_byte(10u8)
+        push_glsl330_packing_helpers(mut out, source)
     }
     try { out.to_str()? } catch { std.Malformed { .. } => source.clone() }
 }

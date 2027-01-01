@@ -4,6 +4,9 @@ pub const MAX_MESHES: u64 = 64
 pub const MAX_ASSETS: u64 = 128
 pub const MAX_LIGHTS_3D: u64 = 16
 pub const SHADOW_MAP_SIZE: u32 = 2048
+pub const BLOOM_MIPS: u64 = 5
+pub const ENV_CUBE_SIZE: u32 = 128
+pub const ENV_CUBE_MIPS: i32 = 5
 
 @derive(Copy)
 priv struct MeshSlot {
@@ -71,6 +74,64 @@ priv struct LitProgLocs {
     pub u_emissive_factor: i32
     pub u_mat_pbr: i32
     pub u_normal_info: i32
+    pub u_occlusion_strength: i32
+}
+
+@derive(Copy)
+priv struct EnvFaceLocs {
+    pub prog: u32
+    pub u_face: i32
+    pub u_zenith: i32
+    pub u_horizon: i32
+    pub u_nadir: i32
+    pub u_key_dir: i32
+    pub u_key_color: i32
+}
+
+@derive(Copy)
+priv struct EnvPrefilterLocs {
+    pub prog: u32
+    pub u_env_src: i32
+    pub u_face: i32
+    pub u_roughness: i32
+}
+
+@derive(Copy)
+priv struct SsaoLocs {
+    pub prog: u32
+    pub u_depth_tex: i32
+    pub u_inv_vp: i32
+    pub u_vp: i32
+    pub u_cam_pos: i32
+    pub u_inv_full_res: i32
+    pub u_params: i32
+}
+
+@derive(Copy)
+priv struct SsaoBlurLocs {
+    pub prog: u32
+    pub u_ssao_tex: i32
+    pub u_depth_tex: i32
+    pub u_dir: i32
+    pub u_inv_vp: i32
+    pub u_cam_pos: i32
+}
+
+@derive(Copy)
+priv struct BloomDownLocs {
+    pub prog: u32
+    pub u_tex: i32
+    pub u_texel_size: i32
+    pub u_threshold: i32
+    pub u_use_karis: i32
+}
+
+@derive(Copy)
+priv struct BloomUpLocs {
+    pub prog: u32
+    pub u_tex: i32
+    pub u_texel_size: i32
+    pub u_weight: i32
 }
 
 @derive(Copy)
@@ -85,12 +146,12 @@ priv struct SkyProgLocs {
     pub u_sun_rgb_mist: i32
 }
 
-@derive(Copy)
 priv struct Post3dCompLocs {
     pub prog: u32
     pub u_scene_tex: i32
     pub u_bloom_tex: i32
     pub u_depth_tex: i32
+    pub u_ssao_tex: i32
     pub u_inv_res: i32
     pub u_resolution: i32
     pub u_time: i32
@@ -101,13 +162,16 @@ priv struct Post3dCompLocs {
     pub u_outline_color: i32
     pub u_post_grade: i32
     pub u_post_analog: i32
+    pub u_ssao_mode: i32
+    pub u_tonemap_mode: i32
 }
 
 pub struct Renderer3D {
     pub width: u32
     pub height: u32
-    priv bloom_w: u32
-    priv bloom_h: u32
+    pub max_aniso: f32
+    priv ssao_w: u32
+    priv ssao_h: u32
     priv frame_counter: u64
 
     priv shadow_static: ShadowProgLocs
@@ -121,8 +185,12 @@ pub struct Renderer3D {
     priv glb_inst_3d: LitProgLocs
     priv glb_skin_3d: LitProgLocs
     priv sky: SkyProgLocs
-    priv bloom_extract: BloomExtractLocs
-    priv bloom_blur: BloomBlurLocs
+    priv env_face: EnvFaceLocs
+    priv env_prefilter: EnvPrefilterLocs
+    priv ssao: SsaoLocs
+    priv ssao_blur: SsaoBlurLocs
+    priv bloom_down: BloomDownLocs
+    priv bloom_up: BloomUpLocs
     priv post_3d: Post3dCompLocs
     priv ui_quad: UiProgLocs
     priv ui_sprite: UiProgLocs
@@ -142,10 +210,19 @@ pub struct Renderer3D {
     priv scene_depth_tex: u32
     priv shadow_fbo: u32
     priv shadow_tex: u32
-    priv bloom_fbo_a: u32
-    priv bloom_tex_a: u32
-    priv bloom_fbo_b: u32
-    priv bloom_tex_b: u32
+    priv env_fbo: u32
+    priv env_src_cube: u32
+    priv env_prefilter_cube: u32
+    priv env_cube_baked: bool
+    priv last_baked_env: [f32; 15]
+    priv bloom_fbos: [u32; 5]
+    priv bloom_texs: [u32; 5]
+    priv bloom_ws: [u32; 5]
+    priv bloom_hs: [u32; 5]
+    priv ssao_fbo_a: u32
+    priv ssao_tex_a: u32
+    priv ssao_fbo_b: u32
+    priv ssao_tex_b: u32
 
     pub fallbacks: FallbackTextures
     priv textures: [TextureSlot; 32]
@@ -154,6 +231,10 @@ pub struct Renderer3D {
 
     priv cam_vp: [f32; 16]
     priv cam_inv_vp: [f32; 16]
+    priv world_cam_vp: [f32; 16]
+    priv world_cam_inv_vp: [f32; 16]
+    priv world_cam_pos: [f32; 3]
+    priv has_world_cam: bool
     priv cam_pos_time: [f32; 4]
     priv cam_key_dir_amb: [f32; 4]
     priv cam_exposure: f32
@@ -179,6 +260,9 @@ pub struct Renderer3D {
     priv outline_color: [f32; 3]
     priv post_grade: [f32; 4]
     priv post_analog: [f32; 4]
+    priv ssao_params: [f32; 4]
+    priv ssao_captured_before_clear: bool
+    priv tonemap_mode: i32
     priv world_tex_id: u32
     priv in_shadow_pass: bool
     priv using_scene_fbo: bool
@@ -208,12 +292,16 @@ priv fn query_lit_locs(gl: gota.gl.Gl, prog: u32) -> LitProgLocs needs { std.Uns
     let em = gl.get_uniform_location(prog, "uEmissiveMap")
     let nm = gl.get_uniform_location(prog, "uNormalMap")
     let sm = gl.get_uniform_location(prog, "uShadowMap")
+    let envm = gl.get_uniform_location(prog, "uEnvMap")
+    let occm = gl.get_uniform_location(prog, "uOcclusionMap")
     if wt >= 0 { gl.uniform1i(wt, 0) }
     if bm >= 0 { gl.uniform1i(bm, 0) }
     if mm >= 0 { gl.uniform1i(mm, 1) }
     if em >= 0 { gl.uniform1i(em, 2) }
     if nm >= 0 { gl.uniform1i(nm, 3) }
     if sm >= 0 { gl.uniform1i(sm, 4) }
+    if envm >= 0 { gl.uniform1i(envm, 5) }
+    if occm >= 0 { gl.uniform1i(occm, 6) }
     LitProgLocs {
         prog
         u_view_proj: gl.get_uniform_location(prog, "uViewProj")
@@ -248,7 +336,65 @@ priv fn query_lit_locs(gl: gota.gl.Gl, prog: u32) -> LitProgLocs needs { std.Uns
         u_emissive_factor: gl.get_uniform_location(prog, "uEmissiveFactor")
         u_mat_pbr: gl.get_uniform_location(prog, "uMatPbr")
         u_normal_info: gl.get_uniform_location(prog, "uNormalInfo")
+        u_occlusion_strength: gl.get_uniform_location(prog, "uOcclusionStrength")
     }
+}
+
+priv fn create_env_cubemap(gl: gota.gl.Gl, fbo: u32, mips: i32) -> u32 needs { std.Unsafe, gota.gl.GlSys } {
+    let tex = gl.create_texture()
+    gl.active_texture(gota.gl.GL_TEXTURE5)
+    gl.bind_texture(gota.gl.GL_TEXTURE_CUBE_MAP, tex)
+
+    let use_hdr = true
+    gl.tex_image_2d(gota.gl.GL_TEXTURE_CUBE_MAP_POSITIVE_X, 0, gota.gl.GL_RGBA16F.to_i32(), ENV_CUBE_SIZE.to_i32(), ENV_CUBE_SIZE.to_i32(), 0, gota.gl.GL_RGBA, gota.gl.GL_HALF_FLOAT, .None)
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, fbo)
+    gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_CUBE_MAP_POSITIVE_X, tex, 0)
+    if gl.check_framebuffer_status(gota.gl.GL_FRAMEBUFFER) != gota.gl.GL_FRAMEBUFFER_COMPLETE {
+        use_hdr = false
+    }
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, 0u32)
+
+    let ifmt = if use_hdr { gota.gl.GL_RGBA16F.to_i32() } else { gota.gl.GL_RGBA8.to_i32() }
+    let gtype = if use_hdr { gota.gl.GL_HALF_FLOAT } else { gota.gl.GL_UNSIGNED_BYTE }
+    let sz = ENV_CUBE_SIZE.to_i32()
+    let m: i32 = 0
+    while m < mips {
+        let f: u32 = 0u32
+        while f < 6u32 {
+            gl.tex_image_2d(gota.gl.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, m, ifmt, sz, sz, 0, gota.gl.GL_RGBA, gtype, .None)
+            f += 1u32
+        }
+        sz = if sz > 1 { sz / 2 } else { 1 }
+        m += 1
+    }
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_MIN_FILTER, gota.gl.GL_LINEAR_MIPMAP_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_LINEAR)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_WRAP_S, gota.gl.GL_CLAMP_TO_EDGE)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_WRAP_T, gota.gl.GL_CLAMP_TO_EDGE)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_WRAP_R, gota.gl.GL_CLAMP_TO_EDGE)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_BASE_LEVEL, 0)
+    gl.tex_parameteri(gota.gl.GL_TEXTURE_CUBE_MAP, gota.gl.GL_TEXTURE_MAX_LEVEL, mips - 1)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    tex
+}
+
+priv fn create_bloom_pyramid(gl: gota.gl.Gl, w: u32, h: u32) -> ([u32; 5], [u32; 5], [u32; 5], [u32; 5]) needs { std.Unsafe, gota.gl.GlSys } {
+    let fbos: [u32; 5] = [0u32; 5]
+    let texs: [u32; 5] = [0u32; 5]
+    let ws: [u32; 5] = [1u32; 5]
+    let hs: [u32; 5] = [1u32; 5]
+    let mw = w
+    let mh = h
+    for m in 0u64..BLOOM_MIPS {
+        mw = std.num.max(1u32, mw / 2u32)
+        mh = std.num.max(1u32, mh / 2u32)
+        let (f, t) = create_color_fbo(gl, mw, mh, true)
+        fbos[m] = f
+        texs[m] = t
+        ws[m] = mw
+        hs[m] = mh
+    }
+    (fbos, texs, ws, hs)
 }
 
 priv fn create_scene_fbo_3d(gl: gota.gl.Gl, w: u32, h: u32) -> (u32, u32, u32) needs { std.Unsafe, gota.gl.GlSys } {
@@ -367,8 +513,12 @@ pub fn Renderer3D.create(gl: gota.gl.Gl, width: u32, height: u32) -> Renderer3D 
 pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, shaders: ShaderHooks) -> Renderer3D needs { std.Unsafe, gota.gl.GlSys } fails { gota.gl.GlError } {
     let w = if width == 0u32 { 1u32 } else { width }
     let h = if height == 0u32 { 1u32 } else { height }
-    let bw = std.num.max(1u32, w / 2u32)
-    let bh = std.num.max(1u32, h / 2u32)
+    let sw = std.num.max(1u32, w / 2u32)
+    let sh = std.num.max(1u32, h / 2u32)
+    let max_aniso = gl.query_max_anisotropy()
+    if gl.is_desktop_gl {
+        gl.enable(gota.gl.GL_TEXTURE_CUBE_MAP_SEAMLESS)
+    }
 
     let shadow_static = query_shadow_locs(gl, gl.link_program(SHADOW_STATIC_VS, SHADOW_FS)?)
     let shadow_inst = query_shadow_locs(gl, gl.link_program(SHADOW_INST_VS, SHADOW_FS)?)
@@ -398,31 +548,96 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
         u_sun_rgb_mist: gl.get_uniform_location(sky_p, "uSkySunRgbMist")
     }
 
-    let be_p = gl.link_program(FULLSCREEN_VS, BLOOM_EXTRACT_FS)?
-    gl.use_program(be_p)
-    let be_tex = gl.get_uniform_location(be_p, "uSceneTex")
-    if be_tex >= 0 { gl.uniform1i(be_tex, 0) }
-    let bloom_extract = BloomExtractLocs { prog: be_p, u_scene_tex: be_tex, u_threshold: gl.get_uniform_location(be_p, "uThreshold") }
+    let ef_p = gl.link_program(FULLSCREEN_VS, ENV_FACE_FS)?
+    let env_face = EnvFaceLocs {
+        prog: ef_p
+        u_face: gl.get_uniform_location(ef_p, "uFace")
+        u_zenith: gl.get_uniform_location(ef_p, "uEnvZenith")
+        u_horizon: gl.get_uniform_location(ef_p, "uEnvHorizon")
+        u_nadir: gl.get_uniform_location(ef_p, "uEnvNadir")
+        u_key_dir: gl.get_uniform_location(ef_p, "uKeyDir")
+        u_key_color: gl.get_uniform_location(ef_p, "uKeyColor")
+    }
 
-    let bb_p = gl.link_program(FULLSCREEN_VS, BLOOM_BLUR_FS)?
-    gl.use_program(bb_p)
-    let bb_tex = gl.get_uniform_location(bb_p, "uTex")
-    if bb_tex >= 0 { gl.uniform1i(bb_tex, 0) }
-    let bloom_blur = BloomBlurLocs { prog: bb_p, u_tex: bb_tex, u_dir: gl.get_uniform_location(bb_p, "uDir") }
+    let ep_p = gl.link_program(FULLSCREEN_VS, ENV_PREFILTER_FS)?
+    gl.use_program(ep_p)
+    let ep_src = gl.get_uniform_location(ep_p, "uEnvSrc")
+    if ep_src >= 0 { gl.uniform1i(ep_src, 0) }
+    let env_prefilter = EnvPrefilterLocs {
+        prog: ep_p
+        u_env_src: ep_src
+        u_face: gl.get_uniform_location(ep_p, "uFace")
+        u_roughness: gl.get_uniform_location(ep_p, "uRoughness")
+    }
+
+    let ss_p = gl.link_program(FULLSCREEN_VS, SSAO_FS)?
+    gl.use_program(ss_p)
+    let ss_d = gl.get_uniform_location(ss_p, "uDepthTex")
+    if ss_d >= 0 { gl.uniform1i(ss_d, 0) }
+    let ssao = SsaoLocs {
+        prog: ss_p
+        u_depth_tex: ss_d
+        u_inv_vp: gl.get_uniform_location(ss_p, "uInvViewProj")
+        u_vp: gl.get_uniform_location(ss_p, "uViewProj")
+        u_cam_pos: gl.get_uniform_location(ss_p, "uCamPos")
+        u_inv_full_res: gl.get_uniform_location(ss_p, "uInvFullRes")
+        u_params: gl.get_uniform_location(ss_p, "uSsaoParams")
+    }
+
+    let sb_p = gl.link_program(FULLSCREEN_VS, SSAO_BLUR_FS)?
+    gl.use_program(sb_p)
+    let sb_s = gl.get_uniform_location(sb_p, "uSsaoTex")
+    let sb_d = gl.get_uniform_location(sb_p, "uDepthTex")
+    if sb_s >= 0 { gl.uniform1i(sb_s, 0) }
+    if sb_d >= 0 { gl.uniform1i(sb_d, 1) }
+    let ssao_blur = SsaoBlurLocs {
+        prog: sb_p
+        u_ssao_tex: sb_s
+        u_depth_tex: sb_d
+        u_dir: gl.get_uniform_location(sb_p, "uDir")
+        u_inv_vp: gl.get_uniform_location(sb_p, "uInvViewProj")
+        u_cam_pos: gl.get_uniform_location(sb_p, "uCamPos")
+    }
+
+    let bd_p = gl.link_program(FULLSCREEN_VS, BLOOM_DOWN_FS)?
+    gl.use_program(bd_p)
+    let bd_tex = gl.get_uniform_location(bd_p, "uTex")
+    if bd_tex >= 0 { gl.uniform1i(bd_tex, 0) }
+    let bloom_down = BloomDownLocs {
+        prog: bd_p
+        u_tex: bd_tex
+        u_texel_size: gl.get_uniform_location(bd_p, "uTexelSize")
+        u_threshold: gl.get_uniform_location(bd_p, "uThreshold")
+        u_use_karis: gl.get_uniform_location(bd_p, "uUseKaris")
+    }
+
+    let bu_p = gl.link_program(FULLSCREEN_VS, BLOOM_UP_FS)?
+    gl.use_program(bu_p)
+    let bu_tex = gl.get_uniform_location(bu_p, "uTex")
+    if bu_tex >= 0 { gl.uniform1i(bu_tex, 0) }
+    let bloom_up = BloomUpLocs {
+        prog: bu_p
+        u_tex: bu_tex
+        u_texel_size: gl.get_uniform_location(bu_p, "uTexelSize")
+        u_weight: gl.get_uniform_location(bu_p, "uWeight")
+    }
 
     let pc_p = gl.link_program(FULLSCREEN_VS, post_fs)?
     gl.use_program(pc_p)
     let pc_s = gl.get_uniform_location(pc_p, "uSceneTex")
     let pc_b = gl.get_uniform_location(pc_p, "uBloomTex")
     let pc_d = gl.get_uniform_location(pc_p, "uDepthTex")
+    let pc_ao = gl.get_uniform_location(pc_p, "uSsaoTex")
     if pc_s >= 0 { gl.uniform1i(pc_s, 0) }
     if pc_b >= 0 { gl.uniform1i(pc_b, 1) }
     if pc_d >= 0 { gl.uniform1i(pc_d, 2) }
+    if pc_ao >= 0 { gl.uniform1i(pc_ao, 3) }
     let post_3d = Post3dCompLocs {
         prog: pc_p
         u_scene_tex: pc_s
         u_bloom_tex: pc_b
         u_depth_tex: pc_d
+        u_ssao_tex: pc_ao
         u_inv_res: gl.get_uniform_location(pc_p, "uInvRes")
         u_resolution: gl.get_uniform_location(pc_p, "uResolution")
         u_time: gl.get_uniform_location(pc_p, "uTime")
@@ -433,6 +648,8 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
         u_outline_color: gl.get_uniform_location(pc_p, "uOutlineColor")
         u_post_grade: gl.get_uniform_location(pc_p, "uPostGrade")
         u_post_analog: gl.get_uniform_location(pc_p, "uPostAnalog")
+        u_ssao_mode: gl.get_uniform_location(pc_p, "uSsaoMode")
+        u_tonemap_mode: gl.get_uniform_location(pc_p, "uTonemapMode")
     }
 
     let ui_quad = query_ui_locs(gl, gl.link_program(UI2D_VS, UI2D_FS)?)
@@ -464,6 +681,13 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
     }
     gl.bind_vertex_array(0u32)
 
+    gl.vertex_attrib3f(1u32, 0.0f32, 1.0f32, 0.0f32)
+    gl.vertex_attrib2f(2u32, 0.0f32, 0.0f32)
+    gl.vertex_attrib4f(3u32, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    gl.vertex_attrib4f(4u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    gl.vertex_attrib4f(5u32, 1.0f32, 0.0f32, 0.0f32, 0.0f32)
+    gl.vertex_attrib4f(9u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+
     let inst_vbo = gl.create_buffer()
     let inst_cap: u64 = 12288u64
     gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, inst_vbo)
@@ -471,8 +695,12 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
 
     let (scene_fbo, scene_color_tex, scene_depth_tex) = create_scene_fbo_3d(gl, w, h)
     let (shadow_fbo, shadow_tex) = create_shadow_fbo(gl)
-    let (bloom_fbo_a, bloom_tex_a) = create_color_fbo(gl, bw, bh, true)
-    let (bloom_fbo_b, bloom_tex_b) = create_color_fbo(gl, bw, bh, true)
+    let env_fbo = gl.create_framebuffer()
+    let env_src_cube = create_env_cubemap(gl, env_fbo, 8)
+    let env_prefilter_cube = create_env_cubemap(gl, env_fbo, ENV_CUBE_MIPS)
+    let (bloom_fbos, bloom_texs, bloom_ws, bloom_hs) = create_bloom_pyramid(gl, w, h)
+    let (ssao_fbo_a, ssao_tex_a) = create_color_fbo(gl, sw, sh, false)
+    let (ssao_fbo_b, ssao_tex_b) = create_color_fbo(gl, sw, sh, false)
     let fallbacks = create_fallback_textures(gl)
 
     let assets: Vec<Option<GlbAssetGpu>> = Vec.with_capacity(MAX_ASSETS)
@@ -484,8 +712,9 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
     Renderer3D {
         width: w
         height: h
-        bloom_w: bw
-        bloom_h: bh
+        max_aniso
+        ssao_w: sw
+        ssao_h: sh
         frame_counter: 0u64
         shadow_static
         shadow_inst
@@ -498,8 +727,12 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
         glb_inst_3d
         glb_skin_3d
         sky
-        bloom_extract
-        bloom_blur
+        env_face
+        env_prefilter
+        ssao
+        ssao_blur
+        bloom_down
+        bloom_up
         post_3d
         ui_quad
         ui_sprite
@@ -517,16 +750,29 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
         scene_depth_tex
         shadow_fbo
         shadow_tex
-        bloom_fbo_a
-        bloom_tex_a
-        bloom_fbo_b
-        bloom_tex_b
+        env_fbo
+        env_src_cube
+        env_prefilter_cube
+        env_cube_baked: false
+        last_baked_env: [0.0f32; 15]
+        bloom_fbos
+        bloom_texs
+        bloom_ws
+        bloom_hs
+        ssao_fbo_a
+        ssao_tex_a
+        ssao_fbo_b
+        ssao_tex_b
         fallbacks
         textures: [EMPTY_TEX_SLOT; 32]
         meshes: [EMPTY_MESH_SLOT; 64]
         assets: move assets
         cam_vp: id4
         cam_inv_vp: id4
+        world_cam_vp: id4
+        world_cam_inv_vp: id4
+        world_cam_pos: [0.0f32, 0.0f32, 0.0f32]
+        has_world_cam: false
         cam_pos_time: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
         cam_key_dir_amb: [-0.48f32, 0.78f32, -0.38f32, 0.08f32]
         cam_exposure: 1.0f32
@@ -552,6 +798,9 @@ pub fn Renderer3D.create_with_shaders(gl: gota.gl.Gl, width: u32, height: u32, s
         outline_color: [0.0f32, 0.0f32, 0.0f32]
         post_grade: [1.0f32, 1.0f32, 1.0f32, 1.0f32]
         post_analog: [0.0f32, 0.0f32, 1.0f32, 0.0f32]
+        ssao_params: [0.0f32, 0.48f32, 0.025f32, 0.0f32]
+        ssao_captured_before_clear: false
+        tonemap_mode: gota.render.TONEMAP_ACES
         world_tex_id: 0u32
         in_shadow_pass: false
         using_scene_fbo: false
@@ -566,27 +815,36 @@ pub fn Renderer3D.resize(mut r: Renderer3D, gl: gota.gl.Gl, width: u32, height: 
     gl.delete_framebuffer(r.scene_fbo)
     gl.delete_texture(r.scene_color_tex)
     gl.delete_texture(r.scene_depth_tex)
-    gl.delete_framebuffer(r.bloom_fbo_a)
-    gl.delete_texture(r.bloom_tex_a)
-    gl.delete_framebuffer(r.bloom_fbo_b)
-    gl.delete_texture(r.bloom_tex_b)
+    for m in 0u64..BLOOM_MIPS {
+        gl.delete_framebuffer(r.bloom_fbos[m])
+        gl.delete_texture(r.bloom_texs[m])
+    }
+    gl.delete_framebuffer(r.ssao_fbo_a)
+    gl.delete_texture(r.ssao_tex_a)
+    gl.delete_framebuffer(r.ssao_fbo_b)
+    gl.delete_texture(r.ssao_tex_b)
 
-    let bw = std.num.max(1u32, w / 2u32)
-    let bh = std.num.max(1u32, h / 2u32)
+    let sw = std.num.max(1u32, w / 2u32)
+    let sh = std.num.max(1u32, h / 2u32)
     let (sf, sc, sd) = create_scene_fbo_3d(gl, w, h)
-    let (ba, bta) = create_color_fbo(gl, bw, bh, true)
-    let (bb, btb) = create_color_fbo(gl, bw, bh, true)
+    let (bfbos, btexs, bws, bhs) = create_bloom_pyramid(gl, w, h)
+    let (sa_f, sa_t) = create_color_fbo(gl, sw, sh, false)
+    let (sb_f, sb_t) = create_color_fbo(gl, sw, sh, false)
     r.width = w
     r.height = h
-    r.bloom_w = bw
-    r.bloom_h = bh
+    r.ssao_w = sw
+    r.ssao_h = sh
     r.scene_fbo = sf
     r.scene_color_tex = sc
     r.scene_depth_tex = sd
-    r.bloom_fbo_a = ba
-    r.bloom_tex_a = bta
-    r.bloom_fbo_b = bb
-    r.bloom_tex_b = btb
+    r.bloom_fbos = bfbos
+    r.bloom_texs = btexs
+    r.bloom_ws = bws
+    r.bloom_hs = bhs
+    r.ssao_fbo_a = sa_f
+    r.ssao_tex_a = sa_t
+    r.ssao_fbo_b = sb_f
+    r.ssao_tex_b = sb_t
 }
 
 pub fn Renderer3D.set_asset(mut r: Renderer3D, gl: gota.gl.Gl, asset_id: u32, move asset: GlbAssetGpu) needs { std.Unsafe, gota.gl.GlSys } {
@@ -910,6 +1168,8 @@ priv fn draw_glb_lit_parts(
             gl.bind_texture(gota.gl.GL_TEXTURE_2D, mat.emissive_map)
             gl.active_texture(gota.gl.GL_TEXTURE3)
             gl.bind_texture(gota.gl.GL_TEXTURE_2D, mat.normal_map)
+            gl.active_texture(gota.gl.GL_TEXTURE6)
+            gl.bind_texture(gota.gl.GL_TEXTURE_2D, mat.occlusion_map)
 
             gl.uniform_matrix4fv(p.u_part_model, 1, false, part.node_matrix)
             gl.uniform4f(p.u_base_color, mat.base_color[0u64], mat.base_color[1u64], mat.base_color[2u64], mat.base_color[3u64])
@@ -918,6 +1178,9 @@ priv fn draw_glb_lit_parts(
             let cutoff = if mat.alpha_mode is .Mask { mat.alpha_cutoff } else { 0.0f32 }
             gl.uniform4f(p.u_mat_pbr, mat.metallic, mat.roughness, trans, cutoff)
             gl.uniform2f(p.u_normal_info, if mat.has_normal_map { 1.0f32 } else { 0.0f32 }, mat.normal_scale)
+            if p.u_occlusion_strength >= 0 {
+                gl.uniform1f(p.u_occlusion_strength, mat.occlusion_strength)
+            }
 
             if inst_count > 0 {
                 gl.bind_vertex_array(part.inst_vao)
@@ -939,6 +1202,132 @@ priv fn draw_glb_lit_parts(
     gl.active_texture(gota.gl.GL_TEXTURE0)
 }
 
+priv fn ensure_env_cubemap(mut r: Renderer3D, gl: gota.gl.Gl) needs { std.Unsafe, gota.gl.GlSys } {
+    let kx = r.cam_key_dir_amb[0u64]
+    let ky = r.cam_key_dir_amb[1u64]
+    let kz = r.cam_key_dir_amb[2u64]
+    let kl = std.f32.sqrt(kx * kx + ky * ky + kz * kz)
+    if kl > 0.001f32 {
+        kx = kx / kl
+        ky = ky / kl
+        kz = kz / kl
+    } else {
+        kx = -0.32f32
+        ky = 0.72f32
+        kz = -0.62f32
+    }
+    let cur: [f32; 15] = [
+        r.env_zenith[0u64], r.env_zenith[1u64], r.env_zenith[2u64],
+        r.env_horizon[0u64], r.env_horizon[1u64], r.env_horizon[2u64],
+        r.env_nadir[0u64], r.env_nadir[1u64], r.env_nadir[2u64],
+        kx, ky, kz,
+        r.env_key_color[0u64], r.env_key_color[1u64], r.env_key_color[2u64],
+    ]
+    let dirty = !r.env_cube_baked
+    if !dirty {
+        for i in 0u64..15u64 {
+            if std.f32.abs(r.last_baked_env[i] - cur[i]) > 1.0e-4f32 {
+                dirty = true
+                break
+            }
+        }
+    }
+    if !dirty { return }
+    r.last_baked_env = cur
+    r.env_cube_baked = true
+
+    gl.disable(gota.gl.GL_DEPTH_TEST)
+    gl.depth_mask(false)
+    gl.disable(gota.gl.GL_BLEND)
+    gl.disable(gota.gl.GL_CULL_FACE)
+    gl.bind_vertex_array(r.empty_vao)
+
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.env_fbo)
+    gl.viewport(0, 0, ENV_CUBE_SIZE.to_i32(), ENV_CUBE_SIZE.to_i32())
+    gl.use_program(r.env_face.prog)
+    gl.uniform3fv(r.env_face.u_zenith, 1, r.env_zenith)
+    gl.uniform3fv(r.env_face.u_horizon, 1, r.env_horizon)
+    gl.uniform3fv(r.env_face.u_nadir, 1, r.env_nadir)
+    gl.uniform3f(r.env_face.u_key_dir, kx, ky, kz)
+    gl.uniform3fv(r.env_face.u_key_color, 1, r.env_key_color)
+    for f in 0u32..6u32 {
+        gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, r.env_src_cube, 0)
+        gl.uniform1i(r.env_face.u_face, f.to_i32())
+        gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+    }
+
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_CUBE_MAP, r.env_src_cube)
+    gl.generate_mipmap(gota.gl.GL_TEXTURE_CUBE_MAP)
+
+    gl.use_program(r.env_prefilter.prog)
+    let sz = ENV_CUBE_SIZE.to_i32()
+    let m: i32 = 0
+    while m < ENV_CUBE_MIPS {
+        gl.viewport(0, 0, sz, sz)
+        gl.uniform1f(r.env_prefilter.u_roughness, m.to_f32() / (ENV_CUBE_MIPS - 1).to_f32())
+        for f in 0u32..6u32 {
+            gl.framebuffer_texture_2d(gota.gl.GL_FRAMEBUFFER, gota.gl.GL_COLOR_ATTACHMENT0, gota.gl.GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, r.env_prefilter_cube, m)
+            gl.uniform1i(r.env_prefilter.u_face, f.to_i32())
+            gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+        }
+        sz = if sz > 1 { sz / 2 } else { 1 }
+        m += 1
+    }
+
+    gl.active_texture(gota.gl.GL_TEXTURE5)
+    gl.bind_texture(gota.gl.GL_TEXTURE_CUBE_MAP, r.env_prefilter_cube)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_CUBE_MAP, 0u32)
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, if r.using_scene_fbo { r.scene_fbo } else { r.target_fbo })
+    gl.viewport(0, 0, r.width.to_i32(), r.height.to_i32())
+}
+
+priv fn run_ssao_pass(r: Renderer3D, gl: gota.gl.Gl) needs { std.Unsafe, gota.gl.GlSys } {
+    if !r.has_world_cam { return }
+    gl.disable(gota.gl.GL_DEPTH_TEST)
+    gl.depth_mask(false)
+    gl.disable(gota.gl.GL_BLEND)
+    gl.disable(gota.gl.GL_CULL_FACE)
+    gl.bind_vertex_array(r.empty_vao)
+
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.ssao_fbo_a)
+    gl.viewport(0, 0, r.ssao_w.to_i32(), r.ssao_h.to_i32())
+    gl.use_program(r.ssao.prog)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_depth_tex)
+    gl.uniform_matrix4fv(r.ssao.u_inv_vp, 1, false, r.world_cam_inv_vp)
+    gl.uniform_matrix4fv(r.ssao.u_vp, 1, false, r.world_cam_vp)
+    gl.uniform3fv(r.ssao.u_cam_pos, 1, r.world_cam_pos)
+    gl.uniform2f(r.ssao.u_inv_full_res, 1.0f32 / r.width.to_f32(), 1.0f32 / r.height.to_f32())
+    gl.uniform4fv(r.ssao.u_params, 1, r.ssao_params)
+    gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+
+    gl.use_program(r.ssao_blur.prog)
+    gl.uniform_matrix4fv(r.ssao_blur.u_inv_vp, 1, false, r.world_cam_inv_vp)
+    gl.uniform3fv(r.ssao_blur.u_cam_pos, 1, r.world_cam_pos)
+
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.ssao_fbo_b)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.ssao_tex_a)
+    gl.active_texture(gota.gl.GL_TEXTURE1)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_depth_tex)
+    gl.uniform2f(r.ssao_blur.u_dir, 1.0f32 / r.ssao_w.to_f32(), 0.0f32)
+    gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+
+    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.ssao_fbo_a)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.ssao_tex_b)
+    gl.active_texture(gota.gl.GL_TEXTURE1)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_depth_tex)
+    gl.uniform2f(r.ssao_blur.u_dir, 0.0f32, 1.0f32 / r.ssao_h.to_f32())
+    gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+
+    gl.active_texture(gota.gl.GL_TEXTURE1)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, 0u32)
+    gl.active_texture(gota.gl.GL_TEXTURE0)
+}
+
 priv fn run_post_3d(mut r: Renderer3D, gl: gota.gl.Gl, threshold: f32, bloom_strength: f32, vignette: f32, exposure: f32) needs { std.Unsafe, gota.gl.GlSys } {
     if !r.using_scene_fbo { return }
     r.using_scene_fbo = false
@@ -948,27 +1337,45 @@ priv fn run_post_3d(mut r: Renderer3D, gl: gota.gl.Gl, threshold: f32, bloom_str
     gl.disable(gota.gl.GL_CULL_FACE)
     gl.bind_vertex_array(r.empty_vao)
 
-    gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.bloom_fbo_a)
-    gl.viewport(0, 0, r.bloom_w.to_i32(), r.bloom_h.to_i32())
-    gl.use_program(r.bloom_extract.prog)
-    gl.active_texture(gota.gl.GL_TEXTURE0)
-    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_color_tex)
-    gl.uniform1f(r.bloom_extract.u_threshold, threshold)
-    gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+    let ssao_enabled = r.ssao_params[0u64] > 0.001f32 && r.has_world_cam
+    if ssao_enabled && !r.ssao_captured_before_clear {
+        run_ssao_pass(r, gl)
+    }
 
-    gl.use_program(r.bloom_blur.prog)
-    for _ in 0u32..2u32 {
-        gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.bloom_fbo_b)
-        gl.active_texture(gota.gl.GL_TEXTURE0)
-        gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.bloom_tex_a)
-        gl.uniform2f(r.bloom_blur.u_dir, 1.0f32 / r.bloom_w.to_f32(), 0.0f32)
-        gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+    let bloom_tex = r.fallbacks.black_srgb
+    if bloom_strength > 0.001f32 {
+        gl.use_program(r.bloom_down.prog)
+        for m in 0u64..BLOOM_MIPS {
+            let src_tex = if m == 0u64 { r.scene_color_tex } else { r.bloom_texs[m - 1u64] }
+            let src_w = if m == 0u64 { r.width } else { r.bloom_ws[m - 1u64] }
+            let src_h = if m == 0u64 { r.height } else { r.bloom_hs[m - 1u64] }
+            gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.bloom_fbos[m])
+            gl.viewport(0, 0, r.bloom_ws[m].to_i32(), r.bloom_hs[m].to_i32())
+            gl.active_texture(gota.gl.GL_TEXTURE0)
+            gl.bind_texture(gota.gl.GL_TEXTURE_2D, src_tex)
+            gl.uniform2f(r.bloom_down.u_texel_size, 1.0f32 / src_w.to_f32(), 1.0f32 / src_h.to_f32())
+            gl.uniform1f(r.bloom_down.u_threshold, threshold)
+            gl.uniform1f(r.bloom_down.u_use_karis, if m == 0u64 { 1.0f32 } else { 0.0f32 })
+            gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+        }
 
-        gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.bloom_fbo_a)
-        gl.active_texture(gota.gl.GL_TEXTURE0)
-        gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.bloom_tex_b)
-        gl.uniform2f(r.bloom_blur.u_dir, 0.0f32, 1.0f32 / r.bloom_h.to_f32())
-        gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+        gl.use_program(r.bloom_up.prog)
+        gl.enable(gota.gl.GL_BLEND)
+        gl.blend_func(gota.gl.GL_ONE, gota.gl.GL_ONE)
+        let m_up: u64 = BLOOM_MIPS - 1u64
+        while m_up > 0u64 {
+            let dst = m_up - 1u64
+            gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.bloom_fbos[dst])
+            gl.viewport(0, 0, r.bloom_ws[dst].to_i32(), r.bloom_hs[dst].to_i32())
+            gl.active_texture(gota.gl.GL_TEXTURE0)
+            gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.bloom_texs[m_up])
+            gl.uniform2f(r.bloom_up.u_texel_size, 1.0f32 / r.bloom_ws[m_up].to_f32(), 1.0f32 / r.bloom_hs[m_up].to_f32())
+            gl.uniform1f(r.bloom_up.u_weight, 0.55f32)
+            gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
+            m_up -= 1u64
+        }
+        gl.disable(gota.gl.GL_BLEND)
+        bloom_tex = r.bloom_texs[0u64]
     }
 
     gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.target_fbo)
@@ -977,9 +1384,11 @@ priv fn run_post_3d(mut r: Renderer3D, gl: gota.gl.Gl, threshold: f32, bloom_str
     gl.active_texture(gota.gl.GL_TEXTURE0)
     gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_color_tex)
     gl.active_texture(gota.gl.GL_TEXTURE1)
-    gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.bloom_tex_a)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, bloom_tex)
     gl.active_texture(gota.gl.GL_TEXTURE2)
     gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.scene_depth_tex)
+    gl.active_texture(gota.gl.GL_TEXTURE3)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, if ssao_enabled { r.ssao_tex_a } else { r.fallbacks.white_linear })
 
     let post_exp = if exposure > 0.001f32 { exposure } else { 1.0f32 }
     let eff_exp = post_exp * r.cam_exposure
@@ -994,8 +1403,17 @@ priv fn run_post_3d(mut r: Renderer3D, gl: gota.gl.Gl, threshold: f32, bloom_str
     gl.uniform4fv(r.post_3d.u_post_grade, 1, r.post_grade)
     r.post_analog[3u64] = r.frame_counter.to_f32() * 0.0166667f32
     gl.uniform4fv(r.post_3d.u_post_analog, 1, r.post_analog)
+    if r.post_3d.u_ssao_mode >= 0 {
+        let mode_f = if ssao_enabled { if r.ssao_captured_before_clear { 2.0f32 } else { 1.0f32 } } else { 0.0f32 }
+        gl.uniform1f(r.post_3d.u_ssao_mode, mode_f)
+    }
+    if r.post_3d.u_tonemap_mode >= 0 {
+        gl.uniform1i(r.post_3d.u_tonemap_mode, r.tonemap_mode)
+    }
     gl.draw_arrays(gota.gl.GL_TRIANGLES, 0, 3)
 
+    gl.active_texture(gota.gl.GL_TEXTURE3)
+    gl.bind_texture(gota.gl.GL_TEXTURE_2D, 0u32)
     gl.active_texture(gota.gl.GL_TEXTURE2)
     gl.bind_texture(gota.gl.GL_TEXTURE_2D, 0u32)
     gl.active_texture(gota.gl.GL_TEXTURE1)
@@ -1034,6 +1452,10 @@ priv fn execute_3d_graphics(
     r.env_spec_strength = 1.0f32
     r.post_grade = [1.0f32, 1.0f32, 1.0f32, 1.0f32]
     r.post_analog = [0.0f32, 0.0f32, 1.0f32, 0.0f32]
+    r.ssao_params = [0.0f32, 0.48f32, 0.025f32, 0.0f32]
+    r.ssao_captured_before_clear = false
+    r.has_world_cam = false
+    r.tonemap_mode = gota.render.TONEMAP_ACES
 
     let id4 = gota.gltf.identity_mat4()
     let n_cmd = std.num.min(cmd_len, cmd.len)
@@ -1077,7 +1499,14 @@ priv fn execute_3d_graphics(
                 gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.scene_fbo)
                 gl.active_texture(gota.gl.GL_TEXTURE4)
                 gl.bind_texture(gota.gl.GL_TEXTURE_2D, r.shadow_tex)
+                gl.active_texture(gota.gl.GL_TEXTURE5)
+                gl.bind_texture(gota.gl.GL_TEXTURE_CUBE_MAP, r.env_prefilter_cube)
                 gl.active_texture(gota.gl.GL_TEXTURE0)
+            } else if (cf & gota.render.CLEAR_DEPTH) != 0u32 && r.using_scene_fbo && r.ssao_params[0u64] > 0.001f32 && !r.ssao_captured_before_clear && r.has_world_cam {
+                run_ssao_pass(r, gl)
+                r.ssao_captured_before_clear = true
+                gl.bind_framebuffer(gota.gl.GL_FRAMEBUFFER, r.scene_fbo)
+                gl.viewport(0, 0, r.width.to_i32(), r.height.to_i32())
             }
             let mask: u32 = 0u32
             if (cf & gota.render.CLEAR_COLOR) != 0u32 && off + 4u64 <= n_data {
@@ -1100,6 +1529,12 @@ priv fn execute_3d_graphics(
                 for k in 0u64..4u64 {
                     r.cam_pos_time[k] = data[off + 16u64 + k]
                     r.cam_key_dir_amb[k] = data[off + 20u64 + k]
+                }
+                if !r.has_world_cam {
+                    r.world_cam_vp = r.cam_vp
+                    r.world_cam_inv_vp = r.cam_inv_vp
+                    r.world_cam_pos = [r.cam_pos_time[0u64], r.cam_pos_time[1u64], r.cam_pos_time[2u64]]
+                    r.has_world_cam = true
                 }
                 let fd = data[off + 25u64]
                 r.env_fog[3u64] = if fd > 0.0f32 { fd } else { 0.0f32 }
@@ -1217,6 +1652,25 @@ priv fn execute_3d_graphics(
                 r.post_grade[1u64] = std.f32.max(0.0f32, data[off + 5u64])
                 r.post_grade[2u64] = std.f32.max(0.0f32, data[off + 6u64])
             }
+        } else if op == gota.render.CMD_SSAO && arg_count >= 1u64 {
+            let off = cmd[args].to_u64()
+            if off + 4u64 <= n_data {
+                r.ssao_params = [
+                    std.f32.max(0.0f32, data[off]),
+                    std.f32.max(0.05f32, data[off + 1u64]),
+                    std.f32.max(0.002f32, data[off + 2u64]),
+                    0.0f32,
+                ]
+            }
+        } else if op == gota.render.CMD_TONEMAP && arg_count >= 1u64 {
+            let m = cmd[args]
+            r.tonemap_mode = if m == 1u32 {
+                gota.render.TONEMAP_AGX
+            } else if m == 2u32 {
+                gota.render.TONEMAP_PBR_NEUTRAL
+            } else {
+                gota.render.TONEMAP_ACES
+            }
         } else if op == gota.render.CMD_POST_PROCESS && arg_count >= 1u64 {
             let off = cmd[args].to_u64()
             if off + 4u64 <= n_data {
@@ -1271,6 +1725,9 @@ priv fn execute_3d_graphics(
             let skin_off = cmd[args + 4u64].to_u64()
             let bone_count = cmd[args + 5u64].to_u64()
             if aid < MAX_ASSETS && part_mask != 0u32 && off + 24u64 <= n_data {
+                if !r.in_shadow_pass {
+                    ensure_env_cubemap(mut r, gl)
+                }
                 match r.assets.get_view(aid) {
                     .Some(opt_asset) => {
                         match opt_asset {
@@ -1316,6 +1773,9 @@ priv fn execute_3d_graphics(
             let off = cmd[args + 3u64].to_u64()
             let needed = count * 12u64
             if aid < MAX_ASSETS && count > 0u64 && off + needed <= n_data {
+                if !r.in_shadow_pass {
+                    ensure_env_cubemap(mut r, gl)
+                }
                 gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, r.instance_vbo)
                 if needed > r.instance_cap_floats {
                     r.instance_cap_floats = std.num.max(needed, r.instance_cap_floats * 2u64)
@@ -1465,8 +1925,12 @@ pub fn Renderer3D.destroy(mut r: Renderer3D, gl: gota.gl.Gl) needs { std.Unsafe,
     gl.delete_program(r.glb_inst_3d.prog)
     gl.delete_program(r.glb_skin_3d.prog)
     gl.delete_program(r.sky.prog)
-    gl.delete_program(r.bloom_extract.prog)
-    gl.delete_program(r.bloom_blur.prog)
+    gl.delete_program(r.env_face.prog)
+    gl.delete_program(r.env_prefilter.prog)
+    gl.delete_program(r.ssao.prog)
+    gl.delete_program(r.ssao_blur.prog)
+    gl.delete_program(r.bloom_down.prog)
+    gl.delete_program(r.bloom_up.prog)
     gl.delete_program(r.post_3d.prog)
     gl.delete_program(r.ui_quad.prog)
     gl.delete_program(r.ui_sprite.prog)
@@ -1481,10 +1945,17 @@ pub fn Renderer3D.destroy(mut r: Renderer3D, gl: gota.gl.Gl) needs { std.Unsafe,
     gl.delete_texture(r.scene_depth_tex)
     gl.delete_framebuffer(r.shadow_fbo)
     gl.delete_texture(r.shadow_tex)
-    gl.delete_framebuffer(r.bloom_fbo_a)
-    gl.delete_texture(r.bloom_tex_a)
-    gl.delete_framebuffer(r.bloom_fbo_b)
-    gl.delete_texture(r.bloom_tex_b)
+    gl.delete_framebuffer(r.env_fbo)
+    gl.delete_texture(r.env_src_cube)
+    gl.delete_texture(r.env_prefilter_cube)
+    for m in 0u64..BLOOM_MIPS {
+        gl.delete_framebuffer(r.bloom_fbos[m])
+        gl.delete_texture(r.bloom_texs[m])
+    }
+    gl.delete_framebuffer(r.ssao_fbo_a)
+    gl.delete_texture(r.ssao_tex_a)
+    gl.delete_framebuffer(r.ssao_fbo_b)
+    gl.delete_texture(r.ssao_tex_b)
     destroy_fallback_textures(gl, r.fallbacks)
     for i in 0u64..MAX_TEXTURES {
         if r.textures[i].gl_tex != 0u32 {

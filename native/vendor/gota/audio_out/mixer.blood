@@ -81,7 +81,19 @@ pub fn Mixer.load_clip(mut m: Mixer, cue_id: u32, move clip: AudioClip) {
     if idx == 0u64 || idx >= MAX_CUES {
         return
     }
-    m.clips[idx] = .Some(move clip)
+    let normalized = if clip.sample_rate > 0u32 && clip.sample_rate != m.sample_rate {
+        let resampled = resample_stereo(clip.samples.view_of(), clip.sample_rate, m.sample_rate)
+        AudioClip {
+            sample_rate: m.sample_rate
+            samples: move resampled
+        }
+    } else {
+        AudioClip {
+            sample_rate: m.sample_rate
+            samples: move clip.samples
+        }
+    }
+    m.clips[idx] = .Some(move normalized)
 }
 
 pub fn Mixer.set_master_gain(mut m: Mixer, gain: f32) {
@@ -308,7 +320,12 @@ pub fn Mixer.render_f32(mut m: Mixer, mut out_stereo: [f32]) {
                         let (gl, gr) = pan_gains(v.pan)
                         let gain_l = v.gain * gl * 1.4142135f32
                         let gain_r = v.gain * gr * 1.4142135f32
-                        let step = v.pitch.to_f64()
+                        let rate_scale = if clip.sample_rate > 0u32 && m.sample_rate > 0u32 {
+                            clip.sample_rate.to_f64() / m.sample_rate.to_f64()
+                        } else {
+                            1.0
+                        }
+                        let step = v.pitch.to_f64() * rate_scale
                         let pos = v.pos
                         let clip_limit = clip_frames.to_f64()
                         for f in 0u64..frames {
@@ -353,7 +370,12 @@ pub fn Mixer.render_f32(mut m: Mixer, mut out_stereo: [f32]) {
                         let (gl, gr) = pan_gains(lv.pan)
                         let pan_l = gl * 1.4142135f32
                         let pan_r = gr * 1.4142135f32
-                        let step = lv.pitch.to_f64()
+                        let rate_scale = if clip.sample_rate > 0u32 && m.sample_rate > 0u32 {
+                            clip.sample_rate.to_f64() / m.sample_rate.to_f64()
+                        } else {
+                            1.0
+                        }
+                        let step = lv.pitch.to_f64() * rate_scale
                         let pos = lv.pos
                         let cur_g = lv.cur_gain
                         let tgt_g = lv.target_gain

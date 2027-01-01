@@ -4,6 +4,8 @@ priv const WL_DISPLAY_GET_REGISTRY: u32 = 1
 priv const WL_REGISTRY_BIND: u32 = 0
 priv const WL_COMPOSITOR_CREATE_SURFACE: u32 = 0
 priv const WL_SURFACE_DESTROY: u32 = 0
+priv const WL_SURFACE_ATTACH: u32 = 1
+priv const WL_SURFACE_DAMAGE: u32 = 2
 priv const WL_SURFACE_COMMIT: u32 = 6
 priv const WL_SURFACE_SET_BUFFER_SCALE: u32 = 8
 priv const WL_SEAT_GET_POINTER: u32 = 0
@@ -81,6 +83,8 @@ priv struct WaylandInbox {
 
     pub compositor_name: u32
     pub compositor_ver: u32
+    pub shm_name: u32
+    pub shm_ver: u32
     pub wm_base_name: u32
     pub wm_base_ver: u32
     pub seat_name: u32
@@ -120,6 +124,10 @@ priv struct WaylandInbox {
     pub seat_caps_dirty: bool
     pub pointer_enter_serial: u32
     pub pointer_entered: bool
+    pub pointer_known: bool
+    pub pointer_surface_x: f32
+    pub pointer_surface_y: f32
+    pub pointer_tracker: PointerTracker
     pub keymap_fd: i32
     pub keymap_size: u32
     pub keymap_format: u32
@@ -150,6 +158,7 @@ priv struct WlProcs {
 
     pub iface_registry: u64
     pub iface_compositor: u64
+    pub iface_shm: u64
     pub iface_surface: u64
     pub iface_seat: u64
     pub iface_pointer: u64
@@ -160,6 +169,11 @@ priv struct WlProcs {
     pub egl_window_create: u64
     pub egl_window_resize: u64
     pub egl_window_destroy: u64
+
+    pub wl_cursor_theme_load: u64
+    pub wl_cursor_theme_destroy: u64
+    pub wl_cursor_theme_get_cursor: u64
+    pub wl_cursor_image_get_buffer: u64
 
     pub xkb_context_new: u64
     pub xkb_context_unref: u64
@@ -176,6 +190,7 @@ pub struct WaylandState {
     priv wl_lib: DynLib
     priv egl_lib: DynLib
     priv xkb_lib: Option<DynLib>
+    priv wl_cursor_lib: Option<DynLib>
     priv procs: WlProcs
     priv tables: WlProtoTables
     priv box_id: u64
@@ -183,6 +198,9 @@ pub struct WaylandState {
     pub display: u64
     priv registry: u64
     priv compositor: u64
+    priv shm: u64
+    priv cursor_theme: u64
+    priv cursor_surface: u64
     pub surface: u64
     pub egl_window: u64
     priv xdg_wm_base: u64
@@ -279,6 +297,9 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
                 if iface == "wl_compositor" {
                     inbox.compositor_name = name
                     inbox.compositor_ver = ver
+                } else if iface == "wl_shm" {
+                    inbox.shm_name = name
+                    inbox.shm_ver = ver
                 } else if iface == "xdg_wm_base" {
                     inbox.wm_base_name = name
                     inbox.wm_base_ver = ver
@@ -377,26 +398,42 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
             if opcode == 0u32 {
                 inbox.pointer_enter_serial = wl_arg_u32(args, 0u64)
                 inbox.pointer_entered = true
-                if !inbox.captured {
-                    inbox.events.push(Event.MouseMove {
-                        x: wl_arg_fixed(args, 2u64) * sc
-                        y: wl_arg_fixed(args, 3u64) * sc
-                    })
-                }
+                let sx = wl_arg_fixed(args, 2u64)
+                let sy = wl_arg_fixed(args, 3u64)
+                inbox.pointer_known = true
+                inbox.pointer_surface_x = sx
+                inbox.pointer_surface_y = sy
+                inbox.pointer_tracker.record_move(sx * sc, sy * sc, inbox.captured, mut inbox.events)
             } else if opcode == 2u32 {
-                if !inbox.captured {
-                    inbox.events.push(Event.MouseMove {
-                        x: wl_arg_fixed(args, 1u64) * sc
-                        y: wl_arg_fixed(args, 2u64) * sc
-                    })
-                }
+                let sx = wl_arg_fixed(args, 1u64)
+                let sy = wl_arg_fixed(args, 2u64)
+                inbox.pointer_known = true
+                inbox.pointer_surface_x = sx
+                inbox.pointer_surface_y = sy
+                inbox.pointer_tracker.record_move(sx * sc, sy * sc, inbox.captured, mut inbox.events)
             } else if opcode == 3u32 {
                 let button = map_evdev_button(wl_arg_u32(args, 2u64))
                 let down = wl_arg_u32(args, 3u64) == 1u32
+                if inbox.pointer_known {
+                    inbox.pointer_tracker.sync_before_input(
+                        inbox.pointer_surface_x * sc,
+                        inbox.pointer_surface_y * sc,
+                        inbox.captured,
+                        mut inbox.events,
+                    )
+                }
                 inbox.events.push(Event.MouseButton { button, down })
             } else if opcode == 4u32 {
                 let axis = wl_arg_u32(args, 1u64)
                 let val = wl_arg_fixed(args, 2u64) / 10.0f32
+                if inbox.pointer_known {
+                    inbox.pointer_tracker.sync_before_input(
+                        inbox.pointer_surface_x * sc,
+                        inbox.pointer_surface_y * sc,
+                        inbox.captured,
+                        mut inbox.events,
+                    )
+                }
                 if axis == 0u32 {
                     inbox.events.push(Event.MouseWheel { dx: 0.0f32, dy: -val })
                 } else {
@@ -451,7 +488,12 @@ pub fn wl_dispatch_cb(box_id: u64, target: u64, opcode: u32, _msg: u64, args: u6
     0
 }
 
-priv fn load_wl_procs(wl_lib: DynLib, egl_lib: DynLib, xkb_lib: Option<DynLib>) -> WlProcs needs { std.Unsafe, Dl } fails { WindowError } {
+priv fn load_wl_procs(
+    wl_lib: DynLib,
+    egl_lib: DynLib,
+    xkb_lib: Option<DynLib>,
+    wl_cursor_lib: Option<DynLib>,
+) -> WlProcs needs { std.Unsafe, Dl } fails { WindowError } {
     let xkb_ctx_new: u64 = 0
     let xkb_ctx_unref: u64 = 0
     let xkb_km_str: u64 = 0
@@ -476,6 +518,20 @@ priv fn load_wl_procs(wl_lib: DynLib, egl_lib: DynLib, xkb_lib: Option<DynLib>) 
         .None => {}
     }
 
+    let cur_load: u64 = 0
+    let cur_destroy: u64 = 0
+    let cur_get: u64 = 0
+    let cur_buf: u64 = 0
+    match wl_cursor_lib {
+        .Some(cl) => {
+            cur_load = cl.sym_opt("wl_cursor_theme_load")
+            cur_destroy = cl.sym_opt("wl_cursor_theme_destroy")
+            cur_get = cl.sym_opt("wl_cursor_theme_get_cursor")
+            cur_buf = cl.sym_opt("wl_cursor_image_get_buffer")
+        }
+        .None => {}
+    }
+
     WlProcs {
         display_connect: wl_lib.sym("wl_display_connect")?
         display_disconnect: wl_lib.sym("wl_display_disconnect")?
@@ -493,6 +549,7 @@ priv fn load_wl_procs(wl_lib: DynLib, egl_lib: DynLib, xkb_lib: Option<DynLib>) 
 
         iface_registry: wl_lib.sym("wl_registry_interface")?
         iface_compositor: wl_lib.sym("wl_compositor_interface")?
+        iface_shm: wl_lib.sym("wl_shm_interface")?
         iface_surface: wl_lib.sym("wl_surface_interface")?
         iface_seat: wl_lib.sym("wl_seat_interface")?
         iface_pointer: wl_lib.sym("wl_pointer_interface")?
@@ -503,6 +560,11 @@ priv fn load_wl_procs(wl_lib: DynLib, egl_lib: DynLib, xkb_lib: Option<DynLib>) 
         egl_window_create: egl_lib.sym("wl_egl_window_create")?
         egl_window_resize: egl_lib.sym("wl_egl_window_resize")?
         egl_window_destroy: egl_lib.sym("wl_egl_window_destroy")?
+
+        wl_cursor_theme_load: cur_load
+        wl_cursor_theme_destroy: cur_destroy
+        wl_cursor_theme_get_cursor: cur_get
+        wl_cursor_image_get_buffer: cur_buf
 
         xkb_context_new: xkb_ctx_new
         xkb_context_unref: xkb_ctx_unref
@@ -574,18 +636,78 @@ priv fn wl_xkb_mods(procs: WlProcs, xkb_state: u64) -> u32 needs { std.Unsafe, W
     m
 }
 
-priv fn wl_apply_cursor_shape(s: WaylandState) needs { std.Unsafe, WindowSys } {
-    if s.cursor_shape_dev == 0u64 || s.pointer_enter_serial == 0u32 || !(s.mouse_mode is .Visible) {
+pub fn wl_cursor_theme_names(shape: CursorShape) -> [str; 3] {
+    match shape {
+        .Default => ["left_ptr", "default", "arrow"]
+        .Pointer => ["pointer", "hand2", "left_ptr"]
+        .Grabbing => ["grabbing", "closedhand", "left_ptr"]
+    }
+}
+
+priv fn wl_apply_shm_cursor(s: WaylandState) needs { std.Unsafe, WindowSys } {
+    if s.pointer == 0u64
+        || s.cursor_surface == 0u64
+        || s.cursor_theme == 0u64
+        || s.procs.wl_cursor_theme_get_cursor == 0u64
+        || s.procs.wl_cursor_image_get_buffer == 0u64
+    {
         return
     }
-    let shape_id = match s.cursor_shape {
-        .Default => WP_CURSOR_SHAPE_DEFAULT
-        .Pointer => WP_CURSOR_SHAPE_POINTER
-        .Grabbing => WP_CURSOR_SHAPE_GRABBING
+    let names = wl_cursor_theme_names(s.cursor_shape)
+    let cursor_ptr: u64 = 0u64
+    provide { std.mem.Arena } {
+        for i in 0u64..3u64 {
+            let c_name = try { std.ffi.CStr.from_str(names[i])? } catch { std.Malformed { .. } => c"left_ptr" }
+            let found = WindowSys.wl_cursor_theme_get_cursor(s.procs.wl_cursor_theme_get_cursor, s.cursor_theme, c_name)
+            if found != 0u64 {
+                cursor_ptr = found
+                break
+            }
+        }
     }
-    let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_dev)
-    let args: [u64; 2] = [s.pointer_enter_serial.to_u64(), shape_id.to_u64()]
-    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_dev, CURSOR_SHAPE_DEV_SET_SHAPE, 0u64, ver, 0u32, args)
+    if cursor_ptr == 0u64 {
+        return
+    }
+    let cur = std.ffi.Ptr.from_raw<WlCursor>(cursor_ptr).read()
+    if cur.image_count == 0u32 || cur.images == 0u64 {
+        return
+    }
+    let img_ptr = std.ffi.Ptr.from_raw<u64>(cur.images).read()
+    if img_ptr == 0u64 {
+        return
+    }
+    let img = std.ffi.Ptr.from_raw<WlCursorImage>(img_ptr).read()
+    let buf = WindowSys.wl_cursor_image_get_buffer(s.procs.wl_cursor_image_get_buffer, img_ptr)
+    if buf == 0u64 {
+        return
+    }
+    let sver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_surface)
+    let attach_args: [u64; 3] = [buf, 0u64, 0u64]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_surface, WL_SURFACE_ATTACH, 0u64, sver, 0u32, attach_args)
+    let dmg_args: [u64; 4] = [0u64, 0u64, img.width.to_u64(), img.height.to_u64()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_surface, WL_SURFACE_DAMAGE, 0u64, sver, 0u32, dmg_args)
+    wl_commit_surface(s.procs, s.cursor_surface)
+    let pver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.pointer)
+    let ptr_args: [u64; 4] = [s.pointer_enter_serial.to_u64(), s.cursor_surface, img.hotspot_x.to_u64(), img.hotspot_y.to_u64()]
+    let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.pointer, WL_POINTER_SET_CURSOR, 0u64, pver, 0u32, ptr_args)
+}
+
+priv fn wl_apply_cursor_shape(s: WaylandState) needs { std.Unsafe, WindowSys } {
+    if s.pointer_enter_serial == 0u32 || !(s.mouse_mode is .Visible) {
+        return
+    }
+    if s.cursor_shape_dev != 0u64 {
+        let shape_id = match s.cursor_shape {
+            .Default => WP_CURSOR_SHAPE_DEFAULT
+            .Pointer => WP_CURSOR_SHAPE_POINTER
+            .Grabbing => WP_CURSOR_SHAPE_GRABBING
+        }
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_shape_dev)
+        let args: [u64; 2] = [s.pointer_enter_serial.to_u64(), shape_id.to_u64()]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_shape_dev, CURSOR_SHAPE_DEV_SET_SHAPE, 0u64, ver, 0u32, args)
+    } else {
+        wl_apply_shm_cursor(s)
+    }
 }
 
 priv fn wl_apply_cursor_visibility(s: WaylandState) needs { std.Unsafe, WindowSys } {
@@ -881,14 +1003,24 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     let xkb_lib: Option<DynLib> = try { Option<DynLib>.Some(DynLib.open("libxkbcommon.so.0")?) } catch {
         WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => .None
     }
+    let wl_cursor_lib: Option<DynLib> = try { Option<DynLib>.Some(DynLib.open("libwayland-cursor.so.0")?) } catch {
+        WindowError.LibraryLoadFailed { .. } | WindowError.SymbolMissing { .. } | WindowError.DisplayConnectFailed { .. } | WindowError.WindowCreateFailed { .. } | WindowError.UnsupportedBackend { .. } | WindowError.InvalidState { .. } => .None
+    }
 
-    let procs = try { load_wl_procs(wl_lib, egl_lib, xkb_lib)? } catch {
+    let procs = try { load_wl_procs(wl_lib, egl_lib, xkb_lib, wl_cursor_lib)? } catch {
         e => {
             wl_lib.close()
             egl_lib.close()
             match xkb_lib {
                 .Some(xl) => {
                     let m = xl
+                    m.close()
+                }
+                .None => {}
+            }
+            match wl_cursor_lib {
+                .Some(cl) => {
+                    let m = cl
                     m.close()
                 }
                 .None => {}
@@ -916,6 +1048,13 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
                 }
                 .None => {}
             }
+            match wl_cursor_lib {
+                .Some(cl) => {
+                    let m = cl
+                    m.close()
+                }
+                .None => {}
+            }
             fail e
         }
     }
@@ -928,6 +1067,13 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         match xkb_lib {
             .Some(xl) => {
                 let m = xl
+                m.close()
+            }
+            .None => {}
+        }
+        match wl_cursor_lib {
+            .Some(cl) => {
+                let m = cl
                 m.close()
             }
             .None => {}
@@ -952,6 +1098,8 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         frac_scale: 0u64
         compositor_name: 0u32
         compositor_ver: 0u32
+        shm_name: 0u32
+        shm_ver: 0u32
         wm_base_name: 0u32
         wm_base_ver: 0u32
         seat_name: 0u32
@@ -989,6 +1137,10 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         seat_caps_dirty: false
         pointer_enter_serial: 0u32
         pointer_entered: false
+        pointer_known: false
+        pointer_surface_x: 0.0f32
+        pointer_surface_y: 0.0f32
+        pointer_tracker: PointerTracker.new()
         keymap_fd: -1
         keymap_size: 0u32
         keymap_format: 0u32
@@ -1011,6 +1163,13 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
             match xkb_lib {
                 .Some(xl) => {
                     let m = xl
+                    m.close()
+                }
+                .None => {}
+            }
+            match wl_cursor_lib {
+                .Some(cl) => {
+                    let m = cl
                     m.close()
                 }
                 .None => {}
@@ -1038,6 +1197,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
 
     let comp_name: u32 = 0
     let comp_ver: u32 = 0
+    let shm_name: u32 = 0
     let wm_name: u32 = 0
     let wm_ver: u32 = 0
     let seat_name: u32 = 0
@@ -1054,6 +1214,7 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         .Some(ib) => {
             comp_name = ib.compositor_name
             comp_ver = ib.compositor_ver
+            shm_name = ib.shm_name
             wm_name = ib.wm_base_name
             wm_ver = ib.wm_base_ver
             seat_name = ib.seat_name
@@ -1086,12 +1247,16 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
         wl_lib: move wl_lib
         egl_lib: move egl_lib
         xkb_lib: move xkb_lib
+        wl_cursor_lib: move wl_cursor_lib
         procs: move procs
         tables: move tables
         box_id
         display
         registry
         compositor: 0u64
+        shm: 0u64
+        cursor_theme: 0u64
+        cursor_surface: 0u64
         surface: 0u64
         egl_window: 0u64
         xdg_wm_base: 0u64
@@ -1142,6 +1307,9 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     let cver = if comp_ver > 6u32 { 6u32 } else { comp_ver }
     state.compositor_ver = cver
     state.compositor = wl_bind_global(state.procs, state.registry, comp_name, state.procs.iface_compositor, c"wl_compositor", cver)
+    if shm_name != 0u32 {
+        state.shm = wl_bind_global(state.procs, state.registry, shm_name, state.procs.iface_shm, c"wl_shm", 1u32)
+    }
 
     let wver = if wm_ver > 2u32 { 2u32 } else { wm_ver }
     state.xdg_wm_base = wl_bind_global(state.procs, state.registry, wm_name, state.tables.xdg_wm_base, c"xdg_wm_base", wver)
@@ -1177,6 +1345,12 @@ pub fn WaylandState.open(desc: WindowDesc) -> WaylandState needs { std.Unsafe, D
     }
     if cs_name != 0u32 {
         state.cursor_shape_mgr = wl_bind_global(state.procs, state.registry, cs_name, state.tables.cursor_shape_mgr, c"wp_cursor_shape_manager_v1", 1u32)
+    }
+    if state.cursor_shape_mgr == 0u64 && state.shm != 0u64 && state.procs.wl_cursor_theme_load != 0u64 {
+        let cs_surf_args: [u64; 1] = [0u64]
+        let comp_v = WindowSys.wl_proxy_get_version(state.procs.proxy_get_version, state.compositor)
+        state.cursor_surface = WindowSys.wl_proxy_marshal_array_flags(state.procs.proxy_marshal_array_flags, state.compositor, WL_COMPOSITOR_CREATE_SURFACE, state.procs.iface_surface, comp_v, 0u32, cs_surf_args)
+        state.cursor_theme = WindowSys.wl_cursor_theme_load(state.procs.wl_cursor_theme_load, 0u64, 24, state.shm)
     }
     if fs_name != 0u32 {
         state.frac_scale_mgr = wl_bind_global(state.procs, state.registry, fs_name, state.tables.frac_scale_mgr, c"wp_fractional_scale_manager_v1", 1u32)
@@ -1391,7 +1565,7 @@ pub fn WaylandState.set_cursor_shape(mut s: WaylandState, shape: CursorShape) ne
         return
     }
     wl_apply_cursor_shape(s)
-    if s.cursor_shape_dev != 0u64 {
+    if s.cursor_shape_dev != 0u64 || s.cursor_surface != 0u64 {
         let _ = WindowSys.wl_display_flush(s.procs.display_flush, s.display)
     }
 }
@@ -1552,6 +1726,18 @@ pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys
         }
     }
     s.outputs.clear()
+    if s.cursor_surface != 0u64 {
+        let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.cursor_surface)
+        let args: [u64; 1] = [0u64]
+        let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.cursor_surface, WL_SURFACE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
+        s.cursor_surface = 0u64
+    }
+    if s.cursor_theme != 0u64 {
+        if s.procs.wl_cursor_theme_destroy != 0u64 {
+            WindowSys.wl_cursor_theme_destroy(s.procs.wl_cursor_theme_destroy, s.cursor_theme)
+        }
+        s.cursor_theme = 0u64
+    }
     if s.surface != 0u64 {
         let ver = WindowSys.wl_proxy_get_version(s.procs.proxy_get_version, s.surface)
         let args: [u64; 1] = [0u64]
@@ -1596,6 +1782,10 @@ pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys
         let _ = WindowSys.wl_proxy_marshal_array_flags(s.procs.proxy_marshal_array_flags, s.xdg_wm_base, XDG_WM_BASE_DESTROY, 0u64, ver, WL_MARSHAL_FLAG_DESTROY, args)
         s.xdg_wm_base = 0u64
     }
+    if s.shm != 0u64 {
+        WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.shm)
+        s.shm = 0u64
+    }
     if s.compositor != 0u64 {
         WindowSys.wl_proxy_destroy(s.procs.proxy_destroy, s.compositor)
         s.compositor = 0u64
@@ -1635,5 +1825,13 @@ pub fn WaylandState.close(mut s: WaylandState) needs { std.Unsafe, Dl, WindowSys
         .None => {}
     }
     s.xkb_lib = .None
+    match move s.wl_cursor_lib {
+        .Some(cl) => {
+            let m = cl
+            m.close()
+        }
+        .None => {}
+    }
+    s.wl_cursor_lib = .None
     s.closed = true
 }

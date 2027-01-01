@@ -108,7 +108,7 @@ function uploadBitmap(gl, bitmap, srgb, maxAniso, anisoExt) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  if (anisoExt && srgb && maxAniso > 1) {
+  if (anisoExt && maxAniso > 1) {
     gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
   }
   return tex;
@@ -254,7 +254,7 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) 
   }
 
   const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
-  const maxAniso = anisoExt ? Math.min(4, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
+  const maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
 
   const bitmaps = await Promise.all((gltf.images ?? []).map(async img => {
     if (img.bufferView === undefined) return null;
@@ -286,6 +286,9 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) 
     const emissiveFactor = mat.emissiveFactor ?? [0, 0, 0];
     const transmission = mat.extensions?.KHR_materials_transmission?.transmissionFactor ?? 0.0;
     const normalTex = texAt(mat.normalTexture);
+    const mrTex = texAt(pbr.metallicRoughnessTexture) ?? fallbacks.whiteLinear;
+    const occTex = texAt(mat.occlusionTexture);
+    const occlusionStrength = occTex !== null ? (mat.occlusionTexture?.strength ?? 1.0) : 1.0;
     const doubleSided = doubleSidedMode === true
       ? true
       : doubleSidedMode === 'gltf'
@@ -303,8 +306,10 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) 
       doubleSided,
       normalScale: mat.normalTexture?.scale ?? 1.0,
       hasNormalMap: normalTex !== null,
+      occlusionStrength,
       baseMap: texAt(pbr.baseColorTexture) ?? fallbacks.whiteSrgb,
-      mrMap: texAt(pbr.metallicRoughnessTexture) ?? fallbacks.whiteLinear,
+      mrMap: mrTex,
+      occlusionMap: occTex ?? mrTex,
       normalMap: normalTex ?? fallbacks.flatNormal,
       emissiveMap: texAt(mat.emissiveTexture) ?? (emissiveFactor.some(v => v > 0) ? fallbacks.whiteSrgb : fallbacks.blackSrgb),
     };
@@ -322,8 +327,10 @@ export async function loadGlb(gl, url, fallbacks, instanceVbo, options = false) 
     doubleSided: doubleSidedMode === true,
     normalScale: 1.0,
     hasNormalMap: false,
+    occlusionStrength: 1.0,
     baseMap: fallbacks.whiteSrgb,
     mrMap: fallbacks.whiteLinear,
+    occlusionMap: fallbacks.whiteLinear,
     normalMap: fallbacks.flatNormal,
     emissiveMap: fallbacks.blackSrgb,
   };

@@ -26,8 +26,10 @@ pub struct GlbMaterialGpu {
     pub double_sided: bool
     pub normal_scale: f32
     pub has_normal_map: bool
+    pub occlusion_strength: f32
     pub base_map: u32
     pub mr_map: u32
+    pub occlusion_map: u32
     pub normal_map: u32
     pub emissive_map: u32
 }
@@ -82,7 +84,7 @@ pub fn destroy_fallback_textures(gl: gota.gl.Gl, fb: FallbackTextures) needs { s
     gl.delete_texture(fb.black_srgb)
 }
 
-priv fn upload_glb_image(gl: gota.gl.Gl, img_bytes: [u8], srgb: bool) -> u32 needs { std.Unsafe, gota.gl.GlSys } fails { HostError } {
+priv fn upload_glb_image(gl: gota.gl.Gl, img_bytes: [u8], srgb: bool, max_aniso: f32) -> u32 needs { std.Unsafe, gota.gl.GlSys } fails { HostError } {
     let img = decode_image(img_bytes)?
     let rgba: Vec<u8> = if img.channels == 1u8 {
         expand_r8_to_rgba(img.pixels.view_of())
@@ -100,6 +102,9 @@ priv fn upload_glb_image(gl: gota.gl.Gl, img_bytes: [u8], srgb: bool) -> u32 nee
     gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAG_FILTER, gota.gl.GL_LINEAR)
     gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_S, gota.gl.GL_REPEAT)
     gl.tex_parameteri(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_WRAP_T, gota.gl.GL_REPEAT)
+    if max_aniso > 1.0f32 {
+        gl.tex_parameterf(gota.gl.GL_TEXTURE_2D, gota.gl.GL_TEXTURE_MAX_ANISOTROPY_EXT, max_aniso)
+    }
     tex
 }
 
@@ -113,6 +118,7 @@ priv fn bind_part_vao(
     col_vbo: u32,
     jnt_vbo: u32,
     wgt_vbo: u32,
+    tan_vbo: u32,
     instance_vbo: u32,
 ) needs { std.Unsafe, gota.gl.GlSys } {
     gl.bind_vertex_array(vao)
@@ -143,6 +149,12 @@ priv fn bind_part_vao(
         gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, wgt_vbo)
         gl.enable_vertex_attrib_array(5u32)
         gl.vertex_attrib_pointer(5u32, 4, gota.gl.GL_FLOAT, false, 0, 0u64)
+    }
+
+    if tan_vbo != 0u32 {
+        gl.bind_buffer(gota.gl.GL_ARRAY_BUFFER, tan_vbo)
+        gl.enable_vertex_attrib_array(9u32)
+        gl.vertex_attrib_pointer(9u32, 4, gota.gl.GL_FLOAT, false, 0, 0u64)
     }
 
     if instance_vbo != 0u32 {
@@ -190,11 +202,12 @@ pub fn upload_glb_bytes(
         }
     }
 
+    let max_aniso = if doc.images.len() > 0u64 { gl.query_max_anisotropy() } else { 1.0f32 }
     let tex_ids = Vec.filled<u32>(doc.images.len(), 0u32)
     let owned_texs: Vec<u32> = []
     for ii in 0u64..doc.images.len() {
         if doc.images[ii].bytes.len() > 0u64 {
-            let tid = upload_glb_image(gl, doc.images[ii].bytes.view_of(), srgb_img[ii])?
+            let tid = upload_glb_image(gl, doc.images[ii].bytes.view_of(), srgb_img[ii], max_aniso)?
             tex_ids[ii] = tid
             owned_texs.push(tid)
         }
@@ -213,6 +226,9 @@ pub fn upload_glb_bytes(
         } else {
             fb.white_linear
         }
+        let has_occ = m.occlusion_image >= 0 && m.occlusion_image.to_u64() < tex_ids.len() && tex_ids[m.occlusion_image.to_u64()] != 0u32
+        let occlusion_map = if has_occ { tex_ids[m.occlusion_image.to_u64()] } else { mr_map }
+        let occlusion_strength = if has_occ { m.occlusion_strength } else { 1.0f32 }
         let has_norm = m.normal_image >= 0 && m.normal_image.to_u64() < tex_ids.len() && tex_ids[m.normal_image.to_u64()] != 0u32
         let normal_map = if has_norm { tex_ids[m.normal_image.to_u64()] } else { fb.flat_normal }
         let has_em_val = m.emissive_factor[0u64] > 0.0f32 || m.emissive_factor[1u64] > 0.0f32 || m.emissive_factor[2u64] > 0.0f32
@@ -243,8 +259,10 @@ pub fn upload_glb_bytes(
             double_sided: ds
             normal_scale: m.normal_scale
             has_normal_map: has_norm
+            occlusion_strength
             base_map
             mr_map
+            occlusion_map
             normal_map
             emissive_map
         })
@@ -261,8 +279,10 @@ pub fn upload_glb_bytes(
         double_sided: ds_mode is .Always
         normal_scale: 1.0f32
         has_normal_map: false
+        occlusion_strength: 1.0f32
         base_map: fb.white_srgb
         mr_map: fb.white_linear
+        occlusion_map: fb.white_linear
         normal_map: fb.flat_normal
         emissive_map: fb.black_srgb
     }
@@ -297,6 +317,11 @@ pub fn upload_glb_bytes(
             } else {
                 0u32
             }
+            let tan_vbo: u32 = if prim.has_tangents && prim.tangents.len() > 0u64 {
+                make_f32_vbo(gl, prim.tangents.view_of(), mut owned_bufs)
+            } else {
+                0u32
+            }
 
             let ibo: u32 = 0u32
             let indexed = prim.indices.len() > 0u64
@@ -312,11 +337,11 @@ pub fn upload_glb_bytes(
             }
 
             let vao = gl.create_vertex_array()
-            bind_part_vao(gl, vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, 0u32)
+            bind_part_vao(gl, vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, tan_vbo, 0u32)
             owned_vaos.push(vao)
 
             let inst_vao = gl.create_vertex_array()
-            bind_part_vao(gl, inst_vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, instance_vbo)
+            bind_part_vao(gl, inst_vao, ibo, pos_vbo, nrm_vbo, uv_vbo, col_vbo, jnt_vbo, wgt_vbo, tan_vbo, instance_vbo)
             owned_vaos.push(inst_vao)
 
             let mat = if prim.material_index >= 0 && prim.material_index.to_u64() < mats.len() {

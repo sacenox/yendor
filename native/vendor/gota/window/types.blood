@@ -80,6 +80,39 @@ pub enum Event {
     Focus { focused: bool }
 }
 
+@derive(Copy)
+pub struct PointerTracker {
+    pub has_pos: bool = false
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+}
+
+pub fn PointerTracker.new() -> PointerTracker {
+    PointerTracker { has_pos: false, x: 0.0f32, y: 0.0f32 }
+}
+
+pub fn PointerTracker.record_move(mut t: PointerTracker, x: f32, y: f32, captured: bool, mut out: Vec<Event>) {
+    if captured {
+        return
+    }
+    t.has_pos = true
+    t.x = x
+    t.y = y
+    out.push(Event.MouseMove { x, y })
+}
+
+pub fn PointerTracker.sync_before_input(mut t: PointerTracker, x: f32, y: f32, captured: bool, mut out: Vec<Event>) {
+    if captured {
+        return
+    }
+    if !t.has_pos || t.x != x || t.y != y {
+        t.has_pos = true
+        t.x = x
+        t.y = y
+        out.push(Event.MouseMove { x, y })
+    }
+}
+
 pub struct WindowDesc {
     pub title: str = "Window"
     pub width: u32 = 1280

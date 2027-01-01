@@ -142,14 +142,27 @@ export function createNetShell(options = {}) {
       pingTimer = null;
     }
     if (bc) {
-      try { bc.close(); } catch {}
+      const oldBc = bc;
       bc = null;
+      oldBc.onmessage = null;
+      try { oldBc.close(); } catch {}
     }
     if (ws) {
-      try { ws.close(); } catch {}
+      const oldWs = ws;
       ws = null;
+      oldWs.onopen = null;
+      oldWs.onmessage = null;
+      oldWs.onerror = null;
+      oldWs.onclose = null;
+      try { oldWs.close(); } catch {}
     }
     for (const entry of rtcPeers.values()) {
+      if (entry.reliable) entry.reliable.onmessage = null;
+      if (entry.unreliable) entry.unreliable.onmessage = null;
+      if (entry.pc) {
+        entry.pc.onicecandidate = null;
+        entry.pc.ondatachannel = null;
+      }
       try { entry.reliable?.close(); } catch {}
       try { entry.unreliable?.close(); } catch {}
       try { entry.pc?.close(); } catch {}
@@ -353,14 +366,16 @@ export function createNetShell(options = {}) {
     ws = socket;
 
     function wsSend(obj) {
-      if (socket.readyState === WebSocket.OPEN) {
+      if (ws === socket && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify(obj));
       }
     }
 
     socket.onopen = () => {
+      if (ws !== socket) return;
       wsSend(initialMsg);
       startHeartbeat(now => {
+        if (ws !== socket) return;
         if (mode === 'webrtc') {
           for (const entry of rtcPeers.values()) {
             if (entry.reliable && entry.reliable.readyState === 'open') {
@@ -373,6 +388,7 @@ export function createNetShell(options = {}) {
     };
 
     socket.onmessage = async e => {
+      if (ws !== socket) return;
       let msg = null;
       try { msg = JSON.parse(typeof e.data === 'string' ? e.data : ''); } catch { return; }
       if (!msg) return;
@@ -429,8 +445,11 @@ export function createNetShell(options = {}) {
         const entry = setupRtcConnection(msg.fromPeer, false, wsSend);
         if (entry) {
           await entry.pc.setRemoteDescription(msg.sdp);
+          if (ws !== socket) return;
           const ans = await entry.pc.createAnswer();
+          if (ws !== socket) return;
           await entry.pc.setLocalDescription(ans);
+          if (ws !== socket) return;
           wsSend({ type: 'answer', toPeer: msg.fromPeer, sdp: entry.pc.localDescription });
         }
       } else if (msg.type === 'answer' && mode === 'webrtc') {
@@ -459,14 +478,24 @@ export function createNetShell(options = {}) {
     };
 
     socket.onerror = () => {
+      if (ws !== socket) return;
       setError(503, 'WebSocket transport error');
     };
 
     socket.onclose = () => {
-      if (state === STATE_CONNECTED && !isHost) {
-        clearTransport();
+      if (ws !== socket) return;
+      const prevState = state;
+      const wasHost = isHost;
+      clearTransport();
+      if (prevState === STATE_CONNECTED && !wasHost) {
         resetLobbyState();
         pushEvent({ tag: EV_HOST_DISCONNECTED });
+      } else if (prevState === STATE_HOSTING || prevState === STATE_CREATING) {
+        resetLobbyState();
+        setError(503, 'Host signaling connection closed');
+      } else if (prevState === STATE_JOINING) {
+        resetLobbyState();
+        setError(503, 'Connection closed while joining lobby');
       }
     };
   }
@@ -575,7 +604,6 @@ export function createNetShell(options = {}) {
     }
 
     if (mode === 'webrtc') {
-      let sentAnyRtc = false;
       const targets = targetPeer
         ? [targetPeer]
         : Array.from(peers.keys()).filter(pid => pid !== localPeerId);
@@ -584,12 +612,11 @@ export function createNetShell(options = {}) {
         const dc = cmd.channel === 1 ? entry?.unreliable : entry?.reliable;
         if (dc && dc.readyState === 'open') {
           dc.send(cmd.payload);
-          sentAnyRtc = true;
         } else if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'pkt', targetKind: 0, targetPeer: pid, channel: cmd.channel, payload: toBase64(cmd.payload) }));
         }
       }
-      if (sentAnyRtc) return;
+      return;
     }
 
     if (ws && ws.readyState === WebSocket.OPEN) {

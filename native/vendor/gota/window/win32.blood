@@ -235,6 +235,7 @@ priv struct Win32Procs {
     pub get_client_rect: u64
     pub adjust_window_rect_ex: u64
     pub client_to_screen: u64
+    pub screen_to_client: u64
     pub monitor_from_window: u64
     pub get_monitor_info_w: u64
     pub set_process_dpi_awareness_context: u64
@@ -275,8 +276,10 @@ priv struct Win32Inbox {
     pub clip_cursor: u64
     pub get_client_rect: u64
     pub client_to_screen: u64
+    pub screen_to_client: u64
     pub get_key_state: u64
     pub set_window_pos: u64
+    pub pointer: PointerTracker
     pub events: Vec<Event>
 }
 
@@ -468,32 +471,51 @@ pub fn win32_wndproc(hwnd: u64, msg: u32, wparam: u64, lparam: i64) -> i64 {
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_MOUSEMOVE {
-            if !(inbox.mouse_mode is .Captured) {
-                let x = sign_extend_16(lparam.to_u64()).to_f32()
-                let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
-                inbox.events.push(Event.MouseMove { x, y })
-            }
+            let x = sign_extend_16(lparam.to_u64()).to_f32()
+            let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
+            inbox.pointer.record_move(x, y, inbox.mouse_mode is .Captured, mut inbox.events)
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP {
+            let x = sign_extend_16(lparam.to_u64()).to_f32()
+            let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
+            inbox.pointer.sync_before_input(x, y, inbox.mouse_mode is .Captured, mut inbox.events)
             inbox.events.push(Event.MouseButton { button: MOUSE_LEFT, down: msg == WM_LBUTTONDOWN })
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP {
+            let x = sign_extend_16(lparam.to_u64()).to_f32()
+            let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
+            inbox.pointer.sync_before_input(x, y, inbox.mouse_mode is .Captured, mut inbox.events)
             inbox.events.push(Event.MouseButton { button: MOUSE_RIGHT, down: msg == WM_RBUTTONDOWN })
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP {
+            let x = sign_extend_16(lparam.to_u64()).to_f32()
+            let y = sign_extend_16(lparam.to_u64() >> 16).to_f32()
+            inbox.pointer.sync_before_input(x, y, inbox.mouse_mode is .Captured, mut inbox.events)
             inbox.events.push(Event.MouseButton { button: MOUSE_MIDDLE, down: msg == WM_MBUTTONDOWN })
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_MOUSEWHEEL {
             let delta = sign_extend_16(wparam >> 16).to_f32() / 120.0f32
+            let pt = WinPoint { x: sign_extend_16(lparam.to_u64()), y: sign_extend_16(lparam.to_u64() >> 16) }
+            if inbox.screen_to_client != 0u64 && hwnd != 0u64
+                && WindowSys.win_screen_to_client(inbox.screen_to_client, hwnd, mut pt) != 0
+            {
+                inbox.pointer.sync_before_input(pt.x.to_f32(), pt.y.to_f32(), inbox.mouse_mode is .Captured, mut inbox.events)
+            }
             inbox.events.push(Event.MouseWheel { dx: 0.0f32, dy: delta })
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
         } else if msg == WM_MOUSEHWHEEL {
             let delta = sign_extend_16(wparam >> 16).to_f32() / 120.0f32
+            let pt = WinPoint { x: sign_extend_16(lparam.to_u64()), y: sign_extend_16(lparam.to_u64() >> 16) }
+            if inbox.screen_to_client != 0u64 && hwnd != 0u64
+                && WindowSys.win_screen_to_client(inbox.screen_to_client, hwnd, mut pt) != 0
+            {
+                inbox.pointer.sync_before_input(pt.x.to_f32(), pt.y.to_f32(), inbox.mouse_mode is .Captured, mut inbox.events)
+            }
             inbox.events.push(Event.MouseWheel { dx: delta, dy: 0.0f32 })
             let _ = std.hot.try_box_put<Win32Inbox>(box_id, move inbox)
             return 0i64
@@ -597,6 +619,7 @@ priv fn load_win32_procs(user32: DynLib, kernel32: DynLib) -> Win32Procs needs {
         get_client_rect: user32.sym("GetClientRect")?
         adjust_window_rect_ex: user32.sym("AdjustWindowRectEx")?
         client_to_screen: user32.sym("ClientToScreen")?
+        screen_to_client: user32.sym("ScreenToClient")?
         monitor_from_window: user32.sym("MonitorFromWindow")?
         get_monitor_info_w: user32.sym("GetMonitorInfoW")?
         set_process_dpi_awareness_context: user32.sym_opt("SetProcessDpiAwarenessContext")
@@ -700,8 +723,10 @@ pub fn Win32State.open(desc: WindowDesc) -> Win32State needs { std.Unsafe, Dl, W
         clip_cursor: procs.clip_cursor
         get_client_rect: procs.get_client_rect
         client_to_screen: procs.client_to_screen
+        screen_to_client: procs.screen_to_client
         get_key_state: procs.get_key_state
         set_window_pos: procs.set_window_pos
+        pointer: PointerTracker.new()
         events: []
     }
     let box_id = match std.hot.try_box_new<Win32Inbox>(move inbox) {

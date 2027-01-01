@@ -1074,6 +1074,28 @@ test "issue1 fov lamp radius and diagonal corner occlusion in dark rooms and cor
     gc.update_fov()
     assert gc.vis[r_idx(12, 9)] == RV_VISIBLE
     assert gc.vis[r_idx(13, 9)] == RV_UNEXPLORED
+
+    let gw = make_clean_arena(703)
+    gw.rooms[0].flags = gw.rooms[0].flags | RF_DARK
+    gw.px = 8
+    gw.py = 6
+    gw.tiles[r_idx(9, 5)] = RT_WALL
+    gw.tiles[r_idx(9, 6)] = RT_WALL
+    gw.tiles[r_idx(9, 7)] = RT_WALL
+    gw.tiles[r_idx(9, 8)] = RT_WALL
+    for i in 0u64..R_MAP_SIZE { gw.vis[i] = RV_UNEXPLORED }
+    gw.update_fov()
+    assert gw.vis[r_idx(9, 6)] == RV_VISIBLE
+    assert gw.vis[r_idx(10, 6)] == RV_UNEXPLORED
+    assert gw.vis[r_idx(10, 7)] == RV_UNEXPLORED
+    assert gw.vis[r_idx(10, 8)] == RV_UNEXPLORED
+    let wi = gw.spawn_monster(RM_ORC, 10, 6)
+    assert !gw.can_see_monster(wi.to_u64())
+    gw.tiles[r_idx(9, 6)] = RT_SECRET_DOOR
+    for i in 0u64..R_MAP_SIZE { gw.vis[i] = RV_UNEXPLORED }
+    gw.update_fov()
+    assert gw.vis[r_idx(10, 6)] == RV_UNEXPLORED
+    assert !gw.can_see_monster(wi.to_u64())
 }
 
 test "issue2 magic detection is one-shot reveals magic once and not unexplored tiles persistently" {

@@ -429,6 +429,7 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec4 aColor;
+layout(location = 9) in vec4 aTangent;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform mat4 uPartModel;
@@ -438,6 +439,7 @@ uniform vec4 uEmissiveMat;
 out vec3 vWorldPos;
 out vec3 vLocalPos;
 out vec3 vNormal;
+out vec4 vTangent;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vEmissive;
@@ -454,6 +456,8 @@ void main() {
   float det = determinant(m3);
   vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
   vNormal = length(n) > 1e-6 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vec3 t = m3 * aTangent.xyz;
+  vTangent = vec4(length(t) > 1e-6 ? normalize(t) : vec3(0.0), aTangent.w);
   vUv = aUv;
   vec3 tintLin = pow(max(uTint.rgb, vec3(0.0)), vec3(2.2));
   vColor = vec4(aColor.rgb * tintLin, aColor.a * uTint.a);
@@ -473,12 +477,14 @@ layout(location = 3) in vec4 aColor;
 layout(location = 6) in vec4 iPosYaw;
 layout(location = 7) in vec4 iScaleMat;
 layout(location = 8) in vec4 iColorEmissive;
+layout(location = 9) in vec4 aTangent;
 uniform mat4 uViewProj;
 uniform mat4 uPartModel;
 uniform mat4 uLightViewProj;
 out vec3 vWorldPos;
 out vec3 vLocalPos;
 out vec3 vNormal;
+out vec4 vTangent;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vEmissive;
@@ -506,6 +512,10 @@ void main() {
   vec3 sn = ln / safeSc;
   vec3 rotN = vec3(sn.x * cy + sn.z * sy, sn.y, -sn.x * sy + sn.z * cy);
   vNormal = length(rotN) > 1e-6 ? normalize(rotN) : vec3(0.0, 1.0, 0.0);
+  vec3 lt = pm3 * aTangent.xyz;
+  vec3 st = lt * sc;
+  vec3 rotT = vec3(st.x * cy + st.z * sy, st.y, -st.x * sy + st.z * cy);
+  vTangent = vec4(length(rotT) > 1e-6 ? normalize(rotT) : vec3(0.0), aTangent.w);
   vUv = aUv;
   vec3 tintLin = pow(max(iColorEmissive.rgb, vec3(0.0)), vec3(2.2));
   vec3 col = aColor.rgb * tintLin;
@@ -525,6 +535,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec4 aColor;
 layout(location = 4) in vec4 aJoints;
 layout(location = 5) in vec4 aWeights;
+layout(location = 9) in vec4 aTangent;
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform mat4 uPartModel;
@@ -535,6 +546,7 @@ uniform mat4 uBones[16];
 out vec3 vWorldPos;
 out vec3 vLocalPos;
 out vec3 vNormal;
+out vec4 vTangent;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vEmissive;
@@ -558,6 +570,8 @@ void main() {
   float det = determinant(m3);
   vec3 n = abs(det) > 1e-6 ? (transpose(inverse(m3)) * aNormal) : (m3 * aNormal);
   vNormal = length(n) > 1e-6 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+  vec3 t = m3 * aTangent.xyz;
+  vTangent = vec4(length(t) > 1e-6 ? normalize(t) : vec3(0.0), aTangent.w);
   vUv = aUv;
   vec3 tintLin = pow(max(uTint.rgb, vec3(0.0)), vec3(2.2));
   vColor = vec4(aColor.rgb * tintLin, aColor.a * uTint.a);
@@ -573,6 +587,7 @@ precision highp float;
 in vec3 vWorldPos;
 in vec3 vLocalPos;
 in vec3 vNormal;
+in vec4 vTangent;
 in vec2 vUv;
 in vec4 vColor;
 in vec3 vEmissive;
@@ -600,11 +615,14 @@ uniform vec4 uBaseColor;
 uniform vec3 uEmissiveFactor;
 uniform vec4 uMatPbr;
 uniform vec2 uNormalInfo;
+uniform float uOcclusionStrength;
 uniform sampler2D uBaseMap;
 uniform sampler2D uMrMap;
 uniform sampler2D uEmissiveMap;
 uniform sampler2D uNormalMap;
 uniform sampler2D uShadowMap;
+uniform samplerCube uEnvMap;
+uniform sampler2D uOcclusionMap;
 out vec4 fragColor;
 
 const float INV_PI = 0.31830988618;
@@ -622,6 +640,14 @@ vec3 fresnelRough(float cosTheta, vec3 f0, float rough) {
   return f0 + (max(vec3(1.0 - rough), f0) - f0) * pow5(clamp(1.0 - cosTheta, 0.0, 1.0));
 }
 
+vec2 envBrdfApprox(float roughness, float ndv) {
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+  vec4 r = roughness * c0 + c1;
+  float a004 = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
 vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, float a2, float k, float gvDenom) {
   float ndl = max(dot(n, l), 0.0);
   if (ndl <= 0.0) return vec3(0.0);
@@ -635,9 +661,19 @@ vec3 shadeGgx(vec3 l, vec3 radiance, vec3 n, vec3 v, vec3 diffBase, vec3 f0, flo
   return ((1.0 - f) * diffBase + dVis * f) * (radiance * ndl);
 }
 
-vec3 perturbNormal(vec3 N, vec3 wp, vec2 uv, float scale) {
+vec3 perturbNormal(vec3 N, vec4 tangent, vec3 wp, vec2 uv, float scale) {
   vec3 mapN = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
   mapN.xy *= scale;
+  if (length(tangent.xyz) > 0.5) {
+    vec3 T = tangent.xyz - N * dot(N, tangent.xyz);
+    float tLen = length(T);
+    if (tLen > 1e-5) {
+      T /= tLen;
+      float hand = tangent.w < 0.0 ? -1.0 : 1.0;
+      vec3 B = cross(N, T) * hand;
+      return normalize(mat3(T, B, N) * mapN);
+    }
+  }
   vec3 dp1 = dFdx(wp);
   vec3 dp2 = dFdy(wp);
   vec2 duv1 = dFdx(uv);
@@ -741,14 +777,16 @@ void main() {
 
   vec3 albedo = baseTex.rgb * uBaseColor.rgb * vColor.rgb;
   vec3 orm = texture(uMrMap, vUv).rgb;
-  float ao = clamp(orm.r, 0.0, 1.0);
+  float occSample = clamp(texture(uOcclusionMap, vUv).r, 0.0, 1.0);
+  float ao = mix(1.0, occSample, clamp(uOcclusionStrength, 0.0, 1.0));
   float metallic = clamp(uMatPbr.x * orm.b, 0.0, 1.0);
   float roughness = clamp(uMatPbr.y * orm.g, 0.08, 1.0);
   vec3 matEmissive = texture(uEmissiveMap, vUv).rgb * uEmissiveFactor;
   vec3 totalEmissive = matEmissive + vEmissive;
 
   if (uNormalInfo.x > 0.5 && uNormalInfo.y > 0.001) {
-    N = perturbNormal(N, vWorldPos, vUv, uNormalInfo.y);
+    vec4 T = gl_FrontFacing ? vTangent : vec4(-vTangent.xyz, vTangent.w);
+    N = perturbNormal(N, T, vWorldPos, vUv, uNormalInfo.y);
   }
   vec3 V = normalize(uCamPosTime.xyz - vWorldPos);
   float ndv = max(dot(N, V), 0.0);
@@ -822,12 +860,406 @@ void main() {
   vec3 refl = reflect(-V, N);
   vec3 fEnv = fresnelRough(ndv, f0, roughness);
   vec3 kdEnv = (1.0 - fEnv) * (1.0 - metallic);
-  vec3 specEnv = envRadiance(refl, roughness, keyDir, keyCol * 0.45) * fEnv * (1.0 - roughness * 0.55) * mix(0.32, 1.0, shadow) * uEnvSpecStrength;
+  vec2 brdf = envBrdfApprox(roughness, ndv);
+  vec3 prefiltered = textureLod(uEnvMap, refl, roughness * 4.0).rgb;
+  float specAO = clamp(pow(max(ndv + ao, 1e-4), exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+  vec3 specEnv = prefiltered * (f0 * brdf.x + brdf.y) * specAO * mix(0.42, 1.0, shadow) * uEnvSpecStrength;
   vec3 ambient = kdEnv * albedo * hemiAmb * (ambStrength * 6.4);
   vec3 lit = (ambient + total) * ao + specEnv + totalEmissive;
   lit = evalPostPbr(shadingId, lit, vWorldPos, vLocalPos, N, V, albedo, ao, metallic, roughness, shadow, time, vIsSkinned);
   lit = applyFog(max(lit, vec3(0.0)), vWorldPos);
   fragColor = vec4(lit, alpha);
+}
+"
+
+pub const ENV_FACE_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform int uFace;
+uniform vec3 uEnvZenith;
+uniform vec3 uEnvHorizon;
+uniform vec3 uEnvNadir;
+uniform vec3 uKeyDir;
+uniform vec3 uKeyColor;
+out vec4 fragColor;
+
+vec3 cubeFaceDir(int face, vec2 p) {
+  if (face == 0) return normalize(vec3(1.0, -p.y, -p.x));
+  if (face == 1) return normalize(vec3(-1.0, -p.y, p.x));
+  if (face == 2) return normalize(vec3(p.x, 1.0, p.y));
+  if (face == 3) return normalize(vec3(p.x, -1.0, -p.y));
+  if (face == 4) return normalize(vec3(p.x, -p.y, 1.0));
+  return normalize(vec3(-p.x, -p.y, -1.0));
+}
+
+float envHash(float n) {
+  return fract(sin(n * 127.1 + 311.7) * 43758.5453);
+}
+
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  vec3 d = cubeFaceDir(uFace, p);
+  float y = d.y;
+  float az = atan(d.z, d.x);
+
+  vec3 zenith = uEnvZenith * 2.4;
+  vec3 horizon = uEnvHorizon * 2.3;
+  vec3 nadir = uEnvNadir * 1.9;
+
+  vec3 col = y >= 0.0
+    ? mix(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.55))
+    : mix(horizon, nadir, pow(clamp(-y, 0.0, 1.0), 0.52));
+
+  float skyMask = smoothstep(-0.04, 0.14, y);
+  float panelA = sin(az * 2.0 + 0.6) * 0.5 + 0.5;
+  float panelB = sin(az * 5.0 - 1.1 + y * 3.8) * 0.5 + 0.5;
+  float panelC = cos(az * 3.0 + y * 6.0 - 0.8) * 0.5 + 0.5;
+  float skylight = smoothstep(0.32, 0.88, panelA * 0.50 + panelB * 0.30 + panelC * 0.20);
+  float zenithWindow = smoothstep(0.28, 0.88, y);
+  col = mix(col * 0.62, col * 1.75 + horizon * 0.35, skylight * skyMask);
+  col += (zenith + horizon * 0.6) * zenithWindow * (0.28 + 0.45 * panelA);
+
+  float sector = floor((az + 3.14159265) * 3.82);
+  float bldgH = 0.03 + envHash(sector) * 0.16;
+  float bldgH2 = 0.02 + envHash(sector * 2.0 + 13.0) * 0.10;
+  float skylineH = max(bldgH, bldgH2);
+  float inSkyline = smoothstep(skylineH + 0.025, skylineH - 0.02, y) * smoothstep(-0.08, 0.02, y);
+  float bayGap = smoothstep(0.35, 0.72, sin(az * 12.0 + sector * 1.7) * 0.5 + 0.5);
+  col = mix(col, nadir * (0.35 + 0.30 * bayGap), inSkyline * 0.82);
+
+  float horizonRim = exp(-pow((y - skylineH) * 18.0, 2.0));
+  col += horizon * horizonRim * 0.55;
+
+  float groundMask = smoothstep(0.02, -0.14, y);
+  float floorVar = 0.65 + 0.35 * sin(az * 4.0 + y * 9.0) * cos(az * 2.0 - 0.5);
+  col = mix(col, nadir * (0.55 + 0.75 * floorVar), groundMask * 0.65);
+
+  vec3 keyDir = length(uKeyDir) > 0.001 ? normalize(uKeyDir) : normalize(vec3(-0.32, 0.72, -0.62));
+  float dk = max(dot(d, keyDir), 0.0);
+  col += uKeyColor * (pow(dk, 160.0) * 3.6 + pow(dk, 22.0) * 0.72 + pow(dk, 5.0) * 0.16);
+
+  vec3 fillDir = normalize(vec3(-keyDir.x, 0.35, -keyDir.z));
+  float df = max(dot(d, fillDir), 0.0);
+  col += horizon * pow(df, 8.0) * 0.65;
+
+  fragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+"
+
+pub const ENV_PREFILTER_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform samplerCube uEnvSrc;
+uniform int uFace;
+uniform float uRoughness;
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+
+vec3 cubeFaceDir(int face, vec2 p) {
+  if (face == 0) return normalize(vec3(1.0, -p.y, -p.x));
+  if (face == 1) return normalize(vec3(-1.0, -p.y, p.x));
+  if (face == 2) return normalize(vec3(p.x, 1.0, p.y));
+  if (face == 3) return normalize(vec3(p.x, -1.0, -p.y));
+  if (face == 4) return normalize(vec3(p.x, -p.y, 1.0));
+  return normalize(vec3(-p.x, -p.y, -1.0));
+}
+
+float radicalInverseVdC(uint bits) {
+  bits = (bits << 16u) | (bits >> 16u);
+  bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+  bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+  bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+  bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+  return float(bits) * 2.3283064365386963e-10;
+}
+
+vec2 hammersley(uint i, uint n) {
+  return vec2(float(i) / float(n), radicalInverseVdC(i));
+}
+
+vec3 importanceSampleGgx(vec2 xi, vec3 N, float roughness) {
+  float a = roughness * roughness;
+  float phi = 2.0 * PI * xi.x;
+  float cosTheta = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
+  float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+  vec3 H = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+  vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 tangent = normalize(cross(up, N));
+  vec3 bitangent = cross(N, tangent);
+  return normalize(tangent * H.x + bitangent * H.y + N * H.z);
+}
+
+float distributionGgx(float ndh, float roughness) {
+  float a = roughness * roughness;
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * d * d, 1e-6);
+}
+
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  vec3 N = cubeFaceDir(uFace, p);
+  if (uRoughness <= 0.01) {
+    fragColor = vec4(textureLod(uEnvSrc, N, 0.0).rgb, 1.0);
+    return;
+  }
+  vec3 V = N;
+  const uint SAMPLE_COUNT = 28u;
+  float totalWeight = 0.0;
+  vec3 prefiltered = vec3(0.0);
+  float saTexel = 4.0 * PI / (6.0 * 128.0 * 128.0);
+  for (uint i = 0u; i < SAMPLE_COUNT; i++) {
+    vec2 xi = hammersley(i, SAMPLE_COUNT);
+    vec3 H = importanceSampleGgx(xi, N, uRoughness);
+    vec3 L = normalize(2.0 * dot(V, H) * H - V);
+    float ndl = max(dot(N, L), 0.0);
+    if (ndl > 0.0) {
+      float ndh = max(dot(N, H), 0.0);
+      float hdv = max(dot(H, V), 0.0);
+      float D = distributionGgx(ndh, uRoughness);
+      float pdf = max((D * ndh / max(4.0 * hdv, 1e-4)), 1e-4);
+      float saSample = 1.0 / (float(SAMPLE_COUNT) * pdf + 1e-4);
+      float mipLevel = clamp(0.5 * log2(saSample / saTexel), 0.0, 5.0);
+      prefiltered += textureLod(uEnvSrc, L, mipLevel).rgb * ndl;
+      totalWeight += ndl;
+    }
+  }
+  fragColor = vec4(prefiltered / max(totalWeight, 1e-4), 1.0);
+}
+"
+
+pub const SSAO_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uDepthTex;
+uniform mat4 uInvViewProj;
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform vec2 uInvFullRes;
+uniform vec4 uSsaoParams;
+out vec4 fragColor;
+
+vec3 reconstructWorld(vec2 uv, float depth) {
+  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 wp = uInvViewProj * clip;
+  return wp.xyz / (abs(wp.w) > 1e-5 ? wp.w : 1.0);
+}
+
+const vec3 SSAO_KERNEL[12] = vec3[12](
+  vec3( 0.14,  0.05, 0.12),
+  vec3(-0.16,  0.11, 0.15),
+  vec3( 0.08, -0.22, 0.16),
+  vec3(-0.26, -0.14, 0.22),
+  vec3( 0.34,  0.18, 0.18),
+  vec3(-0.12,  0.38, 0.26),
+  vec3( 0.42, -0.24, 0.24),
+  vec3(-0.46,  0.08, 0.30),
+  vec3( 0.20,  0.52, 0.34),
+  vec3(-0.32, -0.48, 0.36),
+  vec3( 0.62,  0.28, 0.28),
+  vec3(-0.56,  0.42, 0.40)
+);
+
+void main() {
+  float dC = texture(uDepthTex, vUv).r;
+  if (dC >= 0.9995) {
+    fragColor = vec4(1.0);
+    return;
+  }
+  vec3 pC = reconstructWorld(vUv, dC);
+  float camDist = length(uCamPos - pC);
+  float distFade = 1.0 - smoothstep(26.0, 46.0, camDist);
+  if (distFade <= 0.001) {
+    fragColor = vec4(1.0);
+    return;
+  }
+  float dL = texture(uDepthTex, clamp(vUv - vec2(uInvFullRes.x, 0.0), vec2(0.0), vec2(1.0))).r;
+  float dR = texture(uDepthTex, clamp(vUv + vec2(uInvFullRes.x, 0.0), vec2(0.0), vec2(1.0))).r;
+  float dD = texture(uDepthTex, clamp(vUv - vec2(0.0, uInvFullRes.y), vec2(0.0), vec2(1.0))).r;
+  float dU = texture(uDepthTex, clamp(vUv + vec2(0.0, uInvFullRes.y), vec2(0.0), vec2(1.0))).r;
+
+  vec3 ddx = abs(dR - dC) < abs(dC - dL)
+    ? (reconstructWorld(vUv + vec2(uInvFullRes.x, 0.0), dR) - pC)
+    : (pC - reconstructWorld(vUv - vec2(uInvFullRes.x, 0.0), dL));
+  vec3 ddy = abs(dU - dC) < abs(dC - dD)
+    ? (reconstructWorld(vUv + vec2(0.0, uInvFullRes.y), dU) - pC)
+    : (pC - reconstructWorld(vUv - vec2(0.0, uInvFullRes.y), dD));
+  vec3 nCross = cross(ddx, ddy);
+  float nLen = length(nCross);
+  if (nLen < 1e-6) {
+    fragColor = vec4(1.0);
+    return;
+  }
+  vec3 N = nCross / nLen;
+  vec3 V = normalize(uCamPos - pC);
+  if (dot(N, V) < 0.0) N = -N;
+
+  float strength = uSsaoParams.x;
+  float radius = max(uSsaoParams.y, 0.05);
+  float bias = max(uSsaoParams.z, 0.002);
+
+  float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float ca = cos(angle);
+  float sa = sin(angle);
+  vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 T0 = normalize(cross(up, N));
+  vec3 B0 = cross(N, T0);
+  vec3 T = T0 * ca + B0 * sa;
+  vec3 B = -T0 * sa + B0 * ca;
+
+  float occ = 0.0;
+  for (int i = 0; i < 12; i++) {
+    vec3 k = SSAO_KERNEL[i];
+    vec3 samplePos = pC + (T * k.x + B * k.y + N * k.z) * radius;
+    vec4 proj = uViewProj * vec4(samplePos, 1.0);
+    if (proj.w <= 1e-4) continue;
+    vec2 suv = (proj.xy / proj.w) * 0.5 + 0.5;
+    if (suv.x < 0.001 || suv.x > 0.999 || suv.y < 0.001 || suv.y > 0.999) continue;
+    float occD = texture(uDepthTex, suv).r;
+    if (occD >= 0.9995) continue;
+    vec3 occPos = reconstructWorld(suv, occD);
+    vec3 diff = occPos - pC;
+    float dist = length(diff);
+    if (dist < 1e-4 || dist > radius * 1.45) continue;
+    float horizon = dot(N, diff / dist);
+    float rangeFade = 1.0 - smoothstep(radius * 0.35, radius * 1.45, dist);
+    occ += max(0.0, horizon - bias) * rangeFade;
+  }
+
+  float ao = clamp(1.0 - (occ / 12.0) * strength * 2.4 * distFade, 0.14, 1.0);
+  fragColor = vec4(ao, ao, ao, 1.0);
+}
+"
+
+pub const SSAO_BLUR_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSsaoTex;
+uniform sampler2D uDepthTex;
+uniform vec2 uDir;
+uniform mat4 uInvViewProj;
+uniform vec3 uCamPos;
+out vec4 fragColor;
+
+float linearDist(vec2 uv) {
+  float d = texture(uDepthTex, uv).r;
+  if (d >= 0.9995) return 1000.0;
+  vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec4 wp = uInvViewProj * clip;
+  vec3 p = wp.xyz / (abs(wp.w) > 1e-5 ? wp.w : 1.0);
+  return length(p - uCamPos);
+}
+
+void main() {
+  float centerAo = texture(uSsaoTex, vUv).r;
+  float centerZ = linearDist(vUv);
+  if (centerZ > 900.0) {
+    fragColor = vec4(1.0);
+    return;
+  }
+  const float W[4] = float[4](0.28, 0.22, 0.11, 0.03);
+  float sum = centerAo * W[0];
+  float wSum = W[0];
+  float zScale = 2.4 / max(centerZ * 0.12, 0.08);
+  for (int i = 1; i <= 3; i++) {
+    vec2 off = uDir * float(i);
+    vec2 uvP = clamp(vUv + off, vec2(0.0), vec2(1.0));
+    vec2 uvN = clamp(vUv - off, vec2(0.0), vec2(1.0));
+    float wP = W[i] * exp(-abs(linearDist(uvP) - centerZ) * zScale);
+    float wN = W[i] * exp(-abs(linearDist(uvN) - centerZ) * zScale);
+    sum += texture(uSsaoTex, uvP).r * wP + texture(uSsaoTex, uvN).r * wN;
+    wSum += wP + wN;
+  }
+  float ao = sum / max(wSum, 1e-4);
+  fragColor = vec4(ao, ao, ao, 1.0);
+}
+"
+
+pub const BLOOM_DOWN_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uTexelSize;
+uniform float uThreshold;
+uniform float uUseKaris;
+out vec4 fragColor;
+
+vec3 prefilterColor(vec3 col, float thresh) {
+  col = max(col, vec3(0.0));
+  float peak = max(col.r, max(col.g, col.b));
+  float knee = max(thresh * 0.45, 0.05);
+  float soft = clamp(peak - thresh + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / max(4.0 * knee, 1e-4);
+  float contrib = max(soft, peak - thresh) / max(peak, 1e-4);
+  return col * contrib;
+}
+
+float karisWeight(vec3 c) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return 1.0 / (1.0 + max(luma, 0.0));
+}
+
+void main() {
+  vec2 ts = uTexelSize;
+  vec3 a = texture(uTex, vUv + vec2(-2.0,  2.0) * ts).rgb;
+  vec3 b = texture(uTex, vUv + vec2( 0.0,  2.0) * ts).rgb;
+  vec3 c = texture(uTex, vUv + vec2( 2.0,  2.0) * ts).rgb;
+  vec3 d = texture(uTex, vUv + vec2(-1.0,  1.0) * ts).rgb;
+  vec3 e = texture(uTex, vUv + vec2( 1.0,  1.0) * ts).rgb;
+  vec3 f = texture(uTex, vUv + vec2(-2.0,  0.0) * ts).rgb;
+  vec3 g = texture(uTex, vUv).rgb;
+  vec3 h = texture(uTex, vUv + vec2( 2.0,  0.0) * ts).rgb;
+  vec3 i = texture(uTex, vUv + vec2(-1.0, -1.0) * ts).rgb;
+  vec3 j = texture(uTex, vUv + vec2( 1.0, -1.0) * ts).rgb;
+  vec3 k = texture(uTex, vUv + vec2(-2.0, -2.0) * ts).rgb;
+  vec3 l = texture(uTex, vUv + vec2( 0.0, -2.0) * ts).rgb;
+  vec3 m = texture(uTex, vUv + vec2( 2.0, -2.0) * ts).rgb;
+
+  if (uUseKaris > 0.5) {
+    vec3 g0 = prefilterColor((d + e + i + j) * 0.25, uThreshold);
+    vec3 g1 = prefilterColor((a + b + f + g) * 0.25, uThreshold);
+    vec3 g2 = prefilterColor((b + c + g + h) * 0.25, uThreshold);
+    vec3 g3 = prefilterColor((f + g + k + l) * 0.25, uThreshold);
+    vec3 g4 = prefilterColor((g + h + l + m) * 0.25, uThreshold);
+    float w0 = karisWeight(g0) * 0.5;
+    float w1 = karisWeight(g1) * 0.125;
+    float w2 = karisWeight(g2) * 0.125;
+    float w3 = karisWeight(g3) * 0.125;
+    float w4 = karisWeight(g4) * 0.125;
+    vec3 sum = g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4;
+    fragColor = vec4(sum / max(w0 + w1 + w2 + w3 + w4, 1e-5), 1.0);
+  } else {
+    vec3 sum = g * 0.125;
+    sum += (a + c + k + m) * 0.03125;
+    sum += (b + f + h + l) * 0.0625;
+    sum += (d + e + i + j) * 0.125;
+    fragColor = vec4(max(sum, vec3(0.0)), 1.0);
+  }
+}
+"
+
+pub const BLOOM_UP_FS: str = "#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uTexelSize;
+uniform float uWeight;
+out vec4 fragColor;
+
+void main() {
+  vec2 ts = uTexelSize;
+  vec3 a = texture(uTex, vUv + vec2(-1.0,  1.0) * ts).rgb;
+  vec3 b = texture(uTex, vUv + vec2( 0.0,  1.0) * ts).rgb;
+  vec3 c = texture(uTex, vUv + vec2( 1.0,  1.0) * ts).rgb;
+  vec3 d = texture(uTex, vUv + vec2(-1.0,  0.0) * ts).rgb;
+  vec3 e = texture(uTex, vUv).rgb;
+  vec3 f = texture(uTex, vUv + vec2( 1.0,  0.0) * ts).rgb;
+  vec3 g = texture(uTex, vUv + vec2(-1.0, -1.0) * ts).rgb;
+  vec3 h = texture(uTex, vUv + vec2( 0.0, -1.0) * ts).rgb;
+  vec3 i = texture(uTex, vUv + vec2( 1.0, -1.0) * ts).rgb;
+  vec3 sum = e * 4.0 + (b + d + f + h) * 2.0 + (a + c + g + i);
+  fragColor = vec4(sum * (uWeight / 16.0), 1.0);
 }
 "
 
@@ -837,6 +1269,7 @@ in vec2 vUv;
 uniform sampler2D uSceneTex;
 uniform sampler2D uBloomTex;
 uniform sampler2D uDepthTex;
+uniform sampler2D uSsaoTex;
 uniform vec2 uInvRes;
 uniform vec2 uResolution;
 uniform float uTime;
@@ -847,10 +1280,60 @@ uniform vec4 uOutlineParams;
 uniform vec3 uOutlineColor;
 uniform vec4 uPostGrade;
 uniform vec4 uPostAnalog;
+uniform float uSsaoMode;
+uniform int uTonemapMode;
 out vec4 fragColor;
 
-vec3 aces(vec3 x) {
+vec3 tonemapAces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+vec3 agxDefaultContrastApprox(vec3 x) {
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  return + 15.5 * x4 * x2
+         - 40.14 * x4 * x
+         + 31.96 * x4
+         - 6.868 * x2 * x
+         + 0.4298 * x2
+         + 0.1191 * x
+         - 0.00232;
+}
+
+vec3 tonemapAgx(vec3 val) {
+  const mat3 agxMat = mat3(
+    0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772, 0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxMatInv = mat3(
+    1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+  );
+  const float minEv = -12.47393;
+  const float maxEv = 4.026069;
+  val = agxMat * max(val, vec3(1e-6));
+  val = clamp(log2(val), minEv, maxEv);
+  val = (val - minEv) / (maxEv - minEv);
+  val = agxDefaultContrastApprox(val);
+  val = agxMatInv * val;
+  return clamp(val, 0.0, 1.0);
+}
+
+vec3 tonemapPbrNeutral(vec3 color) {
+  const float startCompression = 0.8 - 0.04;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return max(color, vec3(0.0));
+  const float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return clamp(mix(color, vec3(newPeak), g), 0.0, 1.0);
 }
 
 float fastPerceptualLuma(vec3 c, float exposure) {
@@ -871,7 +1354,7 @@ void main() {
   float vigStr = uPostParams.z;
   float exposure = uPostParams.w > 0.001 ? uPostParams.w : 1.0;
 
-  vec3 bloom = texture(uBloomTex, vUv).rgb * bloomStr;
+  vec3 bloom = texture(uBloomTex, vUv).rgb * (bloomStr * 0.52);
   vec3 rgbM = max(texture(uSceneTex, vUv).rgb, vec3(0.0));
   float lM = fastPerceptualLuma(rgbM, exposure);
   float lNW = fastPerceptualLuma(texture(uSceneTex, vUv + vec2(-1.0, -1.0) * uInvRes).rgb, exposure);
@@ -909,8 +1392,25 @@ void main() {
     aaHdr = vec3(hdrR.r, aaHdr.g, hdrB.b);
   }
 
-  vec3 mapped = aces(max(aaHdr + bloom, vec3(0.0)) * exposure);
-  vec3 finalCol = pow(mapped, vec3(1.0 / 2.2));
+  if (uSsaoMode > 0.5) {
+    float vmDepth = texture(uDepthTex, vUv).r;
+    if (uSsaoMode < 1.5 || vmDepth >= 0.9999) {
+      float aoVal = texture(uSsaoTex, vUv).r;
+      float hdrPeak = max(aaHdr.r, max(aaHdr.g, aaHdr.b));
+      float emProtect = smoothstep(0.85, 2.2, hdrPeak);
+      aaHdr *= mix(aoVal, 1.0, emProtect);
+    }
+  }
+
+  vec3 hdrTotal = max(aaHdr + bloom, vec3(0.0)) * exposure;
+  vec3 finalCol;
+  if (uTonemapMode == 1) {
+    finalCol = tonemapAgx(hdrTotal);
+  } else if (uTonemapMode == 2) {
+    finalCol = pow(tonemapPbrNeutral(hdrTotal), vec3(1.0 / 2.2));
+  } else {
+    finalCol = pow(tonemapAces(hdrTotal), vec3(1.0 / 2.2));
+  }
   if (uOutlineParams.x > 0.001) {
     vec2 outlineStep = uInvRes * max(1.0, uResolution.y / 720.0);
     float dC = texture(uDepthTex, vUv).r;

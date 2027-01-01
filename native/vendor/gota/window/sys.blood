@@ -42,6 +42,23 @@ pub struct WlInterface {
 }
 
 @repr(C) @derive(Copy)
+pub struct WlCursorImage {
+    pub width: u32
+    pub height: u32
+    pub hotspot_x: u32
+    pub hotspot_y: u32
+    pub delay: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct WlCursor {
+    pub image_count: u32
+    pub pad0: u32
+    pub images: u64
+    pub name: u64
+}
+
+@repr(C) @derive(Copy)
 pub struct WinPoint {
     pub x: i32
     pub y: i32
@@ -180,6 +197,11 @@ pub shareable extern service WindowSys {
     @indirect fn wl_egl_window_resize(fp: u64, egl_window: u64, width: i32, height: i32, dx: i32, dy: i32)
     @indirect fn wl_egl_window_destroy(fp: u64, egl_window: u64)
 
+    @indirect fn wl_cursor_theme_load(fp: u64, name: u64, size: i32, shm: u64) -> u64
+    @indirect fn wl_cursor_theme_destroy(fp: u64, theme: u64)
+    @indirect fn wl_cursor_theme_get_cursor(fp: u64, theme: u64, name: std.ffi.CStr) -> u64
+    @indirect fn wl_cursor_image_get_buffer(fp: u64, image: u64) -> u64
+
     @indirect fn xkb_context_new(fp: u64, flags: u32) -> u64
     @indirect fn xkb_context_unref(fp: u64, ctx: u64)
     @indirect fn xkb_keymap_new_from_string(fp: u64, ctx: u64, map_str: u64, fmt: u32, flags: u32) -> u64
@@ -210,6 +232,7 @@ pub shareable extern service WindowSys {
     @indirect fn win_get_client_rect(fp: u64, hwnd: u64, mut rect: WinRect) -> i32
     @indirect fn win_adjust_window_rect_ex(fp: u64, mut rect: WinRect, style: u32, menu: i32, ex_style: u32) -> i32
     @indirect fn win_client_to_screen(fp: u64, hwnd: u64, mut pt: WinPoint) -> i32
+    @indirect fn win_screen_to_client(fp: u64, hwnd: u64, mut pt: WinPoint) -> i32
     @indirect fn win_monitor_from_window(fp: u64, hwnd: u64, flags: u32) -> u64
     @indirect fn win_get_monitor_info_w(fp: u64, hmon: u64, mut info: WinMonitorInfo) -> i32
     @indirect fn win_set_process_dpi_awareness_context(fp: u64, ctx: i64) -> i32

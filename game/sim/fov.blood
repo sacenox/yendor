@@ -36,15 +36,44 @@ pub fn r_step_ok(t: u8) -> bool {
 }
 
 pub fn RogueSim.lamp_visible(g: RogueSim, x: i32, y: i32) -> bool {
+    if !r_in_bounds(x, y) || !r_in_bounds(g.px, g.py) { return false }
     let dx = x - g.px
     let dy = y - g.py
     if dx * dx + dy * dy >= 9 { return false }
-    if dx != 0 && dy != 0 {
-        let a = g.tiles[r_idx(x, g.py)]
-        let b = g.tiles[r_idx(g.px, y)]
-        if !r_step_ok(a) && !r_step_ok(b) { return false }
+    let adx = if dx < 0 { -dx } else { dx }
+    let ady = if dy < 0 { -dy } else { dy }
+    let sx = if dx > 0 { 1 } else if dx < 0 { -1 } else { 0 }
+    let sy = if dy > 0 { 1 } else if dy < 0 { -1 } else { 0 }
+    if adx <= 1 && ady <= 1 {
+        if adx == 1 && ady == 1 {
+            return r_step_ok(g.tiles[r_idx(g.px + sx, g.py)])
+                || r_step_ok(g.tiles[r_idx(g.px, g.py + sy)])
+        }
+        return true
     }
-    true
+    if adx == 2 && ady == 0 {
+        return r_step_ok(g.tiles[r_idx(g.px + sx, g.py)])
+    }
+    if adx == 0 && ady == 2 {
+        return r_step_ok(g.tiles[r_idx(g.px, g.py + sy)])
+    }
+    if adx == 2 && ady == 1 {
+        let p_mid = r_step_ok(g.tiles[r_idx(g.px + sx, g.py)])
+        let p_diag = r_step_ok(g.tiles[r_idx(g.px + sx, g.py + sy)])
+        let p_far = r_step_ok(g.tiles[r_idx(g.px + dx, g.py)])
+        let p_side = r_step_ok(g.tiles[r_idx(g.px, g.py + sy)])
+        return (p_mid && (p_far || p_diag)) || (p_diag && p_side)
+    }
+    if adx == 1 && ady == 2 {
+        let p_mid = r_step_ok(g.tiles[r_idx(g.px, g.py + sy)])
+        let p_diag = r_step_ok(g.tiles[r_idx(g.px + sx, g.py + sy)])
+        let p_far = r_step_ok(g.tiles[r_idx(g.px, g.py + dy)])
+        let p_side = r_step_ok(g.tiles[r_idx(g.px + sx, g.py)])
+        return (p_mid && (p_far || p_diag)) || (p_diag && p_side)
+    }
+    r_step_ok(g.tiles[r_idx(g.px + sx, g.py + sy)])
+        && (r_step_ok(g.tiles[r_idx(g.px + sx, g.py)]) || r_step_ok(g.tiles[r_idx(g.px, g.py + sy)]))
+        && (r_step_ok(g.tiles[r_idx(g.px + dx, g.py + sy)]) || r_step_ok(g.tiles[r_idx(g.px + sx, g.py + dy)]))
 }
 
 pub fn RogueSim.update_fov(mut g: RogueSim) {

@@ -8,11 +8,11 @@ Package {
         Dep { name: "gota.window", caps: [.Env], allow_ffi: true }
         Dep { name: "gota.gl", caps: [.Env], allow_ffi: true }
         Dep { name: "gota.audio_out", caps: [.Fs, .Scheduler], allow_ffi: true }
-        Dep { name: "gota.render", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/render" }, caps: [] }
-        Dep { name: "gota.gltf", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/gltf" }, caps: [] }
-        Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/math" }, caps: [] }
-        Dep { name: "gota.input", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/input" }, caps: [] }
-        Dep { name: "gota.ui", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/ui" }, caps: [] }
-        Dep { name: "gota.net", source: .Git { url: "https://github.com/sacenox/gota.git", tag: "v0.9.2", path: "pkg/net" }, caps: [] }
+        Dep { name: "gota.render", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/render" }, caps: [] }
+        Dep { name: "gota.gltf", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/gltf" }, caps: [] }
+        Dep { name: "gota.math", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/math" }, caps: [] }
+        Dep { name: "gota.input", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/input" }, caps: [] }
+        Dep { name: "gota.ui", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/ui" }, caps: [] }
+        Dep { name: "gota.net", source: .Git { url: "https://github.com/sacenox/gota.git", rev: "4e469a6b8601d4c273fca5580e77024f38bd3281", path: "pkg/net" }, caps: [] }
     ]
 }

@@ -114,7 +114,9 @@ pub shareable extern service GlSys {
 
     @indirect fn gl_get_error(fp: u64) -> u32
     @indirect fn gl_get_string(fp: u64, name: u32) -> u64
+    @indirect fn gl_get_stringi(fp: u64, name: u32, index: u32) -> u64
     @indirect fn gl_get_integerv(fp: u64, pname: u32, mut data: i32)
+    @indirect fn gl_get_floatv(fp: u64, pname: u32, mut data: f32)
     @indirect fn gl_enable(fp: u64, cap: u32)
     @indirect fn gl_disable(fp: u64, cap: u32)
     @indirect fn gl_viewport(fp: u64, x: i32, y: i32, w: i32, h: i32)

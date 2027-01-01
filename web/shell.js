@@ -421,7 +421,6 @@ export async function bootGame(config) {
     });
 
     window.addEventListener('keyup', e => {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
       const scanBit = SCANCODE_BITS[e.code] || 0;
       if (scanBit) {
         fnInputScancode?.(statePtr, scanBit, 0);

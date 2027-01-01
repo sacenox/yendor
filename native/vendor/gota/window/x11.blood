@@ -97,6 +97,7 @@ pub struct X11State {
     pub cursor_shape: CursorShape
     pub closed: bool
     priv skip_warp_once: bool
+    priv pointer: PointerTracker
 }
 
 priv fn load_x11_procs(lib: DynLib, xi_lib: Option<DynLib>) -> X11Procs needs { std.Unsafe, Dl } fails { WindowError } {
@@ -358,6 +359,7 @@ pub fn X11State.open(desc: WindowDesc) -> X11State needs { std.Unsafe, Dl, Windo
         cursor_shape: .Default
         closed: false
         skip_warp_once: false
+        pointer: PointerTracker.new()
     }
 }
 
@@ -438,6 +440,32 @@ priv fn x11_warp_center(mut s: X11State) needs { std.Unsafe, WindowSys } {
     let _ = WindowSys.x_flush(s.procs.flush, s.display)
 }
 
+pub fn x11_cursor_font_id(shape: CursorShape) -> u32 {
+    match shape {
+        .Default => XC_LEFT_PTR
+        .Pointer => XC_HAND2
+        .Grabbing => XC_FLEUR
+    }
+}
+
+priv fn x11_apply_visible_cursor(mut s: X11State) needs { std.Unsafe, WindowSys } {
+    if s.display == 0u64 {
+        return
+    }
+    if s.shape_cursor == 0u64 {
+        s.shape_cursor = WindowSys.x_create_font_cursor(
+            s.procs.create_font_cursor,
+            s.display,
+            x11_cursor_font_id(s.cursor_shape),
+        )
+    }
+    if s.shape_cursor != 0u64 {
+        let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.shape_cursor)
+    } else {
+        let _ = WindowSys.x_undefine_cursor(s.procs.undefine_cursor, s.display, s.window)
+    }
+}
+
 pub fn X11State.set_mouse_mode(mut s: X11State, mode: MouseMode) needs { std.Unsafe, WindowSys } {
     if s.display == 0u64 || s.mouse_mode == mode {
         return
@@ -447,27 +475,15 @@ pub fn X11State.set_mouse_mode(mut s: X11State, mode: MouseMode) needs { std.Uns
     }
     match mode {
         .Visible => {
-            if s.shape_cursor != 0u64 {
-                let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.shape_cursor)
-            } else {
-                let _ = WindowSys.x_undefine_cursor(s.procs.undefine_cursor, s.display, s.window)
-            }
+            x11_apply_visible_cursor(mut s)
         }
         .Hidden => {
-            if s.shape_cursor != 0u64 {
-            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
-            s.shape_cursor = 0u64
-        }
-        if s.blank_cursor != 0u64 {
+            if s.blank_cursor != 0u64 {
                 let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.blank_cursor)
             }
         }
         .Captured => {
-            if s.shape_cursor != 0u64 {
-            let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
-            s.shape_cursor = 0u64
-        }
-        if s.blank_cursor != 0u64 {
+            if s.blank_cursor != 0u64 {
                 let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.blank_cursor)
             }
             let _ = WindowSys.x_grab_pointer(
@@ -490,7 +506,7 @@ pub fn X11State.set_mouse_mode(mut s: X11State, mode: MouseMode) needs { std.Uns
 }
 
 pub fn X11State.set_cursor_shape(mut s: X11State, shape: CursorShape) needs { std.Unsafe, WindowSys } {
-    if s.cursor_shape == shape {
+    if s.cursor_shape == shape && s.shape_cursor != 0u64 {
         return
     }
     s.cursor_shape = shape
@@ -501,18 +517,9 @@ pub fn X11State.set_cursor_shape(mut s: X11State, shape: CursorShape) needs { st
         let _ = WindowSys.x_free_cursor(s.procs.free_cursor, s.display, s.shape_cursor)
         s.shape_cursor = 0u64
     }
-    let font_id = match shape {
-        .Default => XC_LEFT_PTR
-        .Pointer => XC_HAND2
-        .Grabbing => XC_FLEUR
-    }
-    s.shape_cursor = WindowSys.x_create_font_cursor(s.procs.create_font_cursor, s.display, font_id)
+    s.shape_cursor = WindowSys.x_create_font_cursor(s.procs.create_font_cursor, s.display, x11_cursor_font_id(shape))
     if s.mouse_mode is .Visible {
-        if s.shape_cursor != 0u64 {
-            let _ = WindowSys.x_define_cursor(s.procs.define_cursor, s.display, s.window, s.shape_cursor)
-        } else {
-            let _ = WindowSys.x_undefine_cursor(s.procs.undefine_cursor, s.display, s.window)
-        }
+        x11_apply_visible_cursor(mut s)
         let _ = WindowSys.x_flush(s.procs.flush, s.display)
     }
 }
@@ -687,22 +694,33 @@ pub fn X11State.poll_events(mut s: X11State, mut out: Vec<Event>) needs { std.Un
         } else if ev_type == X_BUTTON_PRESS || ev_type == X_BUTTON_RELEASE {
             let btn = x11_read_u32(s.ev_buf, 84u64)
             let down = ev_type == X_BUTTON_PRESS
-            if btn == 1u32 {
-                out.push(Event.MouseButton { button: MOUSE_LEFT, down })
+            let bx = x11_read_i32(s.ev_buf, 64u64).to_f32()
+            let by = x11_read_i32(s.ev_buf, 68u64).to_f32()
+            let ev_opt: Option<Event> = if btn == 1u32 {
+                .Some(Event.MouseButton { button: MOUSE_LEFT, down })
             } else if btn == 3u32 {
-                out.push(Event.MouseButton { button: MOUSE_RIGHT, down })
+                .Some(Event.MouseButton { button: MOUSE_RIGHT, down })
             } else if btn == 2u32 {
-                out.push(Event.MouseButton { button: MOUSE_MIDDLE, down })
+                .Some(Event.MouseButton { button: MOUSE_MIDDLE, down })
             } else if down && btn == 4u32 {
-                out.push(Event.MouseWheel { dx: 0.0f32, dy: 1.0f32 })
+                .Some(Event.MouseWheel { dx: 0.0f32, dy: 1.0f32 })
             } else if down && btn == 5u32 {
-                out.push(Event.MouseWheel { dx: 0.0f32, dy: -1.0f32 })
+                .Some(Event.MouseWheel { dx: 0.0f32, dy: -1.0f32 })
             } else if down && btn == 6u32 {
-                out.push(Event.MouseWheel { dx: -1.0f32, dy: 0.0f32 })
+                .Some(Event.MouseWheel { dx: -1.0f32, dy: 0.0f32 })
             } else if down && btn == 7u32 {
-                out.push(Event.MouseWheel { dx: 1.0f32, dy: 0.0f32 })
+                .Some(Event.MouseWheel { dx: 1.0f32, dy: 0.0f32 })
             } else if btn >= 8u32 {
-                out.push(Event.MouseButton { button: btn, down })
+                .Some(Event.MouseButton { button: btn, down })
+            } else {
+                .None
+            }
+            match ev_opt {
+                .Some(ev) => {
+                    s.pointer.sync_before_input(bx, by, s.mouse_mode is .Captured, mut out)
+                    out.push(ev)
+                }
+                .None => {}
             }
         } else if ev_type == X_MOTION_NOTIFY {
             let mx = x11_read_i32(s.ev_buf, 64u64)
@@ -725,7 +743,7 @@ pub fn X11State.poll_events(mut s: X11State, mut out: Vec<Event>) needs { std.Un
                     }
                 }
             } else {
-                out.push(Event.MouseMove { x: mx.to_f32(), y: my.to_f32() })
+                s.pointer.record_move(mx.to_f32(), my.to_f32(), false, mut out)
             }
         } else if ev_type == X_FOCUS_IN {
             out.push(Event.Focus { focused: true })
