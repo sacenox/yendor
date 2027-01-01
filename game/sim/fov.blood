@@ -31,6 +31,22 @@ pub fn RogueSim.reveal_room_fov(mut g: RogueSim, room_id: i32) {
     }
 }
 
+pub fn r_step_ok(t: u8) -> bool {
+    r_tile_walkable(t)
+}
+
+pub fn RogueSim.lamp_visible(g: RogueSim, x: i32, y: i32) -> bool {
+    let dx = x - g.px
+    let dy = y - g.py
+    if dx * dx + dy * dy >= 9 { return false }
+    if dx != 0 && dy != 0 {
+        let a = g.tiles[r_idx(x, g.py)]
+        let b = g.tiles[r_idx(g.px, y)]
+        if !r_step_ok(a) && !r_step_ok(b) { return false }
+    }
+    true
+}
+
 pub fn RogueSim.update_fov(mut g: RogueSim) {
     for i in 0u64..R_MAP_SIZE {
         if g.vis[i] == RV_VISIBLE {
@@ -42,11 +58,12 @@ pub fn RogueSim.update_fov(mut g: RogueSim) {
         g.vis[r_idx(g.px, g.py)] = RV_VISIBLE
         return
     }
-    for dy in -1i32..=1i32 {
-        for dx in -1i32..=1i32 {
+    for dy in -2i32..=2i32 {
+        for dx in -2i32..=2i32 {
             let nx = g.px + dx
             let ny = g.py + dy
             if !r_in_bounds(nx, ny) { continue }
+            if !g.lamp_visible(nx, ny) { continue }
             let idx = r_idx(nx, ny)
             if g.tiles[idx] != RT_VOID {
                 g.vis[idx] = RV_VISIBLE
@@ -92,7 +109,7 @@ pub fn RogueSim.can_see_monster(g: RogueSim, mi: u64) -> bool {
     if (g.pflags & PF_MFIND) != 0 { return true }
     if (g.pflags & PF_BLIND) != 0 { return false }
     if (m.flags & MF_INVIS) != 0 && !g.can_see_invisible() { return false }
-    g.vis[r_idx(m.x, m.y)] == RV_VISIBLE
+    g.can_see_tile(m.x, m.y)
 }
 
 pub fn RogueSim.reveal_magic_map(mut g: RogueSim) {

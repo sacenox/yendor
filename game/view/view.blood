@@ -638,8 +638,7 @@ priv fn emit_floor_items_and_traps(mut w: gota.render.CmdWriter, mut cmd: [u32],
         let it = sim.floor_items[i]
         if it.active == 0 { continue }
         let idx = r_idx(it.x, it.y)
-        let magic_det = (sim.pflags & PF_TFIND) != 0 && (it.kind == ITEM_POTION || it.kind == ITEM_SCROLL || it.kind == ITEM_RING || it.kind == ITEM_STICK || it.kind == ITEM_AMULET)
-        if sim.vis[idx] == RV_UNEXPLORED && !magic_det { continue }
+        if sim.vis[idx] == RV_UNEXPLORED { continue }
         let (asset, sc, cr, cg, cb, em) = item_visual(sim, it)
         let (mat, tr, tg, tb) = tile_mat_mood(sim, it.x, it.y)
         let yaw = (it.x * 7 + it.y * 13).to_f32() * 0.45

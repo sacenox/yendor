@@ -1031,3 +1031,184 @@ test "p1 combat bolts fly double step dragon range leprechaun timers and winner 
     assert g_win.final_score == 100 + 1000 + (potion_worth(P_RAISE) / 2)
     assert g_win.scores[0].level == 26
 }
+
+test "issue1 fov lamp radius and diagonal corner occlusion in dark rooms and corridors" {
+    let g = make_clean_arena(701)
+    g.rooms[0].flags = g.rooms[0].flags | RF_DARK
+    g.px = 8
+    g.py = 6
+    for i in 0u64..R_MAP_SIZE { g.vis[i] = RV_UNEXPLORED }
+    g.update_fov()
+    assert g.vis[r_idx(10, 6)] == RV_VISIBLE
+    assert g.vis[r_idx(10, 8)] == RV_VISIBLE
+    assert g.vis[r_idx(11, 6)] == RV_UNEXPLORED
+    let mi = g.spawn_monster(RM_ORC, 10, 6)
+    assert g.can_see_monster(mi.to_u64())
+    g.monsters[mi.to_u64()].active = 0
+
+    g.px = 5
+    g.py = 5
+    g.tiles[r_idx(6, 5)] = RT_WALL
+    g.tiles[r_idx(5, 6)] = RT_WALL
+    g.tiles[r_idx(6, 6)] = RT_FLOOR
+    for i in 0u64..R_MAP_SIZE { g.vis[i] = RV_UNEXPLORED }
+    g.update_fov()
+    assert g.vis[r_idx(6, 6)] == RV_UNEXPLORED
+    let hi = g.spawn_monster(RM_ORC, 6, 6)
+    assert !g.can_see_monster(hi.to_u64())
+    g.tiles[r_idx(5, 6)] = RT_FLOOR
+    for i in 0u64..R_MAP_SIZE { g.vis[i] = RV_UNEXPLORED }
+    g.update_fov()
+    assert g.vis[r_idx(6, 6)] == RV_VISIBLE
+    assert g.can_see_monster(hi.to_u64())
+
+    let gc = make_clean_arena(702)
+    for i in 0u64..R_MAP_SIZE {
+        gc.tiles[i] = RT_VOID
+        gc.room_of[i] = -1
+        gc.vis[i] = RV_UNEXPLORED
+    }
+    for x in 10i32..=14i32 { gc.tiles[r_idx(x, 9)] = RT_CORRIDOR }
+    gc.px = 10
+    gc.py = 9
+    gc.update_fov()
+    assert gc.vis[r_idx(12, 9)] == RV_VISIBLE
+    assert gc.vis[r_idx(13, 9)] == RV_UNEXPLORED
+}
+
+test "issue2 magic detection is one-shot reveals magic once and not unexplored tiles persistently" {
+    let g = make_clean_arena(711)
+    let magic = g.make_potion_item(P_HEALING)
+    let mslot = g.place_floor_item(magic, 14, 10)
+    assert mslot >= 0
+    let food = g.make_food_item()
+    let fslot = g.place_floor_item(food, 14, 11)
+    assert fslot >= 0
+    for i in 0u64..R_MAP_SIZE { g.vis[i] = RV_UNEXPLORED }
+    g.rooms[0].flags = g.rooms[0].flags | RF_DARK
+    g.apply_potion(P_TFIND)
+    assert g.pot_known[P_TFIND.to_u64()] == 1
+    assert (g.pflags & PF_TFIND) == 0
+    assert g.vis[r_idx(14, 10)] == RV_EXPLORED
+    assert g.vis[r_idx(14, 11)] == RV_UNEXPLORED
+
+    let later = g.make_scroll_item(S_MAP)
+    let lslot = g.place_floor_item(later, 12, 10)
+    assert lslot >= 0
+    g.vis[r_idx(12, 10)] = RV_UNEXPLORED
+    g.update_fov()
+    assert g.vis[r_idx(12, 10)] == RV_UNEXPLORED
+    for _ in 0i32..25 { g.act_rest() }
+    assert (g.pflags & PF_TFIND) == 0
+    assert g.vis[r_idx(14, 10)] == RV_EXPLORED
+
+    let empty = make_clean_arena(712)
+    for i in 0u64..R_MAXITEMS { empty.floor_items[i] = r_empty_item() }
+    empty.apply_potion(P_TFIND)
+    assert empty.pot_known[P_TFIND.to_u64()] == 0
+    assert (empty.pflags & PF_TFIND) == 0
+}
+
+test "issue3 full pack amulet pickup does not set has_amulet until inserted" {
+    let g = make_clean_arena(721)
+    for i in 0u64..R_MAXPACK { g.pack[i] = r_empty_item() }
+    g.weapon_slot = -1
+    g.armor_slot = -1
+    g.ring_left = -1
+    g.ring_right = -1
+    g.has_amulet = 0
+    for i in 0u64..R_MAXPACK {
+        let filler = r_empty_item()
+        filler.active = 1
+        filler.kind = ITEM_ARMOR
+        filler.which = (i % 8).to_u8()
+        filler.count = 1
+        filler.arm = armor_base_ac(filler.which)
+        let s = g.add_to_pack(filler)
+        assert s >= 0
+    }
+    assert g.pack_count() == R_MAXPACK.to_i32()
+    let amu = r_empty_item()
+    amu.active = 1
+    amu.kind = ITEM_AMULET
+    amu.count = 1
+    let fl = g.place_floor_item(amu, g.px, g.py)
+    assert fl >= 0
+    assert g.has_amulet == 0
+    assert !g.act_pickup()
+    assert g.has_amulet == 0
+    assert g.floor_item_at(g.px, g.py) >= 0
+    g.pack[0] = r_empty_item()
+    assert g.act_pickup()
+    assert g.has_amulet == 1
+    assert g.floor_item_at(g.px, g.py) < 0
+}
+
+test "issue4 item identification only occurs for observable effects" {
+    let g = make_clean_arena(731)
+
+    let nop = g.make_stick_item(WS_NOP)
+    let nop_slot = g.add_to_pack(nop)
+    assert g.act_zap(nop_slot, 1, 0)
+    assert g.stick_known[WS_NOP.to_u64()] == 0
+    assert (g.pack[nop_slot.to_u64()].flags & IFLG_KNOW) == 0
+
+    let miss = g.make_stick_item(WS_MISSILE)
+    let miss_slot = g.add_to_pack(miss)
+    assert g.act_zap(miss_slot, 1, 0)
+    assert g.stick_known[WS_MISSILE.to_u64()] == 1
+
+    let poly = g.make_stick_item(WS_POLYMORPH)
+    let poly_slot = g.add_to_pack(poly)
+    assert g.act_zap(poly_slot, 1, 0)
+    assert g.stick_known[WS_POLYMORPH.to_u64()] == 0
+
+    let hold = g.make_scroll_item(S_HOLD)
+    let hold_slot = g.add_to_pack(hold)
+    assert g.act_read(hold_slot, -1)
+    assert g.scr_known[S_HOLD.to_u64()] == 0
+    let mi = g.spawn_monster(RM_ORC, g.px + 1, g.py)
+    let hold2 = g.make_scroll_item(S_HOLD)
+    let hold2_slot = g.add_to_pack(hold2)
+    assert g.act_read(hold2_slot, -1)
+    assert g.scr_known[S_HOLD.to_u64()] == 1
+    g.monsters[mi.to_u64()].active = 0
+
+    let fd = g.make_scroll_item(S_FDET)
+    let fd_slot = g.add_to_pack(fd)
+    assert g.act_read(fd_slot, -1)
+    assert g.scr_known[S_FDET.to_u64()] == 0
+    let food = g.make_food_item()
+    let _ = g.place_floor_item(food, g.px + 1, g.py)
+    let fd2 = g.make_scroll_item(S_FDET)
+    let fd2_slot = g.add_to_pack(fd2)
+    assert g.act_read(fd2_slot, -1)
+    assert g.scr_known[S_FDET.to_u64()] == 1
+
+    let scare = g.make_scroll_item(S_SCARE)
+    let scare_slot = g.add_to_pack(scare)
+    assert g.act_read(scare_slot, -1)
+    assert g.scr_known[S_SCARE.to_u64()] == 0
+
+    g.apply_potion(P_SEEINVIS)
+    assert g.pot_known[P_SEEINVIS.to_u64()] == 0
+    g.apply_potion(P_RESTORE)
+    assert g.pot_known[P_RESTORE.to_u64()] == 0
+    g.apply_potion(P_HEALING)
+    assert g.pot_known[P_HEALING.to_u64()] == 1
+
+    let g_trip = make_clean_arena(732)
+    g_trip.pflags = g_trip.pflags | PF_HALLU
+    g_trip.apply_potion(P_CONFUSE)
+    assert g_trip.pot_known[P_CONFUSE.to_u64()] == 0
+    g_trip.pflags = g_trip.pflags & (0xffffffff ^ PF_HALLU)
+    g_trip.apply_potion(P_CONFUSE)
+    assert g_trip.pot_known[P_CONFUSE.to_u64()] == 1
+
+    let g_mf = make_clean_arena(733)
+    g_mf.apply_potion(P_MFIND)
+    assert g_mf.pot_known[P_MFIND.to_u64()] == 0
+    let _ = g_mf.spawn_monster(RM_ORC, g_mf.px + 1, g_mf.py)
+    g_mf.apply_potion(P_MFIND)
+    assert g_mf.pot_known[P_MFIND.to_u64()] == 1
+}

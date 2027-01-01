@@ -12,18 +12,35 @@ pub fn RogueSim.teleport_hero(mut g: RogueSim) {
     }
 }
 
+pub fn r_item_is_magic(it: RItem) -> bool {
+    if it.active == 0 { return false }
+    if it.kind == ITEM_POTION || it.kind == ITEM_SCROLL || it.kind == ITEM_RING || it.kind == ITEM_STICK || it.kind == ITEM_AMULET {
+        return true
+    }
+    if it.kind == ITEM_ARMOR {
+        return (it.flags & IFLG_PROT) != 0 || it.arm != armor_base_ac(it.which)
+    }
+    if it.kind == ITEM_WEAPON {
+        return it.hplus != 0 || it.dplus != 0
+    }
+    false
+}
+
 pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
     let pw = which % 14
-    g.pot_known[pw.to_u64()] = 1
+    let trip = (g.pflags & PF_HALLU) != 0
     if pw == P_CONFUSE {
+        if !trip { g.pot_known[pw.to_u64()] = 1 }
         g.pflags = g.pflags | PF_CONFUSED
         g.t_confuse += g.rng.spread(20)
         g.push_msg("WAIT, WHAT'S GOING ON HERE? HUH? WHAT? WHO?")
     } else if pw == P_LSD {
+        g.pot_known[pw.to_u64()] = 1
         g.pflags = g.pflags | PF_HALLU
         g.t_hallu += g.rng.spread(850)
         g.push_msg("OH, WOW! EVERYTHING SEEMS SO COSMIC!")
     } else if pw == P_POISON {
+        g.pot_known[pw.to_u64()] = 1
         g.t_hallu = 0
         g.pflags = g.pflags & (0xffffffff ^ PF_HALLU)
         if !g.is_wearing_ring(R_SUSTSTR) {
@@ -33,6 +50,7 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
             g.push_msg("YOU FEEL MOMENTARILY SICK.")
         }
     } else if pw == P_STRENGTH {
+        g.pot_known[pw.to_u64()] = 1
         g.chg_str(1)
         g.push_msg("YOU FEEL STRONGER, NOW. WHAT BULGING MUSCLES!")
     } else if pw == P_SEEINVIS {
@@ -42,6 +60,7 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
         g.update_fov()
         g.push_msg("THIS POTION TASTES LIKE BLOOD-MOLD JUICE.")
     } else if pw == P_HEALING {
+        g.pot_known[pw.to_u64()] = 1
         let heal = g.rng.roll(g.exp_lvl, 4)
         g.hp += heal
         if g.hp > g.max_hp {
@@ -54,14 +73,44 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
     } else if pw == P_MFIND {
         g.pflags = g.pflags | PF_MFIND
         g.t_mfind = 20
-        g.push_msg("YOU SENSE THE PRESENCE OF MONSTERS.")
+        let found = for i in 0u64..R_MAXMONS {
+            if g.monsters[i].active != 0 { break true }
+        } else {
+            false
+        }
+        if found {
+            g.pot_known[pw.to_u64()] = 1
+            g.push_msg("YOU SENSE THE PRESENCE OF MONSTERS.")
+        } else {
+            g.push_msg("YOU HAVE A NORMAL FEELING FOR A MOMENT, THEN IT PASSES.")
+        }
     } else if pw == P_TFIND {
-        g.pflags = g.pflags | PF_TFIND
-        g.push_msg("YOU SENSE THE PRESENCE OF MAGIC ON THIS LEVEL.")
+        g.pflags = g.pflags & (0xffffffff ^ PF_TFIND)
+        let found = false
+        for i in 0u64..R_MAXITEMS {
+            let it = g.floor_items[i]
+            if r_item_is_magic(it) {
+                found = true
+                if r_in_bounds(it.x, it.y) {
+                    let idx = r_idx(it.x, it.y)
+                    if g.vis[idx] == RV_UNEXPLORED {
+                        g.vis[idx] = RV_EXPLORED
+                    }
+                }
+            }
+        }
+        if found {
+            g.pot_known[pw.to_u64()] = 1
+            g.push_msg("YOU SENSE THE PRESENCE OF MAGIC ON THIS LEVEL.")
+        } else {
+            g.push_msg("YOU HAVE A STRANGE FEELING FOR A MOMENT, THEN IT PASSES.")
+        }
     } else if pw == P_RAISE {
+        g.pot_known[pw.to_u64()] = 1
         g.raise_level()
         g.push_msg("YOU SUDDENLY FEEL MUCH MORE SKILLFUL.")
     } else if pw == P_XHEAL {
+        g.pot_known[pw.to_u64()] = 1
         let heal = g.rng.roll(g.exp_lvl, 8)
         g.hp += heal
         if g.hp > g.max_hp {
@@ -73,6 +122,7 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
         g.pflags = g.pflags & (0xffffffff ^ (PF_BLIND | PF_HALLU))
         g.push_msg("YOU BEGIN TO FEEL MUCH BETTER.")
     } else if pw == P_HASTE {
+        g.pot_known[pw.to_u64()] = 1
         if (g.pflags & PF_HASTE) != 0 {
             g.no_command += g.rng.rnd(8)
             g.t_haste = 0
@@ -93,11 +143,13 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
         g.str_cur = if eff < 3 { 3 } else if eff > 31 { 31 } else { eff }
         g.push_msg("HEY, THIS TASTES GREAT. IT MAKES YOU FEEL WARM ALL OVER.")
     } else if pw == P_BLIND {
+        g.pot_known[pw.to_u64()] = 1
         g.pflags = g.pflags | PF_BLIND
         g.t_blind += g.rng.spread(850)
         g.update_fov()
         g.push_msg("A CLOAK OF DARKNESS FALLS AROUND YOU.")
     } else {
+        g.pot_known[pw.to_u64()] = 1
         g.pflags = g.pflags | PF_LEVIT
         g.t_levit += g.rng.rnd(8) + 29
         g.push_msg("YOU START TO FLOAT IN THE AIR.")
@@ -106,11 +158,11 @@ pub fn RogueSim.apply_potion(mut g: RogueSim, which: u8) {
 
 pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
     let sw = which % 18
-    g.scr_known[sw.to_u64()] = 1
     if sw == S_CONFUSE {
         g.pflags = g.pflags | PF_CANHUH
         g.push_msg("YOUR HANDS BEGIN TO GLOW ARTERIAL RED.")
     } else if sw == S_MAP {
+        g.scr_known[sw.to_u64()] = 1
         g.reveal_magic_map()
         g.push_msg("OH, THIS TABLET HAS A MAP ON IT.")
     } else if sw == S_HOLD {
@@ -128,11 +180,13 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
             }
         }
         if held_any {
+            g.scr_known[sw.to_u64()] = 1
             g.push_msg("THE MONSTERS AROUND YOU FREEZE.")
         } else {
             g.push_msg("YOU FEEL A STRANGE SENSE OF LOSS.")
         }
     } else if sw == S_SLEEP {
+        g.scr_known[sw.to_u64()] = 1
         g.no_command += g.rng.rnd(5) + 4
         g.push_msg("YOU FALL ASLEEP.")
     } else if sw == S_ARMOR {
@@ -145,6 +199,7 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
             g.push_msg("YOU FEEL A STRANGE SENSE OF LOSS.")
         }
     } else if sw == S_ID_POTION || sw == S_ID_SCROLL || sw == S_ID_WEAPON || sw == S_ID_ARMOR || sw == S_ID_R_OR_S {
+        g.scr_known[sw.to_u64()] = 1
         let expected_ok = false
         if target_slot >= 0 && target_slot < R_MAXPACK.to_i32() {
             let it = g.pack[target_slot.to_u64()]
@@ -174,12 +229,17 @@ pub fn RogueSim.apply_scroll(mut g: RogueSim, which: u8, target_slot: i32) {
             }
         }
         if found {
+            g.scr_known[sw.to_u64()] = 1
             g.push_msg("YOUR NOSE TINGLES AND YOU SMELL FOOD.")
         } else {
             g.push_msg("YOUR NOSE TINGLES.")
         }
     } else if sw == S_TELEP {
+        let old_room = g.room_of[r_idx(g.px, g.py)]
         g.teleport_hero()
+        if old_room != g.room_of[r_idx(g.px, g.py)] {
+            g.scr_known[sw.to_u64()] = 1
+        }
     } else if sw == S_ENCH {
         if g.weapon_slot >= 0 {
             let wi = g.weapon_slot.to_u64()
@@ -302,6 +362,11 @@ priv fn cast_bolt(mut g: RogueSim, dx: i32, dy: i32, which: u8) {
     }
 }
 
+priv fn mark_stick_known(mut g: RogueSim, si: u64, which: u8) {
+    g.stick_known[which.to_u64()] = 1
+    g.pack[si].flags = g.pack[si].flags | IFLG_KNOW
+}
+
 pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) -> bool {
     if slot < 0 || slot >= R_MAXPACK.to_i32() { return false }
     let si = slot.to_u64()
@@ -317,10 +382,9 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         return true
     }
     g.pack[si].charges -= 1
-    g.stick_known[which.to_u64()] = 1
-    g.pack[si].flags = g.pack[si].flags | IFLG_KNOW
 
     if which == WS_LIGHT {
+        mark_stick_known(mut g, si, which)
         let rid = g.room_of[r_idx(g.px, g.py)].to_i32()
         if rid >= 0 {
             g.rooms[rid.to_u64()].flags = g.rooms[rid.to_u64()].flags & (0xff ^ RF_DARK)
@@ -373,8 +437,12 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
         return true
     }
     if which == WS_ELECT || which == WS_FIRE || which == WS_COLD {
+        mark_stick_known(mut g, si, which)
         cast_bolt(mut g, dx, dy, which)
         return true
+    }
+    if which == WS_MISSILE {
+        mark_stick_known(mut g, si, which)
     }
 
     let cx = g.px
@@ -425,6 +493,9 @@ pub fn RogueSim.apply_stick_zap(mut g: RogueSim, slot: i32, dx: i32, dy: i32) ->
             g.vf_hit = 0
         }
         g.push_msg("THE MONSTER TRANSFORMS!")
+        if g.can_see_monster(mi) {
+            mark_stick_known(mut g, si, which)
+        }
     } else if which == WS_MISSILE {
         g.monsters[mi].flags = (g.monsters[mi].flags | MF_RUN) & (0xffffffff ^ MF_HELD)
         g.monsters[mi].dest_x = g.px

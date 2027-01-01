@@ -216,9 +216,6 @@ pub fn RogueSim.add_to_pack(mut g: RogueSim, item: RItem) -> i32 {
         g.gold += item.count
         return 99
     }
-    if item.kind == ITEM_AMULET {
-        g.has_amulet = 1
-    }
     let can_stack = item.kind == ITEM_POTION || item.kind == ITEM_SCROLL || item.kind == ITEM_FOOD
         || (item.kind == ITEM_WEAPON && (item.flags & IFLG_MANY) != 0 && item.group_id != 0)
     if can_stack {
@@ -243,6 +240,9 @@ pub fn RogueSim.add_to_pack(mut g: RogueSim, item: RItem) -> i32 {
             slot.active = 1
             slot.pack_letter = (97 + i).to_u8()
             g.pack[i] = slot
+            if item.kind == ITEM_AMULET {
+                g.has_amulet = 1
+            }
             return i.to_i32()
         }
     }
